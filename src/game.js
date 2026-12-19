@@ -9,6 +9,8 @@ const HIGHSCORE_KEY = 'sw_rogue_starfighter_highscore';
 const POWERUP_PULL_RANGE = 165;
 const MAX_LASER_BOOST_TIME = 10.0;
 const SMALL_ASTEROID_MAX_RADIUS = 10.5;
+const JEDI_BLAST_TEST_UNLIMITED = false;
+const MAX_JEDI_BLASTS = 3;
 
 const ENEMY_SPECS = {
   fighter: {
@@ -105,6 +107,10 @@ export class StarfighterGame {
     this.maxTorpedoes = 6;
     this.torpedoes = 6;
     this.torpedoRegenTimer = 0;
+    this.jediBlasts = 0;
+    this.jediBlastPendingWarp = false;
+    this.jediPostBlastDelay = 0;
+    this._lastJediGrantWave = 0;
     this.continueGraceTimer = 0;
 
     // Flight state
@@ -140,6 +146,11 @@ export class StarfighterGame {
     this.particles = [];
     this.explosions = [];
     this.powerups = [];
+    this.jediBlastWaves = [];
+
+    // Pre-mounted light for Jedi Blast Wave to avoid runtime shader recompilation spikes
+    this.jediLight = new THREE.PointLight(0x88eeff, 0, 560);
+    this.scene.add(this.jediLight);
 
     // Pre-build soft fire & spark sprite textures for realistic explosions
     this.fireTex = this._createRadialTexture([
@@ -163,6 +174,12 @@ export class StarfighterGame {
       [0, 'rgba(255,255,255,1)'],
       [0.45, 'rgba(130,228,255,0.9)'],
       [1, 'rgba(30,130,255,0)']
+    ]);
+    this.empSparkTex = this._createRadialTexture([
+      [0, 'rgba(255,255,255,1)'],
+      [0.36, 'rgba(215,252,255,0.98)'],
+      [0.68, 'rgba(70,210,255,0.72)'],
+      [1, 'rgba(0,140,255,0)']
     ]);
     this.expFlashGeo = new THREE.SphereGeometry(2.8, 16, 12);
     this.expRingGeo = new THREE.RingGeometry(0.65, 1.35, 36);
@@ -429,6 +446,9 @@ export class StarfighterGame {
       if ((code === 'KeyX' || code === 'KeyR') && this.mode === 'playing') {
         this.fireTorpedo();
       }
+      if (code === 'KeyJ' && this.mode === 'playing') {
+        this.activateJediBlast();
+      }
       if (code === 'KeyF' && this.mode === 'playing') {
         this.togglePointerLock();
       }
@@ -597,6 +617,10 @@ export class StarfighterGame {
     this.boostEnergy = 100;
     this.torpedoes = this.maxTorpedoes;
     this.torpedoRegenTimer = 0;
+    this.jediBlasts = 0;
+    this.jediBlastPendingWarp = false;
+    this.jediPostBlastDelay = 0;
+    this._lastJediGrantWave = 0;
     this.continueGraceTimer = 0;
     this.speed = this.cruiseSpeed;
     this.yaw = 0;
@@ -760,6 +784,17 @@ export class StarfighterGame {
     for (const p of this.particles) this.scene.remove(p.mesh);
     for (const ex of this.explosions) this.scene.remove(ex.group);
     for (const pw of this.powerups) this.scene.remove(pw.mesh);
+    for (const jw of this.jediBlastWaves) {
+      this.scene.remove(jw.group);
+      jw.outerMat.dispose();
+      jw.innerMat.dispose();
+      if (jw.ringFrontMat) jw.ringFrontMat.dispose();
+      if (jw.ringArcMat) jw.ringArcMat.dispose();
+      if (jw.ringGeo) jw.ringGeo.dispose();
+      if (jw.mistGeo) jw.mistGeo.dispose();
+      if (jw.mistMat) jw.mistMat.dispose();
+    }
+    this.jediLight.intensity = 0;
 
     this.enemies.length = 0;
     this.lasers.length = 0;
@@ -768,6 +803,7 @@ export class StarfighterGame {
     this.particles.length = 0;
     this.explosions.length = 0;
     this.powerups.length = 0;
+    this.jediBlastWaves.length = 0;
   }
 
   _spawnWave(waveNum) {
@@ -908,6 +944,7 @@ export class StarfighterGame {
       this._updateTorpedoes(dt);
       this._updateEnemyMissiles(dt);
       this._updatePowerups(dt);
+      this._updateJediBlasts(dt);
       this._updateParticles(dt);
       this._updateCamera(dt);
 
@@ -919,15 +956,36 @@ export class StarfighterGame {
           this._spawnWave(this.wave + 1);
         }
       } else if (this.enemies.length === 0) {
-        // Wave progression check -> wait briefly for nearby inbound power-ups, then trigger 4.2s hyperspace jump
-        this.waveClearTimer += dt;
-        const hasInboundPowerup = this.powerups.some(
-          (p) => p.pulled || p.mesh.position.distanceTo(this.playerRoot.position) <= POWERUP_PULL_RANGE
-        );
-        const waitForPowerups = hasInboundPowerup && this.waveClearTimer < 2.2;
-        if (this.waveClearTimer > 0.55 && !waitForPowerups) {
-          this.waveClearTimer = 0;
-          this._startHyperspaceJump();
+        // Grant +1 Jedi Blast shot on every 5th stage completed (accumulates up to 3)
+        if (this.wave > 0 && this.wave % 5 === 0 && this._lastJediGrantWave !== this.wave) {
+          this._lastJediGrantWave = this.wave;
+          if (this.jediBlasts < MAX_JEDI_BLASTS) {
+            this.jediBlasts += 1;
+            this.sound.playLaserDropChime();
+          }
+        }
+
+        if (this.jediBlastPendingWarp) {
+          // Wait 1 full second after the wave finishes sweeping & destroying all enemies before warping
+          if (this.jediBlastWaves.length === 0) {
+            this.jediPostBlastDelay -= dt;
+            if (this.jediPostBlastDelay <= 0) {
+              this.jediBlastPendingWarp = false;
+              this.waveClearTimer = 0;
+              this._startHyperspaceJump();
+            }
+          }
+        } else {
+          // Wave progression check -> wait briefly for nearby inbound power-ups, then trigger 4.2s hyperspace jump
+          this.waveClearTimer += dt;
+          const hasInboundPowerup = this.powerups.some(
+            (p) => p.pulled || p.mesh.position.distanceTo(this.playerRoot.position) <= POWERUP_PULL_RANGE
+          );
+          const waitForPowerups = hasInboundPowerup && this.waveClearTimer < 2.2;
+          if (this.waveClearTimer > 0.55 && !waitForPowerups) {
+            this.waveClearTimer = 0;
+            this._startHyperspaceJump();
+          }
         }
       }
     }
@@ -951,6 +1009,10 @@ export class StarfighterGame {
       speed: this.speed,
       torpedoes: this.torpedoes,
       maxTorpedoes: this.maxTorpedoes,
+      jediBlasts: this.jediBlasts,
+      maxJediBlasts: MAX_JEDI_BLASTS,
+      jediBlastTestMode: JEDI_BLAST_TEST_UNLIMITED,
+      jediBlastWaves: this.jediBlastWaves,
       lockedTarget: this.lockedTarget,
       lockProgress: this.lockProgress,
       leadWorldPos: this.lockedTarget ? this.leadWorldPos : null,
@@ -1085,7 +1147,7 @@ export class StarfighterGame {
     this.env.deepSpaceGroup.visible = visible;
 
     for (const ast of this.env.asteroids) {
-      ast.mesh.visible = visible;
+      ast.mesh.visible = visible && !ast.destroyed;
       ast.mesh.scale.setScalar(clamped);
     }
   }
@@ -1106,9 +1168,22 @@ export class StarfighterGame {
     // Start newly arrived world squeezed tiny so it expands into frame on warp exit
     this._applyWorldWarpScale(0.001);
 
-    // Clear old powerups & replenish X-Wing systems for next engagement
+    // Clear old powerups & any trailing Jedi Blast waves, replenish X-Wing systems
     for (const pw of this.powerups) this.scene.remove(pw.mesh);
     this.powerups.length = 0;
+    for (const jw of this.jediBlastWaves) {
+      this.scene.remove(jw.group);
+      jw.outerMat.dispose();
+      jw.innerMat.dispose();
+      if (jw.ringFrontMat) jw.ringFrontMat.dispose();
+      if (jw.ringArcMat) jw.ringArcMat.dispose();
+      if (jw.ringGeo) jw.ringGeo.dispose();
+      if (jw.mistGeo) jw.mistGeo.dispose();
+      if (jw.mistMat) jw.mistMat.dispose();
+    }
+    this.jediBlastWaves.length = 0;
+    this.jediLight.intensity = 0;
+    this.jediBlastPendingWarp = false;
 
     this.shield = Math.min(this.maxShield, this.shield + 35);
     this.hull = Math.min(this.maxHull, this.hull + 12);
@@ -1608,10 +1683,11 @@ export class StarfighterGame {
     this._forward.set(0, 0, -1).applyQuaternion(this.playerRoot.quaternion);
     if (this.manualTargetTimer > 0) this.manualTargetTimer -= dt;
 
-    let best = this.enemies.includes(this.lockedTarget) ? this.lockedTarget : null;
+    let best = this.enemies.includes(this.lockedTarget) && !this.lockedTarget.empTriggered ? this.lockedTarget : null;
     if (!best || this.manualTargetTimer <= 0) {
       let bestScore = -Infinity;
       for (const enemy of this.enemies) {
+        if (enemy.empTriggered) continue;
         const toEnemy = this._tmpVec.copy(enemy.mesh.position).sub(this.playerRoot.position);
         const dist = toEnemy.length();
         if (dist < 1) continue;
@@ -1653,6 +1729,9 @@ export class StarfighterGame {
       } else {
         this.lockProgress = Math.max(0.1, this.lockProgress - dt * 0.9);
       }
+    } else {
+      this.lockedTarget = null;
+      this.lockProgress = 0;
     }
   }
 
@@ -1683,9 +1762,464 @@ export class StarfighterGame {
     this.sound.playTorpedoLaunch();
   }
 
+  _createJediWaveMaterial(colorOuterHex, colorCoreHex, baseOpacity) {
+    return new THREE.ShaderMaterial({
+      uniforms: {
+        uTime: { value: 0 },
+        uOpacity: { value: baseOpacity },
+        uColorOuter: { value: new THREE.Color(colorOuterHex) },
+        uColorCore: { value: new THREE.Color(colorCoreHex) }
+      },
+      vertexShader: `
+        varying vec3 vLocalPos;
+        varying vec3 vViewNormal;
+        varying vec3 vViewPos;
+
+        void main() {
+          vLocalPos = position;
+          vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+          vViewPos = mvPosition.xyz;
+          vViewNormal = normalize(normalMatrix * normal);
+          gl_Position = projectionMatrix * mvPosition;
+        }
+      `,
+      fragmentShader: `
+        uniform float uTime;
+        uniform float uOpacity;
+        uniform vec3 uColorOuter;
+        uniform vec3 uColorCore;
+
+        varying vec3 vLocalPos;
+        varying vec3 vViewNormal;
+        varying vec3 vViewPos;
+
+        float patronusMist(vec3 p, float t) {
+          float n1 = sin(p.x * 7.0 + t * 5.0) * cos(p.y * 7.0 - t * 4.2) * sin(p.z * 7.0 + t * 4.6);
+          float n2 = sin(p.y * 13.0 - t * 6.8 + p.x * 5.0) * cos(p.z * 12.0 + t * 5.4);
+          return 0.5 + 0.3 * n1 + 0.2 * n2;
+        }
+
+        void main() {
+          // Render ONLY the forward hemisphere (vLocalPos.z <= 0) ahead of the X-wing so no rear wall hits the camera
+          float frontMask = smoothstep(0.04, -0.14, vLocalPos.z);
+          if (frontMask < 0.01) discard;
+
+          vec3 N = normalize(vViewNormal);
+          vec3 V = normalize(-vViewPos);
+          float ndotv = clamp(abs(dot(N, V)), 0.0, 1.0);
+
+          // Strong luminous Fresnel shell so the front dome silhouette glows intensely as it emerges from the ship
+          float fresnel = pow(1.0 - ndotv, 1.9);
+          float mist = patronusMist(vLocalPos, uTime);
+          float mistRibbons = smoothstep(0.28, 0.85, mist);
+
+          // Concentric wave arcs sweeping forward across the front dome
+          float waveBands = pow(0.5 + 0.5 * sin(vLocalPos.z * 16.0 - uTime * 9.0 + mist * 2.5), 4.0);
+          float intensity = (fresnel * (1.55 + 0.9 * mistRibbons) + (0.14 + 0.34 * mistRibbons + 0.38 * waveBands) * (0.45 + 0.55 * (1.0 - ndotv))) * uOpacity;
+
+          vec3 color = mix(uColorOuter, uColorCore, clamp(fresnel * 0.78 + mistRibbons * 0.4, 0.0, 1.0));
+          float alpha = clamp(intensity * 0.88 * frontMask, 0.0, 0.92);
+
+          if (alpha < 0.01) discard;
+          gl_FragColor = vec4(color, alpha);
+        }
+      `,
+      transparent: true,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending
+    });
+  }
+
+  _createJediRingMaterial(colorOuterHex, colorCoreHex, clipFrontHalf = false) {
+    return new THREE.ShaderMaterial({
+      uniforms: {
+        uTime: { value: 0 },
+        uOpacity: { value: 1.0 },
+        uClipFront: { value: clipFrontHalf ? 1.0 : 0.0 },
+        uColorOuter: { value: new THREE.Color(colorOuterHex) },
+        uColorCore: { value: new THREE.Color(colorCoreHex) }
+      },
+      vertexShader: `
+        varying vec2 vUv;
+        void main() {
+          vUv = uv;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: `
+        uniform float uTime;
+        uniform float uOpacity;
+        uniform float uClipFront;
+        uniform vec3 uColorOuter;
+        uniform vec3 uColorCore;
+        varying vec2 vUv;
+
+        void main() {
+          vec2 p = vUv * 2.0 - 1.0;
+          float frontMask = uClipFront > 0.5 ? smoothstep(-0.04, 0.14, p.y) : 1.0;
+          if (frontMask < 0.01) discard;
+
+          float d = length(p);
+          float outerCut = smoothstep(1.08, 0.96, d);
+          float leadingEdge = exp(-pow((d - 0.94) / 0.05, 2.0));
+          float innerEcho = exp(-pow((d - 0.78) / 0.04, 2.0)) * 0.55;
+          float wake = smoothstep(0.55, 0.94, d) * outerCut * 0.42;
+          float ang = atan(p.y, p.x);
+          float shimmer = 0.82 + 0.18 * sin(ang * 12.0 + uTime * 8.0) * cos(ang * 7.0 - uTime * 5.0);
+
+          float intensity = (leadingEdge * 1.35 + innerEcho + wake) * outerCut * shimmer * uOpacity * frontMask;
+          vec3 color = mix(uColorOuter, uColorCore, clamp(leadingEdge * 0.85, 0.0, 1.0));
+          float alpha = clamp(intensity, 0.0, 0.95);
+          if (alpha < 0.01) discard;
+          gl_FragColor = vec4(color, alpha);
+        }
+      `,
+      transparent: true,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending
+    });
+  }
+
+  /**
+   * Launches a bright Patronus sky-blue front-hemisphere Jedi Blast Wave from the player's ship.
+   * Paralyzes enemies with 1s of visible electrical malfunction before blasting them.
+   */
+  activateJediBlast() {
+    if (this.mode !== 'playing' || this.isWarping || this.awaitingNextWave) return;
+    if (this.jediBlastPendingWarp || this.jediBlastWaves.length > 0) return;
+
+    if (!JEDI_BLAST_TEST_UNLIMITED) {
+      if (this.jediBlasts <= 0) return;
+      this.jediBlasts--;
+    }
+
+    const origin = this.playerRoot.position.clone();
+    const group = new THREE.Group();
+    group.position.copy(origin);
+    group.quaternion.copy(this.playerRoot.quaternion);
+
+    if (!this.jediSphereGeo) {
+      this.jediSphereGeo = new THREE.SphereGeometry(1, 96, 64);
+    }
+
+    const outerMat = this._createJediWaveMaterial(0x38ccff, 0xf2fdff, 1.0);
+    const outerSphere = new THREE.Mesh(this.jediSphereGeo, outerMat);
+    outerSphere.frustumCulled = false;
+    group.add(outerSphere);
+
+    const innerMat = this._createJediWaveMaterial(0x7ae8ff, 0xffffff, 0.85);
+    const innerSphere = new THREE.Mesh(this.jediSphereGeo, innerMat);
+    innerSphere.scale.setScalar(0.84);
+    innerSphere.frustumCulled = false;
+    group.add(innerSphere);
+
+    // Forward-only radial shockwave halo + clipped front-half equatorial arc (never crosses behind the camera)
+    const ringGeo = new THREE.PlaneGeometry(2.4, 2.4);
+    const ringFrontMat = this._createJediRingMaterial(0x4dd2ff, 0xf4fdff, false);
+    const ringFront = new THREE.Mesh(ringGeo, ringFrontMat);
+    ringFront.position.z = -0.35;
+    ringFront.scale.setScalar(0.92);
+    ringFront.frustumCulled = false;
+    group.add(ringFront);
+
+    const ringArcMat = this._createJediRingMaterial(0x4dd2ff, 0xf4fdff, true);
+    const ringArc = new THREE.Mesh(ringGeo, ringArcMat);
+    ringArc.rotation.x = -Math.PI * 0.34;
+    ringArc.frustumCulled = false;
+    group.add(ringArc);
+
+    // Fine sparkling Patronus Force dust confined strictly to the front hemisphere (z <= 0)
+    const mistCount = 160;
+    const mistPos = new Float32Array(mistCount * 3);
+    const goldenAngle = Math.PI * (3 - Math.sqrt(5));
+    for (let i = 0; i < mistCount; i++) {
+      const y = 1 - (i / (mistCount - 1)) * 2;
+      const rSlice = Math.sqrt(Math.max(0, 1 - y * y));
+      const theta = goldenAngle * i;
+      const jitter = 0.96 + Math.random() * 0.08;
+      mistPos[i * 3] = Math.cos(theta) * rSlice * jitter;
+      mistPos[i * 3 + 1] = y * jitter;
+      mistPos[i * 3 + 2] = -Math.abs(Math.sin(theta) * rSlice) * jitter - 0.04;
+    }
+    const mistGeo = new THREE.BufferGeometry();
+    mistGeo.setAttribute('position', new THREE.BufferAttribute(mistPos, 3));
+    const mistMat = new THREE.PointsMaterial({
+      map: this.blueSparkTex,
+      color: 0xbef6ff,
+      size: 0.48,
+      sizeAttenuation: true,
+      transparent: true,
+      opacity: 0.48,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false
+    });
+    const mistPoints = new THREE.Points(mistGeo, mistMat);
+    mistPoints.frustumCulled = false;
+    group.add(mistPoints);
+
+    group.scale.setScalar(1.2);
+    this.scene.add(group);
+
+    this.jediLight.position.copy(origin);
+    this.jediLight.intensity = 52;
+
+    this.jediBlastWaves.push({
+      group,
+      origin,
+      elapsed: 0,
+      duration: 2.35,
+      radius: 1.2,
+      maxRadius: 1250,
+      outerMat,
+      innerMat,
+      ringFrontMat,
+      ringArcMat,
+      ringGeo,
+      mistGeo,
+      mistMat,
+      mistPoints
+    });
+
+    this.jediBlastPendingWarp = true;
+    this.jediPostBlastDelay = 1.0;
+    this.hud.flashJediBlast();
+    this.sound.playJediBlast();
+    this.cameraShake = Math.max(this.cameraShake, 0.48);
+    this._spawnImpactSparks(origin, 0xa8f4ff, 16, 0.65, 58);
+  }
+
+  _buildEnemyArcPoints(e, zone) {
+    const pts = [];
+    const segs = 6;
+    const isBomber = e.variant === 'bomber';
+    const wingX = (Math.random() < 0.5 ? -1 : 1) * (isBomber ? 2.52 : 2.35);
+    let p0;
+    let p1;
+
+    if (zone === 'wing') {
+      const y0 = (Math.random() - 0.5) * 2.2;
+      const z0 = (Math.random() - 0.5) * 1.8;
+      p0 = new THREE.Vector3(wingX + (Math.random() - 0.5) * 0.14, y0, z0);
+      p1 = new THREE.Vector3(
+        wingX + (Math.random() - 0.5) * 0.14,
+        THREE.MathUtils.clamp(y0 + (Math.random() - 0.5) * 1.5, -1.75, 1.75),
+        THREE.MathUtils.clamp(z0 + (Math.random() - 0.5) * 1.3, -1.35, 1.35)
+      );
+    } else if (zone === 'hull') {
+      const centerX = isBomber ? (Math.random() < 0.5 ? -0.95 : 0.95) : 0;
+      const a0 = Math.random() * Math.PI * 2;
+      const b0 = (Math.random() - 0.5) * 1.5;
+      const a1 = a0 + (Math.random() - 0.5) * 1.3;
+      const b1 = THREE.MathUtils.clamp(b0 + (Math.random() - 0.5) * 1.0, -1.05, 1.05);
+      const r = 1.08;
+      p0 = new THREE.Vector3(centerX + Math.cos(a0) * Math.cos(b0) * r, Math.sin(b0) * r, Math.sin(a0) * Math.cos(b0) * r);
+      p1 = new THREE.Vector3(centerX + Math.cos(a1) * Math.cos(b1) * r, Math.sin(b1) * r, Math.sin(a1) * Math.cos(b1) * r);
+    } else {
+      const side = Math.random() < 0.5 ? -1 : 1;
+      p0 = new THREE.Vector3(side * (0.7 + Math.random() * 0.6), (Math.random() - 0.5) * 0.55, (Math.random() - 0.5) * 0.65);
+      p1 = new THREE.Vector3(side * (1.65 + Math.random() * 0.55), (Math.random() - 0.5) * 0.85, (Math.random() - 0.5) * 0.85);
+    }
+
+    for (let i = 0; i <= segs; i++) {
+      const f = i / segs;
+      const pt = new THREE.Vector3().lerpVectors(p0, p1, f);
+      if (i > 0 && i < segs) {
+        pt.x += (Math.random() - 0.5) * 0.22;
+        pt.y += (Math.random() - 0.5) * 0.22;
+        pt.z += (Math.random() - 0.5) * 0.22;
+      }
+      pts.push(pt);
+    }
+    return pts;
+  }
+
+  _triggerEnemyMalfunction(e) {
+    if (e.empTriggered) return;
+    e.empTriggered = true;
+    e.empTimer = 1.0;
+    e.empSparkTimer = 0.06;
+    e.empArcFlickerTimer = 0.07;
+    // Snapshot instantaneous velocity vector so the powerless ship coasts tangentially
+    e.empVel = new THREE.Vector3(0, 0, -1).applyQuaternion(e.mesh.quaternion).multiplyScalar(e.speed);
+    if (this.lockedTarget === e) {
+      this.lockedTarget = null;
+      this.lockProgress = 0;
+    }
+
+    // Attach 1-2 localized electric arcs + bright spark sprites strictly bounded to wings, hull, or surface
+    const zones = ['wing', 'hull', 'surface'];
+    const empGroup = new THREE.Group();
+    const arcMat = new THREE.LineBasicMaterial({
+      color: 0xd8fbff,
+      transparent: true,
+      opacity: 0.98,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false
+    });
+
+    const arcCount = 1 + Math.floor(Math.random() * 2);
+    const arcLines = [];
+    for (let k = 0; k < arcCount; k++) {
+      const zone = zones[Math.floor(Math.random() * zones.length)];
+      const pts = this._buildEnemyArcPoints(e, zone);
+      const lineGeo = new THREE.BufferGeometry().setFromPoints(pts);
+      const line = new THREE.Line(lineGeo, arcMat);
+      empGroup.add(line);
+
+      const sparkMat = new THREE.SpriteMaterial({
+        map: this.empSparkTex,
+        color: 0xffffff,
+        transparent: true,
+        opacity: 0.98,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false
+      });
+      const sparkSprite = new THREE.Sprite(sparkMat);
+      const anchor = pts[Math.floor(pts.length / 2)].clone();
+      sparkSprite.position.copy(anchor);
+      const sSize = 3.0 + Math.random() * 1.3;
+      sparkSprite.scale.set(sSize, sSize, 1);
+      empGroup.add(sparkSprite);
+
+      arcLines.push({ line, geo: lineGeo, sparkSprite, sparkMat, zone, anchorLocal: anchor });
+    }
+
+    e.mesh.add(empGroup);
+    e.empGroup = empGroup;
+    e.empArcMat = arcMat;
+    e.empArcLines = arcLines;
+
+    this.sound.playEmpZap();
+  }
+
+  _updateJediBlasts(dt) {
+    for (let i = this.jediBlastWaves.length - 1; i >= 0; i--) {
+      const w = this.jediBlastWaves[i];
+      w.elapsed += dt;
+      const t = Math.min(1, w.elapsed / w.duration);
+
+      // Anchor forward-hemisphere origin to the ship so the orb stays ahead of the chase camera as it swells
+      w.origin.copy(this.playerRoot.position);
+      w.group.position.copy(w.origin);
+      w.group.quaternion.copy(this.playerRoot.quaternion);
+      this.jediLight.position.copy(w.origin);
+
+      // Phase 1 (0..0.75s): emerge cleanly & visibly as a forward orb (1.2m -> 16m); Phase 2: race across sector
+      if (t < 0.32) {
+        const u = t / 0.32;
+        w.radius = 1.2 + 14.8 * (u * (2 - u));
+      } else {
+        const u = (t - 0.32) / 0.68;
+        w.radius = 16.0 + (w.maxRadius - 16.0) * Math.pow(u, 1.9);
+      }
+      w.group.scale.setScalar(w.radius);
+
+      const fade = t < 0.68 ? 1.0 : Math.max(0, 1.0 - (t - 0.68) / 0.32);
+      w.outerMat.uniforms.uTime.value = w.elapsed;
+      w.outerMat.uniforms.uOpacity.value = 1.0 * fade;
+      w.innerMat.uniforms.uTime.value = w.elapsed + 0.35;
+      w.innerMat.uniforms.uOpacity.value = 0.85 * fade;
+      w.ringFrontMat.uniforms.uTime.value = w.elapsed;
+      w.ringFrontMat.uniforms.uOpacity.value = 0.95 * fade;
+      w.ringArcMat.uniforms.uTime.value = w.elapsed;
+      w.ringArcMat.uniforms.uOpacity.value = 0.95 * fade;
+      w.mistMat.size = Math.min(2.4, 0.45 + w.radius * 0.005);
+      w.mistMat.opacity = 0.48 * fade;
+      this.jediLight.intensity = 52 * fade;
+
+      for (let j = this.enemies.length - 1; j >= 0; j--) {
+        const e = this.enemies[j];
+        if (!e.empTriggered && e.mesh.position.distanceTo(w.origin) <= w.radius + e.hitRadius) {
+          this._triggerEnemyMalfunction(e);
+        }
+      }
+
+      for (let mIdx = this.enemyMissiles.length - 1; mIdx >= 0; mIdx--) {
+        const m = this.enemyMissiles[mIdx];
+        if (m.mesh.position.distanceTo(w.origin) <= w.radius + 2.0) {
+          this._spawnImpactSparks(m.mesh.position, 0x99eeff, 8, 0.35, 36);
+          this.scene.remove(m.mesh);
+          this.enemyMissiles.splice(mIdx, 1);
+        }
+      }
+
+      for (const ast of this.env.asteroids) {
+        if (ast.destroyed || ast.radius > SMALL_ASTEROID_MAX_RADIUS) continue;
+        if (ast.mesh.position.distanceTo(w.origin) <= w.radius + ast.radius) {
+          ast.destroyed = true;
+          ast.mesh.visible = false;
+          this._spawnImpactSparks(ast.mesh.position, 0xa8f4ff, 12, 0.55, 52);
+        }
+      }
+
+      if (t >= 1) {
+        this.scene.remove(w.group);
+        w.outerMat.dispose();
+        w.innerMat.dispose();
+        w.ringFrontMat.dispose();
+        w.ringArcMat.dispose();
+        w.ringGeo.dispose();
+        w.mistGeo.dispose();
+        w.mistMat.dispose();
+        this.jediLight.intensity = 0;
+        this.jediBlastWaves.splice(i, 1);
+      }
+    }
+  }
+
   _updateEnemies(dt) {
     for (let i = this.enemies.length - 1; i >= 0; i--) {
       const e = this.enemies[i];
+      if (e.empTriggered) {
+        e.empTimer -= dt;
+        e.empSparkTimer -= dt;
+        e.empArcFlickerTimer -= dt;
+
+        // Free-float tangentially along pre-impact trajectory with zero steering, wobble, or spin
+        if (e.empVel) {
+          e.mesh.position.addScaledVector(e.empVel, dt);
+        }
+
+        // Randomly re-shape/relocate the localized wing/hull/surface spark & lightning pattern
+        if (e.empArcFlickerTimer <= 0 && e.empArcLines) {
+          e.empArcFlickerTimer = 0.075 + Math.random() * 0.065;
+          const zones = ['wing', 'hull', 'surface'];
+          for (const item of e.empArcLines) {
+            if (Math.random() < 0.55) {
+              item.zone = zones[Math.floor(Math.random() * zones.length)];
+            }
+            const pts = this._buildEnemyArcPoints(e, item.zone);
+            const anchor = pts[Math.floor(pts.length / 2)];
+            item.anchorLocal.copy(anchor);
+            item.geo.setFromPoints(pts);
+            if (item.sparkSprite && item.sparkMat) {
+              item.sparkSprite.position.copy(anchor);
+              const sSize = 2.8 + Math.random() * 1.5;
+              item.sparkSprite.scale.set(sSize, sSize, 1);
+              item.sparkMat.opacity = Math.random() > 0.15 ? 1.0 : 0.35;
+            }
+          }
+          if (e.empArcMat) {
+            e.empArcMat.opacity = Math.random() > 0.2 ? 0.98 : 0.25;
+          }
+        }
+        if (e.empSparkTimer <= 0) {
+          e.empSparkTimer = 0.22;
+          const sparkOrigin = this._tmpVec3.copy(e.mesh.position);
+          if (e.empArcLines && e.empArcLines.length > 0) {
+            const pick = e.empArcLines[Math.floor(Math.random() * e.empArcLines.length)];
+            sparkOrigin.copy(pick.anchorLocal).applyQuaternion(e.mesh.quaternion).add(e.mesh.position);
+          }
+          this._spawnImpactSparks(sparkOrigin, Math.random() < 0.5 ? 0x99f2ff : 0xffffff, 2, 0.26, 24, 0.85);
+        }
+        if (e.empTimer <= 0) {
+          this._destroyEnemy(i, true);
+        }
+        continue;
+      }
+
       const toPlayer = this._tmpVec.copy(this.playerRoot.position).sub(e.mesh.position);
       const dist = toPlayer.length();
 
@@ -2042,6 +2576,16 @@ export class StarfighterGame {
       this.lockProgress = 0;
     }
 
+    if (e.empGroup) {
+      if (e.empArcLines) {
+        for (const item of e.empArcLines) {
+          item.geo.dispose();
+          if (item.sparkMat) item.sparkMat.dispose();
+        }
+      }
+      if (e.empArcMat) e.empArcMat.dispose();
+    }
+
     this.scene.remove(e.mesh);
     this.enemies.splice(index, 1);
   }
@@ -2141,9 +2685,12 @@ export class StarfighterGame {
     const group = new THREE.Group();
     group.position.copy(pos);
 
-    // Layer 1: Blinding thermal flash sphere + dynamic PointLight
-    const flashLight = new THREE.PointLight(blueWhite ? 0x70e6ff : 0xffaa44, 28 * scale, 180 * scale);
-    group.add(flashLight);
+    // Layer 1: Blinding thermal flash sphere + dynamic PointLight (capped to avoid WebGL shader recompile stutter)
+    let flashLight = null;
+    if (this.explosions.length < 3) {
+      flashLight = new THREE.PointLight(blueWhite ? 0x70e6ff : 0xffaa44, 28 * scale, 180 * scale);
+      group.add(flashLight);
+    }
 
     const flashMat = new THREE.MeshBasicMaterial({
       color: blueWhite ? 0xecfbff : 0xfff6dd,
@@ -2279,10 +2826,10 @@ export class StarfighterGame {
     });
   }
 
-  _spawnImpactSparks(pos, color, count, duration = 0.4, speed = 35) {
+  _spawnImpactSparks(pos, color, count, duration = 0.4, speed = 35, size = 0.45) {
     for (let i = 0; i < count; i++) {
       const mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 1 });
-      const mesh = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.45, 0.45), mat);
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(size, size, size), mat);
       mesh.position.copy(pos);
       this.scene.add(mesh);
 
@@ -2342,7 +2889,9 @@ export class StarfighterGame {
 
       // 1. Flash light & core decay in first ~18%
       const flashFade = Math.max(0, 1 - t * 5.2);
-      ex.flashLight.intensity = 28 * ex.scale * flashFade;
+      if (ex.flashLight) {
+        ex.flashLight.intensity = 28 * ex.scale * flashFade;
+      }
       ex.flashMesh.scale.setScalar(ex.scale * (1 + t * 5.0));
       ex.flashMesh.material.opacity = flashFade;
 

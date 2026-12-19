@@ -27,6 +27,8 @@ export class HudManager {
     this.valSpeed = document.getElementById('val-speed');
 
     this.torpedoPipsEl = document.getElementById('torpedo-pips');
+    this.jediPipsEl = document.getElementById('jedi-pips');
+    this.jediKeyHintEl = document.getElementById('jedi-key-hint');
     this.torpedoLockBox = document.getElementById('torpedo-lock-box');
     this.torpedoLockText = document.getElementById('torpedo-lock-text');
     this.missileWarningEl = document.getElementById('missile-warning');
@@ -92,6 +94,14 @@ export class HudManager {
     }, 220);
   }
 
+  flashJediBlast() {
+    this.screenFxEl.classList.add('jedi-flash');
+    clearTimeout(this._jediFlashTimeout);
+    this._jediFlashTimeout = setTimeout(() => {
+      this.screenFxEl.classList.remove('jedi-flash');
+    }, 320);
+  }
+
   update(dt, state) {
     if (this._bannerTimer > 0) {
       this._bannerTimer -= dt;
@@ -139,22 +149,24 @@ export class HudManager {
       this.missileWarningEl.classList.toggle('hidden', !state.incomingMissile);
     }
 
-    // Torpedo pips
+    // Torpedo & Jedi Blast Wave pips
     this._renderTorpedoPips(state.torpedoes, state.maxTorpedoes);
+    this._renderJediPips(state.jediBlasts || 0, state.maxJediBlasts || 3, Boolean(state.jediBlastTestMode));
 
-    // Torpedo & auto-target lock indicator
-    if (state.lockedTarget && state.lockProgress > 0.15) {
+    // Torpedo & auto-target lock indicator (hide while target is experiencing electrical malfunction)
+    const activeTarget = state.lockedTarget && !state.lockedTarget.empTriggered ? state.lockedTarget : null;
+    if (activeTarget && state.lockProgress > 0.15) {
       this.torpedoLockBox.classList.remove('hidden');
       if (state.lockProgress >= 1) {
         this.torpedoLockBox.classList.add('locked');
-        this.torpedoLockText.textContent = `LOCKED [${state.lockedTarget.label}]`;
+        this.torpedoLockText.textContent = `LOCKED [${activeTarget.label}]`;
       } else {
         this.torpedoLockBox.classList.remove('locked');
         this.torpedoLockText.textContent = `ACQUIRING ${Math.round(state.lockProgress * 100)}%`;
       }
-    } else if (state.lockedTarget) {
+    } else if (activeTarget) {
       this.torpedoLockBox.classList.remove('hidden', 'locked');
-      this.torpedoLockText.textContent = `TARGET: ${state.lockedTarget.label} (HOLD Z TO FOCUS)`;
+      this.torpedoLockText.textContent = `TARGET: ${activeTarget.label} (HOLD Z TO FOCUS)`;
     } else {
       this.torpedoLockBox.classList.add('hidden');
     }
@@ -163,7 +175,7 @@ export class HudManager {
     this._renderTargetIndicators(state.enemies, state.lockedTarget, state.leadWorldPos, state.camera);
 
     // Tactical Radar
-    this._renderRadar(state.playerMesh, state.enemies, state.powerups);
+    this._renderRadar(state.playerMesh, state.enemies, state.powerups, state.jediBlastWaves || []);
 
     // Real-time Display-Port Edge Coordinate & Heading Ticks
     this._renderCoordinateTapes(state.playerMesh, state.yaw || 0, state.pitch || 0);
@@ -184,6 +196,28 @@ export class HudManager {
     }
   }
 
+  _renderJediPips(count, max, testUnlimited) {
+    if (!this.jediPipsEl) return;
+    if (this.jediPipsEl.childElementCount !== max) {
+      this.jediPipsEl.innerHTML = '';
+      for (let i = 0; i < max; i++) {
+        const pip = document.createElement('div');
+        pip.className = 'jedi-pip';
+        this.jediPipsEl.appendChild(pip);
+      }
+    }
+    const activeCount = testUnlimited ? max : count;
+    const children = this.jediPipsEl.children;
+    for (let i = 0; i < max; i++) {
+      children[i].classList.toggle('empty', i >= activeCount);
+    }
+    if (this.jediKeyHintEl) {
+      const ready = testUnlimited || count > 0;
+      this.jediKeyHintEl.classList.toggle('ready', ready);
+      this.jediKeyHintEl.textContent = testUnlimited ? '[J] READY' : `[J] ${count}/${max}`;
+    }
+  }
+
   _renderTargetIndicators(enemies, lockedTarget, leadWorldPos, camera) {
     const w = window.innerWidth;
     const h = window.innerHeight;
@@ -193,7 +227,7 @@ export class HudManager {
     const frag = document.createDocumentFragment();
 
     // Predictive lead pip for auto-targeted enemy
-    if (lockedTarget && leadWorldPos) {
+    if (lockedTarget && !lockedTarget.empTriggered && leadWorldPos) {
       this._projVec.copy(leadWorldPos);
       this._projVec.project(camera);
       if (this._projVec.z <= 1) {
@@ -210,6 +244,7 @@ export class HudManager {
     }
 
     for (const enemy of enemies) {
+      if (enemy.empTriggered) continue;
       this._projVec.copy(enemy.mesh.position);
       this._projVec.project(camera);
 
@@ -270,7 +305,7 @@ export class HudManager {
     this.targetIndicatorsEl.replaceChildren(frag);
   }
 
-  _renderRadar(playerMesh, enemies, powerups) {
+  _renderRadar(playerMesh, enemies, powerups, jediBlastWaves = []) {
     const ctx = this.radarCtx;
     const size = this.radarCanvas.width;
     const r = size / 2;
@@ -335,10 +370,52 @@ export class HudManager {
       const ex = r + nx * r;
       const ey = r + nz * r;
 
-      ctx.fillStyle = e.variant === 'vader' ? '#ff4dff' : '#ff4747';
+      ctx.fillStyle = e.empTriggered ? '#9beeff' : e.variant === 'vader' ? '#ff4dff' : '#ff4747';
       ctx.beginPath();
       ctx.arc(ex, ey, e.variant === 'vader' ? 4.5 : 3.2, 0, Math.PI * 2);
       ctx.fill();
+    }
+
+    // Expanding Jedi Blast Wave circle on Tactical Scanner
+    if (jediBlastWaves.length > 0) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(r, r, r * 0.96, 0, Math.PI * 2);
+      ctx.clip();
+
+      for (const w of jediBlastWaves) {
+        const radarR = (w.radius / range) * (r * 0.96);
+        const progress = Math.min(1, w.elapsed / w.duration);
+        const alpha = progress < 0.7 ? 1 : Math.max(0, 1 - (progress - 0.7) / 0.3);
+        if (radarR <= 0.5 || alpha <= 0.01) continue;
+
+        const innerR = Math.max(0, radarR * 0.45);
+        const grad = ctx.createRadialGradient(r, r, innerR, r, r, radarR);
+        grad.addColorStop(0, 'rgba(80, 215, 255, 0)');
+        grad.addColorStop(0.75, `rgba(95, 225, 255, ${(0.18 * alpha).toFixed(3)})`);
+        grad.addColorStop(1, `rgba(215, 252, 255, ${(0.42 * alpha).toFixed(3)})`);
+
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.arc(r, r, radarR, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.shadowBlur = 10;
+        ctx.shadowColor = '#7ce8ff';
+        ctx.strokeStyle = `rgba(124, 232, 255, ${(0.95 * alpha).toFixed(3)})`;
+        ctx.lineWidth = 2.6;
+        ctx.beginPath();
+        ctx.arc(r, r, radarR, 0, Math.PI * 2);
+        ctx.stroke();
+
+        ctx.shadowBlur = 0;
+        ctx.strokeStyle = `rgba(240, 253, 255, ${(0.92 * alpha).toFixed(3)})`;
+        ctx.lineWidth = 1.1;
+        ctx.beginPath();
+        ctx.arc(r, r, Math.max(0.5, radarR - 0.8), 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      ctx.restore();
     }
 
     // Player chevron at center

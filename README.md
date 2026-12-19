@@ -18,6 +18,7 @@ A browser-playable 3D Star Wars space combat game built with **HTML5**, **Three.
 - **Quad Continuous Lasers & Targeting**: Continuous quad wingtip blaster beams with **Auto-Targeting (`T`)**, **Focus Lock (`Z`)**, and target cycling (`Tab`).
 - **Stackable Laser Boost Overcharge**: Drops as a glowing blue-white twin-gyro crystal spire with an audio chime. Overcharges lasers to 3× damage with blue-white plasma explosions, outlines the X-Wing in an electric blue glow, and displays a draining battery timer HUD (persists across hyperspace warps; stacks `+3s` up to `10s` max).
 - **Proton Torpedoes & Meteoroid Physics**: Auto-recharging locking proton torpedoes (`RMB` / `X` / `R`) destroy small meteoroids on impact and deflect large ones; continuous laser fire also pushes and tumbles meteoroids off course.
+- **Jedi Blast Wave (`J`)**: Completing every 5 stages grants 1 charge (accumulating up to `3`). Launches a bright Patronus sky-blue front-hemisphere Force shockwave that radiates outward on the Tactical Scanner, induces 1 second of randomized electrical malfunctions across enemy ships before detonating them, shatters small meteoroids, and jumps to hyperspace 1 second after clearing the sector.
 - **Hyperspace Sector Jumps**: Clearing a wave triggers a relativistic star-streak hyperspace jump into open space in a new sector (Death Star orbit, Bespin, Hoth, Endor, Mustafar, Naboo, and more) surrounded by distant nebulae, spiral galaxies, and asteroid fields.
 - **Tactical HUD & 3D Coordinates**: Real-time `X` / `Y` / `Z` coordinate rulers along viewport edges, top heading compass (`HDG`), tactical 3D scanner radar, offscreen target arrows, and incoming missile warnings.
 - **Dynamic Soundtrack & Web Audio SFX**: Synthesized X-wing laser pulses, TIE screeches, torpedo launches, multi-layered explosions, hyperspace boom, and background music playback (`assets/star_wars_theme.mp3` or custom uploaded audio).
@@ -34,6 +35,7 @@ A browser-playable 3D Star Wars space combat game built with **HTML5**, **Three.
 | **Shift** | Afterburner boost |
 | **LMB / Space** | Fire quad lasers |
 | **RMB / X / R** | Fire proton torpedo |
+| **J** | Launch Jedi Blast Wave (earned every 5 stages, max 3) |
 | **Z** | Hold to focus locked target |
 | **Tab** | Cycle enemy target |
 | **T** | Toggle Auto-Target |
@@ -57,6 +59,7 @@ star-wars-starfighter/
 ├── vendor/
 │   └── three/          # Self-contained ES module build for static hosting
 ├── assets/
+│   ├── gameplay.gif
 │   └── star_wars_theme.mp3
 └── src/
     ├── main.js         # Bootstrap and menu/button event wiring

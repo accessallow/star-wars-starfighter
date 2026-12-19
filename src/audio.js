@@ -672,4 +672,159 @@ export class SoundEngine {
       wind.stop(now + duration + 0.05);
     }
   }
+
+  /**
+   * Plays a luminous Force/Patronus shockwave sound for the Jedi Blast Wave.
+   */
+  playJediBlast() {
+    if (!this._ensureReady()) return;
+    const now = this.ctx.currentTime;
+
+    // Deep Force sub-bass pulse
+    const sub = this.ctx.createOscillator();
+    const subGain = this.ctx.createGain();
+    sub.type = 'sine';
+    sub.frequency.setValueAtTime(120, now);
+    sub.frequency.exponentialRampToValueAtTime(36, now + 1.05);
+    subGain.gain.setValueAtTime(0.45, now);
+    subGain.gain.exponentialRampToValueAtTime(0.001, now + 1.15);
+    sub.connect(subGain);
+    subGain.connect(this.masterGain);
+    sub.start(now);
+    sub.stop(now + 1.2);
+
+    // Radiant crystalline harmonic chord (Patronus shimmer)
+    const chord = [523.25, 659.25, 783.99, 1046.5, 1567.98];
+    chord.forEach((f, idx) => {
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = idx % 2 === 0 ? 'sine' : 'triangle';
+      const t = now + idx * 0.03;
+      osc.frequency.setValueAtTime(f * 0.96, t);
+      osc.frequency.exponentialRampToValueAtTime(f * 1.04, t + 0.9);
+      gain.gain.setValueAtTime(0.001, t);
+      gain.gain.linearRampToValueAtTime(0.14, t + 0.06);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 1.15);
+      osc.connect(gain);
+      gain.connect(this.masterGain);
+      if (this.springBus) gain.connect(this.springBus);
+      osc.start(t);
+      osc.stop(t + 1.2);
+    });
+
+    // Expanding energy wave sweep
+    if (this.noiseBuffer) {
+      const noise = this.ctx.createBufferSource();
+      noise.buffer = this.noiseBuffer;
+      const filter = this.ctx.createBiquadFilter();
+      filter.type = 'bandpass';
+      filter.Q.value = 1.8;
+      filter.frequency.setValueAtTime(2200, now);
+      filter.frequency.exponentialRampToValueAtTime(260, now + 1.0);
+      const nGain = this.ctx.createGain();
+      nGain.gain.setValueAtTime(0.28, now);
+      nGain.gain.exponentialRampToValueAtTime(0.001, now + 1.05);
+      noise.connect(filter);
+      filter.connect(nGain);
+      nGain.connect(this.masterGain);
+      if (this.springBus) nGain.connect(this.springBus);
+      noise.start(now);
+      noise.stop(now + 1.1);
+    }
+  }
+
+  /**
+   * Realistic electrical spark / short-circuit arc crackle using high-pass snap bursts,
+   * resonant bandpass sizzling noise, and subtle 100 Hz fault buzz.
+   */
+  playEmpZap() {
+    if (!this._ensureReady() || !this.noiseBuffer) return;
+    const now = this.ctx.currentTime;
+    if (this._lastEmpZapTime && now - this._lastEmpZapTime < 0.14) return;
+    this._lastEmpZapTime = now;
+
+    // 1. Chaotic high-pass filtered micro-spark snaps (irregular ionized air crackles)
+    const snapCount = 5;
+    let offset = 0;
+    for (let i = 0; i < snapCount; i++) {
+      const t = now + offset;
+      const dur = 0.025 + Math.random() * 0.04;
+      const noise = this.ctx.createBufferSource();
+      noise.buffer = this.noiseBuffer;
+
+      const hp = this.ctx.createBiquadFilter();
+      hp.type = 'highpass';
+      hp.frequency.setValueAtTime(1800 + Math.random() * 2600, t);
+
+      const bp = this.ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(2800 + Math.random() * 2400, t);
+      bp.Q.value = 3.2;
+
+      const gain = this.ctx.createGain();
+      const peak = 0.24 * (0.55 + Math.random() * 0.45);
+      gain.gain.setValueAtTime(0.001, t);
+      gain.gain.linearRampToValueAtTime(peak, t + 0.002);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + dur);
+
+      noise.connect(hp);
+      hp.connect(bp);
+      bp.connect(gain);
+      gain.connect(this.masterGain);
+      if (this.springBus) gain.connect(this.springBus);
+
+      noise.start(t, Math.random() * 0.6, dur + 0.01);
+      noise.stop(t + dur + 0.01);
+      offset += 0.045 + Math.random() * 0.12;
+    }
+
+    // 2. Brief sizzling arc bed (bandpass noise modulated at ~28 Hz) + subtle 100 Hz fault hum
+    const arcDur = 0.65;
+    const sizzle = this.ctx.createBufferSource();
+    sizzle.buffer = this.noiseBuffer;
+    sizzle.loop = true;
+
+    const sizzleFilter = this.ctx.createBiquadFilter();
+    sizzleFilter.type = 'bandpass';
+    sizzleFilter.frequency.setValueAtTime(2600, now);
+    sizzleFilter.Q.value = 3.0;
+
+    const sputterLfo = this.ctx.createOscillator();
+    sputterLfo.type = 'sawtooth';
+    sputterLfo.frequency.setValueAtTime(28, now);
+    const lfoDepth = this.ctx.createGain();
+    lfoDepth.gain.setValueAtTime(1300, now);
+    sputterLfo.connect(lfoDepth);
+    lfoDepth.connect(sizzleFilter.frequency);
+
+    const sizzleGain = this.ctx.createGain();
+    sizzleGain.gain.setValueAtTime(0.001, now);
+    sizzleGain.gain.linearRampToValueAtTime(0.11, now + 0.02);
+    sizzleGain.gain.exponentialRampToValueAtTime(0.001, now + arcDur);
+
+    sizzle.connect(sizzleFilter);
+    sizzleFilter.connect(sizzleGain);
+    sizzleGain.connect(this.masterGain);
+
+    const hum = this.ctx.createOscillator();
+    hum.type = 'sawtooth';
+    hum.frequency.setValueAtTime(100, now);
+    const humFilter = this.ctx.createBiquadFilter();
+    humFilter.type = 'lowpass';
+    humFilter.frequency.setValueAtTime(340, now);
+    const humGain = this.ctx.createGain();
+    humGain.gain.setValueAtTime(0.06, now);
+    humGain.gain.exponentialRampToValueAtTime(0.001, now + arcDur);
+
+    hum.connect(humFilter);
+    humFilter.connect(humGain);
+    humGain.connect(this.masterGain);
+
+    sizzle.start(now);
+    sputterLfo.start(now);
+    hum.start(now);
+    sizzle.stop(now + arcDur + 0.02);
+    sputterLfo.stop(now + arcDur + 0.02);
+    hum.stop(now + arcDur + 0.02);
+  }
 }
