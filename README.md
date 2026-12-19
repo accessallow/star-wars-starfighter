@@ -1,0 +1,88 @@
+# STAR WARS: Rogue Starfighter — Orbital Assault
+
+A browser-playable 3D Star Wars space combat game built with **HTML5**, **Three.js**, **WebGL**, and the **Web Audio API**. Pilot a T-65 X-Wing through shifting planetary sectors, dogfight Imperial TIE squadrons, shatter meteoroid fields, and jump through hyperspace between waves.
+
+**[Play Live on GitHub Pages](https://accessallow.github.io/star-wars-starfighter/)**
+
+---
+
+## Features
+
+- **T-65 X-Wing Flight & Camera Modes**: Full 360° aiming and steering via mouse or keyboard with optional **Auto-Stabilization (`B`)**, **Mouse Pointer Lock (`F`)**, **Chase / Cockpit Camera (`C`)**, and **Fullscreen (`G`)**.
+- **Quad Continuous Lasers & Targeting**: Continuous quad wingtip blaster beams with **Auto-Targeting (`T`)**, **Focus Lock (`Z`)**, and target cycling (`Tab`).
+- **Stackable Laser Boost Overcharge**: Drops as a glowing blue-white twin-gyro crystal spire with an audio chime. Overcharges lasers to 3× damage with blue-white plasma explosions, outlines the X-Wing in an electric blue glow, and displays a draining battery timer HUD (persists across hyperspace warps; stacks `+3s` up to `10s` max).
+- **Proton Torpedoes & Meteoroid Physics**: Auto-recharging locking proton torpedoes (`RMB` / `X` / `R`) destroy small meteoroids on impact and deflect large ones; continuous laser fire also pushes and tumbles meteoroids off course.
+- **Hyperspace Sector Jumps**: Clearing a wave triggers a relativistic star-streak hyperspace jump into open space in a new sector (Death Star orbit, Bespin, Hoth, Endor, Mustafar, Naboo, and more) surrounded by distant nebulae, spiral galaxies, and asteroid fields.
+- **Tactical HUD & 3D Coordinates**: Real-time `X` / `Y` / `Z` coordinate rulers along viewport edges, top heading compass (`HDG`), tactical 3D scanner radar, offscreen target arrows, and incoming missile warnings.
+- **Dynamic Soundtrack & Web Audio SFX**: Synthesized X-wing laser pulses, TIE screeches, torpedo launches, multi-layered explosions, hyperspace boom, and background music playback (`assets/star_wars_theme.mp3` or custom uploaded audio).
+
+---
+
+## Controls
+
+| Input | Action |
+|---|---|
+| **Mouse / Arrow Keys** | Aim & steer 360° |
+| **A / D** | Turn left / right |
+| **W / S** | Throttle up / brake |
+| **Shift** | Afterburner boost |
+| **LMB / Space** | Fire quad lasers |
+| **RMB / X / R** | Fire proton torpedo |
+| **Z** | Hold to focus locked target |
+| **Tab** | Cycle enemy target |
+| **T** | Toggle Auto-Target |
+| **B** | Toggle Auto-Stabilization |
+| **C** | Switch camera (Chase / Cockpit) |
+| **F** | Toggle Mouse Lock |
+| **G** | Toggle Fullscreen |
+| **M / N** | Toggle SFX / Music |
+| **P / Esc** | Pause / Resume |
+
+---
+
+## Project Structure
+
+```text
+star-wars-starfighter/
+├── index.html          # Main entry HTML, importmap, HUD, and overlays
+├── styles.css          # HUD, reticle, battery indicator, and menu styling
+├── server.py           # Local no-cache Python HTTP dev server
+├── package.json        # Three.js dependency metadata
+├── vendor/
+│   └── three/          # Self-contained ES module build for static hosting
+├── assets/
+│   └── star_wars_theme.mp3
+└── src/
+    ├── main.js         # Bootstrap and menu/button event wiring
+    ├── game.js         # Core loop, flight, weapons, waves, hyperspace, physics
+    ├── models.js       # Procedural 3D X-Wing, TIEs, planets, galaxies, power-ups
+    ├── environment.js  # Space skybox, planetary sectors, asteroid fields
+    ├── hud.js          # Tactical radar, target brackets, X/Y/Z coordinate rulers
+    └── audio.js        # Web Audio API sound effects & soundtrack playback
+```
+
+---
+
+## Running Locally
+
+Because the game uses native ES modules, serve the directory over HTTP rather than opening `index.html` via `file://`:
+
+```bash
+python server.py 8123
+```
+
+Then open [http://localhost:8123](http://localhost:8123) in your browser.
+
+---
+
+## Publishing Updates to GitHub & GitHub Pages
+
+GitHub Pages is configured to serve directly from the `main` branch root (`/`). To publish future updates:
+
+```bash
+git add .
+git commit -m "Describe your update"
+git push origin main
+```
+
+GitHub Pages automatically rebuilds and updates `https://accessallow.github.io/star-wars-starfighter/` shortly after each push to `main`.

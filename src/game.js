@@ -1,0 +1,2462 @@
+import * as THREE from 'three';
+import { SoundEngine } from './audio.js';
+import { buildSpaceEnvironment } from './environment.js';
+import { HudManager } from './hud.js';
+import { createPowerupMesh, createTieShip, createXWing } from './models.js';
+
+const ARENA_RADIUS = 1200;
+const HIGHSCORE_KEY = 'sw_rogue_starfighter_highscore';
+const POWERUP_PULL_RANGE = 165;
+const MAX_LASER_BOOST_TIME = 10.0;
+const SMALL_ASTEROID_MAX_RADIUS = 10.5;
+
+const ENEMY_SPECS = {
+  fighter: {
+    label: 'TIE FIGHTER',
+    hp: 40,
+    speed: 22,
+    turnRate: 1.05,
+    fireRate: 1.65,
+    score: 150,
+    hitRadius: 4.8,
+    damage: 10
+  },
+  interceptor: {
+    label: 'TIE INTERCEPTOR',
+    hp: 58,
+    speed: 28,
+    turnRate: 1.3,
+    fireRate: 1.25,
+    score: 260,
+    hitRadius: 5.0,
+    damage: 13
+  },
+  bomber: {
+    label: 'TIE BOMBER',
+    hp: 115,
+    speed: 15,
+    turnRate: 0.75,
+    fireRate: 2.0,
+    score: 400,
+    hitRadius: 6.0,
+    damage: 16
+  },
+  vader: {
+    label: 'TIE ADVANCED X1',
+    hp: 290,
+    speed: 30,
+    turnRate: 1.35,
+    fireRate: 0.95,
+    score: 1200,
+    hitRadius: 5.6,
+    damage: 16
+  }
+};
+
+export class StarfighterGame {
+  constructor(canvas) {
+    this.canvas = canvas;
+    this.sound = new SoundEngine();
+    this.hud = new HudManager();
+
+    // Three.js Renderer, Scene, Camera
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.renderer.setSize(window.innerWidth, window.innerHeight);
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.15;
+
+    this.scene = new THREE.Scene();
+    this.camera = new THREE.PerspectiveCamera(68, window.innerWidth / window.innerHeight, 0.2, 16000);
+
+    // Environment
+    this.env = buildSpaceEnvironment(this.scene);
+
+    // Player X-Wing container (physics transform) + visual model (banks during turns)
+    this.playerRoot = new THREE.Group();
+    this.playerRoot.rotation.order = 'YXZ';
+    this.playerModel = createXWing();
+    this.playerRoot.add(this.playerModel);
+    this.scene.add(this.playerRoot);
+
+    // Game State
+    this.mode = 'menu'; // 'menu' | 'playing' | 'paused' | 'gameover'
+    this.cameraMode = 'chase'; // 'chase' | 'cockpit'
+    this.autoAim = true;
+    this.autoStab = true;
+
+    this.score = 0;
+    this.highScore = Number(localStorage.getItem(HIGHSCORE_KEY) || 0);
+    this.kills = 0;
+    this.wave = 1;
+    this.waveLabel = 'TIE PATROL';
+    this.waveClearTimer = 0;
+
+    // Player stats
+    this.maxShield = 100;
+    this.maxHull = 100;
+    this.shield = 100;
+    this.hull = 100;
+    this.shieldRegenDelay = 0;
+    this.laserEnergy = 100;
+    this.laserBoostTimer = 0;
+    this.laserBoostMax = 5.0;
+    this.boostEnergy = 100;
+    this.maxTorpedoes = 6;
+    this.torpedoes = 6;
+    this.torpedoRegenTimer = 0;
+    this.continueGraceTimer = 0;
+
+    // Flight state
+    this.yaw = 0;
+    this.pitch = 0;
+    this.roll = 0;
+    this.yawVel = 0;
+    this.pitchVel = 0;
+    this.noPitchTimer = 0;
+    this.speed = 46;
+    this.minSpeed = 20;
+    this.cruiseSpeed = 46;
+    this.maxSpeed = 72;
+    this.boostSpeed = 112;
+    this.cameraShake = 0;
+    this.visualBank = 0;
+    this.fireCooldown = 0;
+    this.torpedoCooldown = 0;
+    this.cannonIndex = 0;
+
+    // Targeting
+    this.lockedTarget = null;
+    this.lockProgress = 0;
+    this.lockBeepTimer = 0;
+    this.manualTargetTimer = 0;
+    this.leadWorldPos = new THREE.Vector3();
+
+    // Dynamic entity pools
+    this.enemies = [];
+    this.lasers = [];
+    this.torpedoesList = [];
+    this.enemyMissiles = [];
+    this.particles = [];
+    this.explosions = [];
+    this.powerups = [];
+
+    // Pre-build soft fire & spark sprite textures for realistic explosions
+    this.fireTex = this._createRadialTexture([
+      [0, 'rgba(255,255,240,1)'],
+      [0.28, 'rgba(255,190,65,0.92)'],
+      [0.62, 'rgba(255,75,15,0.52)'],
+      [1, 'rgba(40,12,6,0)']
+    ]);
+    this.sparkTex = this._createRadialTexture([
+      [0, 'rgba(255,255,255,1)'],
+      [0.45, 'rgba(255,190,70,0.85)'],
+      [1, 'rgba(255,90,0,0)']
+    ]);
+    this.blueFireTex = this._createRadialTexture([
+      [0, 'rgba(255,255,255,1)'],
+      [0.3, 'rgba(170,238,255,0.95)'],
+      [0.65, 'rgba(56,178,255,0.58)'],
+      [1, 'rgba(12,40,95,0)']
+    ]);
+    this.blueSparkTex = this._createRadialTexture([
+      [0, 'rgba(255,255,255,1)'],
+      [0.45, 'rgba(130,228,255,0.9)'],
+      [1, 'rgba(30,130,255,0)']
+    ]);
+    this.expFlashGeo = new THREE.SphereGeometry(2.8, 16, 12);
+    this.expRingGeo = new THREE.RingGeometry(0.65, 1.35, 36);
+    this.expDebrisGeo = new THREE.BoxGeometry(1.15, 0.09, 0.85);
+    this.expDebrisMat = new THREE.MeshStandardMaterial({
+      color: 0x2f3644,
+      roughness: 0.45,
+      metalness: 0.72
+    });
+
+    // Shared projectile geometries & materials
+    this.redLaserGeo = new THREE.CylinderGeometry(0.16, 0.16, 14, 6);
+    this.redLaserGeo.rotateX(Math.PI / 2);
+    this.redLaserMat = new THREE.MeshBasicMaterial({ color: 0xff4438 });
+
+    this.greenLaserGeo = new THREE.CylinderGeometry(0.16, 0.16, 11, 6);
+    this.greenLaserGeo.rotateX(Math.PI / 2);
+    this.greenLaserMat = new THREE.MeshBasicMaterial({ color: 0x33ff55 });
+
+    this.torpedoGeo = new THREE.SphereGeometry(0.6, 10, 10);
+    this.torpedoMat = new THREE.MeshBasicMaterial({ color: 0xff55ff });
+
+    this.enemyMissileGeo = new THREE.ConeGeometry(0.45, 2.2, 8);
+    this.enemyMissileGeo.rotateX(-Math.PI / 2);
+    this.enemyMissileMat = new THREE.MeshBasicMaterial({ color: 0xff6b22 });
+
+    // Continuous 4-cannon laser beam system (stretches from wingtip cannons to target point)
+    this.playerBeamsGroup = new THREE.Group();
+    this.playerBeamsGroup.visible = false;
+    this.playerBeams = [];
+
+    const beamOuterGeo = new THREE.CylinderGeometry(0.15, 0.15, 1, 8);
+    beamOuterGeo.rotateX(Math.PI / 2);
+    beamOuterGeo.translate(0, 0, -0.5);
+    const beamOuterMat = new THREE.MeshBasicMaterial({
+      color: 0xff2218,
+      transparent: true,
+      opacity: 0.78,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false
+    });
+    this.beamOuterMat = beamOuterMat;
+
+    const beamCoreGeo = new THREE.CylinderGeometry(0.06, 0.06, 1, 8);
+    beamCoreGeo.rotateX(Math.PI / 2);
+    beamCoreGeo.translate(0, 0, -0.5);
+    const beamCoreMat = new THREE.MeshBasicMaterial({
+      color: 0xfff5ec,
+      transparent: true,
+      opacity: 0.98,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false
+    });
+    this.beamCoreMat = beamCoreMat;
+
+    const muzzleFlareGeo = new THREE.SphereGeometry(0.28, 8, 8);
+    for (let i = 0; i < 4; i++) {
+      const root = new THREE.Group();
+      const beamCyl = new THREE.Group();
+      beamCyl.add(new THREE.Mesh(beamOuterGeo, beamOuterMat));
+      beamCyl.add(new THREE.Mesh(beamCoreGeo, beamCoreMat));
+      root.add(beamCyl);
+
+      // Keep muzzle flare outside Z-scaled beamCyl so it never stretches behind the ship/camera
+      const flare = new THREE.Mesh(muzzleFlareGeo, beamCoreMat);
+      root.add(flare);
+
+      this.playerBeamsGroup.add(root);
+      this.playerBeams.push({ root, beamCyl, flare });
+    }
+    this.scene.add(this.playerBeamsGroup);
+
+    this.beamHitFlare = new THREE.Mesh(
+      new THREE.SphereGeometry(1.6, 10, 10),
+      new THREE.MeshBasicMaterial({
+        color: 0xff8844,
+        transparent: true,
+        opacity: 0.9,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false
+      })
+    );
+    this.beamHitFlare.visible = false;
+    this.scene.add(this.beamHitFlare);
+
+    this.beamSoundTimer = 0;
+    this.beamSparkTimer = 0;
+    this.beamOverheated = false;
+    this._zNeg = new THREE.Vector3(0, 0, -1);
+
+    // Hyperspace Warp System: GLSL swirling vortex tunnel + 650 dynamic LineSegments starlines
+    this.isWarping = false;
+    this.warpElapsed = 0;
+    this.warpDuration = 4.4;
+    this.warpRelocated = false;
+    this.warpFlashInDone = false;
+    this.warpFlashOutDone = false;
+    this.warpTargetYaw = 0;
+    this.awaitingNextWave = false;
+    this.postWarpDelay = 0;
+    this.currentSectorName = 'DEATH STAR SECTOR';
+    this.warpTunnel = new THREE.Group();
+    this.warpTunnel.visible = false;
+
+    // 1. Swirling Hyperspace Tunnel Shader Mesh
+    const vortexGeo = new THREE.CylinderGeometry(24, 78, 520, 48, 1, true);
+    vortexGeo.rotateX(Math.PI / 2);
+    vortexGeo.translate(0, 0, -210);
+    this.warpVortexMat = new THREE.ShaderMaterial({
+      uniforms: {
+        uTime: { value: 0 },
+        uOpacity: { value: 0 }
+      },
+      vertexShader: `
+        varying vec2 vUv;
+        void main() {
+          vUv = uv;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: `
+        uniform float uTime;
+        uniform float uOpacity;
+        varying vec2 vUv;
+
+        float hash(vec2 p) {
+          return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+        }
+        float noise(vec2 p) {
+          vec2 i = floor(p);
+          vec2 f = fract(p);
+          vec2 u = f * f * (3.0 - 2.0 * f);
+          return mix(
+            mix(hash(i + vec2(0.0, 0.0)), hash(i + vec2(1.0, 0.0)), u.x),
+            mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x),
+            u.y
+          );
+        }
+        float fbm(vec2 p) {
+          float v = 0.0;
+          float a = 0.5;
+          for (int i = 0; i < 4; i++) {
+            v += a * noise(p);
+            p *= 2.05;
+            a *= 0.5;
+          }
+          return v;
+        }
+
+        void main() {
+          float angle = vUv.x * 6.2831853;
+          vec2 polar = vec2(cos(angle) * 2.2, sin(angle) * 2.2);
+          float flow = vUv.y * 5.5 - uTime * 3.8;
+          float n1 = fbm(polar * 1.4 + vec2(flow, uTime * 0.4));
+          float n2 = fbm(polar * 2.8 - vec2(flow * 1.4, -uTime * 0.7));
+          float streak = pow(clamp(n1 * 0.65 + n2 * 0.55, 0.0, 1.0), 1.8);
+
+          vec3 deepBlue = vec3(0.06, 0.22, 0.72);
+          vec3 cyan = vec3(0.32, 0.82, 1.0);
+          vec3 whiteHot = vec3(0.95, 0.99, 1.0);
+          vec3 col = mix(deepBlue, cyan, smoothstep(0.25, 0.7, streak));
+          col = mix(col, whiteHot, smoothstep(0.72, 0.98, streak));
+
+          // Fade smoothly at tunnel entrance and exit
+          float edgeFade = smoothstep(0.0, 0.18, vUv.y) * smoothstep(1.0, 0.75, vUv.y);
+          gl_FragColor = vec4(col, streak * edgeFade * uOpacity * 0.85);
+        }
+      `,
+      transparent: true,
+      blending: THREE.AdditiveBlending,
+      side: THREE.BackSide,
+      depthWrite: false,
+      fog: false
+    });
+    this.warpVortexMesh = new THREE.Mesh(vortexGeo, this.warpVortexMat);
+    this.warpTunnel.add(this.warpVortexMesh);
+
+    // 2. 650 Crisp Vector Starlines (single draw call LineSegments that stretch & contract cleanly)
+    const starlineCount = 650;
+    const linePositions = new Float32Array(starlineCount * 6);
+    this.warpStarData = [];
+    for (let i = 0; i < starlineCount; i++) {
+      const angle = Math.random() * Math.PI * 2;
+      const radius = 9 + Math.random() * 88;
+      const x = Math.cos(angle) * radius;
+      const y = Math.sin(angle) * radius;
+      const z = -380 + Math.random() * 405;
+      this.warpStarData.push({ x, y, z, speed: 240 + Math.random() * 320 });
+
+      const idx = i * 6;
+      linePositions[idx] = x;
+      linePositions[idx + 1] = y;
+      linePositions[idx + 2] = z;
+      linePositions[idx + 3] = x;
+      linePositions[idx + 4] = y;
+      linePositions[idx + 5] = z - 1;
+    }
+    this.warpLinesGeo = new THREE.BufferGeometry();
+    this.warpLinesGeo.setAttribute('position', new THREE.BufferAttribute(linePositions, 3));
+    this.warpLinesMat = new THREE.LineBasicMaterial({
+      color: 0xd8f4ff,
+      transparent: true,
+      opacity: 0.95,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      fog: false
+    });
+    this.warpLines = new THREE.LineSegments(this.warpLinesGeo, this.warpLinesMat);
+    this.warpTunnel.add(this.warpLines);
+    this.scene.add(this.warpTunnel);
+
+    // Input state
+    this.keys = new Set();
+    this.lastMousePos = null;
+    this.mouseDelta = { x: 0, y: 0 };
+    this.mouseDownLeft = false;
+    this.mouseDownRight = false;
+
+    // Reusable math vectors
+    this._tmpVec = new THREE.Vector3();
+    this._tmpVec2 = new THREE.Vector3();
+    this._tmpVec3 = new THREE.Vector3();
+    this._forward = new THREE.Vector3();
+    this._camTargetPos = new THREE.Vector3();
+    this._camLookTarget = new THREE.Vector3();
+    this._up = new THREE.Vector3(0, 1, 0);
+
+    this._lastTime = performance.now();
+    this._menuAngle = 0;
+
+    this._bindEvents();
+    this._animate = this._animate.bind(this);
+    requestAnimationFrame(this._animate);
+  }
+
+  _bindEvents() {
+    window.addEventListener('resize', () => {
+      this.camera.aspect = window.innerWidth / window.innerHeight;
+      this.camera.updateProjectionMatrix();
+      this.renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    window.addEventListener('keydown', (e) => {
+      this.sound.init();
+      const code = e.code;
+      this.keys.add(code);
+
+      if (code === 'Space') {
+        if (this.mode === 'playing') e.preventDefault();
+      }
+      if (code === 'KeyC' && this.mode === 'playing') {
+        this.toggleCamera();
+      }
+      if (code === 'KeyM') {
+        this.toggleMute();
+      }
+      if (code === 'KeyN') {
+        this.toggleMusic();
+      }
+      if ((code === 'KeyP' || code === 'Escape') && (this.mode === 'playing' || this.mode === 'paused')) {
+        if (this.mode === 'playing') this.pause();
+        else this.resume();
+      }
+      if ((code === 'KeyX' || code === 'KeyR') && this.mode === 'playing') {
+        this.fireTorpedo();
+      }
+      if (code === 'KeyF' && this.mode === 'playing') {
+        this.togglePointerLock();
+      }
+      if (code === 'KeyG') {
+        this.toggleFullscreen();
+      }
+      if (code === 'KeyT' && this.mode === 'playing') {
+        this.toggleAutoAim();
+      }
+      if (code === 'KeyB' && this.mode === 'playing') {
+        this.toggleAutoStab();
+      }
+      if (code === 'Tab' && this.mode === 'playing') {
+        e.preventDefault();
+        this._cycleTarget();
+      }
+    });
+
+    window.addEventListener('keyup', (e) => {
+      this.keys.delete(e.code);
+    });
+
+    document.addEventListener('fullscreenchange', () => {
+      const btn = document.getElementById('btn-fullscreen');
+      if (btn) {
+        btn.textContent = document.fullscreenElement ? 'EXIT FULL' : 'FULLSCREEN';
+      }
+      this.camera.aspect = window.innerWidth / window.innerHeight;
+      this.camera.updateProjectionMatrix();
+      this.renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    document.addEventListener('pointerlockchange', () => {
+      const btn = document.getElementById('btn-mouselock');
+      if (btn) {
+        const locked = document.pointerLockElement === this.canvas;
+        btn.textContent = locked ? 'MOUSE: LOCKED' : 'MOUSE LOCK';
+        btn.classList.toggle('active', locked);
+      }
+    });
+
+    window.addEventListener('mousemove', (e) => {
+      if (this.mode !== 'playing') {
+        this.lastMousePos = { x: e.clientX, y: e.clientY };
+        return;
+      }
+      if (document.pointerLockElement === this.canvas) {
+        this.mouseDelta.x += e.movementX * 0.0028;
+        this.mouseDelta.y += e.movementY * 0.0028;
+      } else {
+        if (this.lastMousePos !== null) {
+          const dx = e.clientX - this.lastMousePos.x;
+          const dy = e.clientY - this.lastMousePos.y;
+          if (Math.abs(dx) < 120 && Math.abs(dy) < 120) {
+            this.mouseDelta.x += dx * 0.0038;
+            this.mouseDelta.y += dy * 0.0038;
+          }
+        }
+        this.lastMousePos = { x: e.clientX, y: e.clientY };
+      }
+    });
+
+    document.addEventListener('mouseleave', () => {
+      this.lastMousePos = null;
+      this.mouseDelta.x = 0;
+      this.mouseDelta.y = 0;
+    });
+
+    this.canvas.addEventListener('mousedown', (e) => {
+      if (this.mode !== 'playing') return;
+      this.sound.init();
+      if (e.button === 0) this.mouseDownLeft = true;
+      if (e.button === 2) {
+        this.mouseDownRight = true;
+        this.fireTorpedo();
+      }
+    });
+
+    window.addEventListener('mouseup', (e) => {
+      if (e.button === 0) this.mouseDownLeft = false;
+      if (e.button === 2) this.mouseDownRight = false;
+    });
+
+    this.canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+  }
+
+  enterFullscreen() {
+    const target = document.getElementById('game-container') || document.documentElement;
+    if (!document.fullscreenElement && target.requestFullscreen) {
+      target.requestFullscreen().catch(() => {});
+    }
+  }
+
+  toggleFullscreen() {
+    if (document.fullscreenElement) {
+      document.exitFullscreen().catch(() => {});
+    } else {
+      this.enterFullscreen();
+    }
+  }
+
+  toggleAutoAim() {
+    this.autoAim = !this.autoAim;
+    const btn = document.getElementById('btn-autoaim');
+    if (btn) {
+      btn.textContent = `AUTO-TARGET: ${this.autoAim ? 'ON' : 'OFF'}`;
+      btn.classList.toggle('active', this.autoAim);
+    }
+  }
+
+  toggleAutoStab() {
+    this.autoStab = !this.autoStab;
+    const btn = document.getElementById('btn-autostab');
+    if (btn) {
+      btn.textContent = `AUTO-STAB: ${this.autoStab ? 'ON' : 'OFF'}`;
+      btn.classList.toggle('active', this.autoStab);
+    }
+  }
+
+  togglePointerLock() {
+    if (document.pointerLockElement === this.canvas) {
+      document.exitPointerLock();
+    } else if (this.canvas.requestPointerLock) {
+      this.canvas.requestPointerLock();
+    }
+  }
+
+  toggleCamera() {
+    this.cameraMode = this.cameraMode === 'chase' ? 'cockpit' : 'chase';
+    this.playerModel.visible = this.cameraMode === 'chase';
+    const btn = document.getElementById('btn-camera');
+    if (btn) btn.textContent = `CAM: ${this.cameraMode.toUpperCase()}`;
+  }
+
+  toggleMute() {
+    this.sound.init();
+    this.sound.setMuted(!this.sound.muted);
+    const btn = document.getElementById('btn-mute');
+    if (btn) btn.textContent = `AUDIO: ${this.sound.muted ? 'OFF' : 'ON'}`;
+  }
+
+  toggleMusic() {
+    this.sound.init();
+    this.sound.setMusicMuted(!this.sound.musicMuted);
+    const btn = document.getElementById('btn-music');
+    if (btn) {
+      btn.textContent = `MUSIC: ${this.sound.musicMuted ? 'OFF' : 'ON'}`;
+      btn.classList.toggle('active', !this.sound.musicMuted);
+    }
+  }
+
+  startNewGame() {
+    this.sound.init();
+    this.sound.startMusic(1);
+    this.sound.setMusicIntensity(1.0);
+    this._clearDynamicObjects();
+
+    this.score = 0;
+    this.kills = 0;
+    this.wave = 1;
+    this.shield = this.maxShield;
+    this.hull = this.maxHull;
+    this.laserEnergy = 100;
+    this.laserBoostTimer = 0;
+    this.laserBoostMax = 5.0;
+    this.boostEnergy = 100;
+    this.torpedoes = this.maxTorpedoes;
+    this.torpedoRegenTimer = 0;
+    this.continueGraceTimer = 0;
+    this.speed = this.cruiseSpeed;
+    this.yaw = 0;
+    this.pitch = 0;
+    this.roll = 0;
+    this.yawVel = 0;
+    this.pitchVel = 0;
+    this.noPitchTimer = 0;
+    this.lockedTarget = null;
+    this.lockProgress = 0;
+    this.beamOverheated = false;
+    this.playerBeamsGroup.visible = false;
+    this.beamHitFlare.visible = false;
+    this.isWarping = false;
+    this.warpElapsed = 0;
+    this.warpRelocated = false;
+    this.awaitingNextWave = false;
+    this.postWarpDelay = 0;
+    this.warpTunnel.visible = false;
+    this.hud.setWarpFx(false);
+    this._resetWorldWarpScale();
+    this.mouseDelta.x = 0;
+    this.mouseDelta.y = 0;
+    this.lastMousePos = null;
+
+    this.playerRoot.position.set(0, 0, 120);
+    this.playerRoot.rotation.set(0, 0, 0);
+    this.playerModel.rotation.set(0, 0, 0);
+    this.playerModel.visible = this.cameraMode === 'chase';
+    this.playerModel.userData.setLaserBoostGlow(false);
+    this.currentSectorName = this.env.setSector(1, 0);
+
+    this.mode = 'playing';
+    this.hud.setVisible(true);
+    this._toggleOverlay('start-screen', false);
+    this._toggleOverlay('pause-screen', false);
+    this._toggleOverlay('gameover-screen', false);
+
+    this._spawnWave(1);
+  }
+
+  continueGame() {
+    if (this.mode !== 'gameover') return;
+    this.sound.init();
+    this.sound.startMusic(this.wave);
+    this.sound.setMusicIntensity(this.isWarping ? 0.45 : 1.0);
+
+    // Restore survivability while keeping wave, sector, score, kills, and remaining enemies
+    this.shield = this.maxShield;
+    this.hull = this.maxHull;
+    this.laserEnergy = 100;
+    this.boostEnergy = 100;
+    this.beamOverheated = false;
+    this.torpedoes = Math.max(this.torpedoes, 3);
+    this.continueGraceTimer = 2.5;
+    this.speed = this.cruiseSpeed;
+
+    // Stabilize ship controls cleanly
+    this.roll = 0;
+    this.yawVel = 0;
+    this.pitchVel = 0;
+    this.visualBank = 0;
+    this.mouseDelta.x = 0;
+    this.mouseDelta.y = 0;
+    this.lastMousePos = null;
+    this.keys.clear();
+    this.mouseDownLeft = false;
+    this.mouseDownRight = false;
+
+    // Clear incoming enemy fire and give safe breathing room from nearby enemies/asteroids
+    for (const l of this.lasers) this.scene.remove(l.mesh);
+    for (const m of this.enemyMissiles) this.scene.remove(m.mesh);
+    this.lasers.length = 0;
+    this.enemyMissiles.length = 0;
+    for (const e of this.enemies) {
+      const dist = e.mesh.position.distanceTo(this.playerRoot.position);
+      if (dist < 75) {
+        const away = e.mesh.position.clone().sub(this.playerRoot.position);
+        if (away.lengthSq() < 0.01) away.set(0, 0, -1);
+        away.normalize();
+        e.mesh.position.copy(this.playerRoot.position).addScaledVector(away, 85);
+      }
+    }
+    for (const ast of this.env.asteroids) {
+      if (ast.destroyed) continue;
+      const d = this.playerRoot.position.distanceTo(ast.mesh.position);
+      if (d < ast.radius + 14) {
+        const pushDir = this._tmpVec.copy(this.playerRoot.position).sub(ast.mesh.position);
+        if (pushDir.lengthSq() < 0.01) pushDir.set(0, 1, 0);
+        pushDir.normalize();
+        this.playerRoot.position.copy(ast.mesh.position).addScaledVector(pushDir, ast.radius + 16);
+      }
+    }
+
+    this.mode = 'playing';
+    this._lastTime = performance.now();
+    this.hud.setVisible(true);
+    this._toggleOverlay('gameover-screen', false);
+    this.hud.showWaveBanner(`RESUMING WAVE ${this.wave}`, 'SHIELDS RESTORED — STAY ON TARGET');
+  }
+
+  pause() {
+    if (this.mode !== 'playing') return;
+    this.mode = 'paused';
+    this.playerBeamsGroup.visible = false;
+    this.beamHitFlare.visible = false;
+    this.sound.updateEngine(0, false, false);
+    this.sound.setMusicIntensity(0.25);
+    if (document.pointerLockElement === this.canvas) {
+      document.exitPointerLock();
+    }
+    this._toggleOverlay('pause-screen', true);
+  }
+
+  resume() {
+    if (this.mode !== 'paused') return;
+    this.mode = 'playing';
+    this.sound.setMusicIntensity(this.isWarping ? 0.45 : 1.0);
+    this._toggleOverlay('pause-screen', false);
+    this._lastTime = performance.now();
+  }
+
+  _gameOver() {
+    this.mode = 'gameover';
+    this.isWarping = false;
+    this.warpTunnel.visible = false;
+    this.hud.setWarpFx(false);
+    this._resetWorldWarpScale();
+    this.playerBeamsGroup.visible = false;
+    this.beamHitFlare.visible = false;
+    this.playerModel.userData.setLaserBoostGlow(false);
+    this.sound.playExplosion(1.6);
+    this.sound.updateEngine(0, false, false);
+    this.sound.setMusicIntensity(0.32);
+    if (document.pointerLockElement === this.canvas) {
+      document.exitPointerLock();
+    }
+    if (this.score > this.highScore) {
+      this.highScore = Math.floor(this.score);
+      localStorage.setItem(HIGHSCORE_KEY, String(this.highScore));
+    }
+
+    document.getElementById('final-score').textContent = String(Math.floor(this.score));
+    document.getElementById('final-wave').textContent = String(this.wave);
+    document.getElementById('final-kills').textContent = String(this.kills);
+
+    this.hud.setVisible(false);
+    this._toggleOverlay('gameover-screen', true);
+  }
+
+  _toggleOverlay(id, show) {
+    const el = document.getElementById(id);
+    if (el) el.classList.toggle('hidden', !show);
+  }
+
+  _clearDynamicObjects() {
+    for (const e of this.enemies) this.scene.remove(e.mesh);
+    for (const l of this.lasers) this.scene.remove(l.mesh);
+    for (const t of this.torpedoesList) this.scene.remove(t.mesh);
+    for (const m of this.enemyMissiles) this.scene.remove(m.mesh);
+    for (const p of this.particles) this.scene.remove(p.mesh);
+    for (const ex of this.explosions) this.scene.remove(ex.group);
+    for (const pw of this.powerups) this.scene.remove(pw.mesh);
+
+    this.enemies.length = 0;
+    this.lasers.length = 0;
+    this.torpedoesList.length = 0;
+    this.enemyMissiles.length = 0;
+    this.particles.length = 0;
+    this.explosions.length = 0;
+    this.powerups.length = 0;
+  }
+
+  _spawnWave(waveNum) {
+    this.wave = waveNum;
+    const plan = [];
+
+    if (waveNum === 1) {
+      this.waveLabel = 'TIE PATROL';
+      for (let i = 0; i < 5; i++) plan.push('fighter');
+    } else if (waveNum === 2) {
+      this.waveLabel = 'INTERCEPTOR SQUADRON';
+      for (let i = 0; i < 4; i++) plan.push('fighter');
+      for (let i = 0; i < 3; i++) plan.push('interceptor');
+    } else if (waveNum === 3) {
+      this.waveLabel = 'IMPERIAL BOMBER WING';
+      for (let i = 0; i < 4; i++) plan.push('fighter');
+      for (let i = 0; i < 3; i++) plan.push('interceptor');
+      for (let i = 0; i < 2; i++) plan.push('bomber');
+    } else if (waveNum === 4) {
+      this.waveLabel = "VADER'S BLACK SQUADRON";
+      plan.push('vader');
+      for (let i = 0; i < 4; i++) plan.push('interceptor');
+      for (let i = 0; i < 3; i++) plan.push('fighter');
+    } else {
+      this.waveLabel = 'IMPERIAL ARMADA';
+      const total = Math.min(15, 6 + waveNum);
+      if (waveNum % 2 === 0) plan.push('vader');
+      for (let i = 0; i < total; i++) {
+        const r = Math.random();
+        if (r < 0.45) plan.push('fighter');
+        else if (r < 0.8) plan.push('interceptor');
+        else plan.push('bomber');
+      }
+    }
+
+    plan.forEach((variant, idx) => {
+      const spec = ENEMY_SPECS[variant];
+      const mesh = createTieShip(variant);
+
+      // Spawn in an arc ahead/around player at safe combat distance
+      const angle = (idx / plan.length) * Math.PI * 1.6 - Math.PI * 0.8;
+      const dist = 230 + Math.random() * 140;
+      const spawnOffset = new THREE.Vector3(
+        Math.sin(angle) * dist,
+        (Math.random() - 0.5) * 110,
+        -Math.cos(angle) * dist
+      );
+      spawnOffset.applyQuaternion(this.playerRoot.quaternion);
+      mesh.position.copy(this.playerRoot.position).add(spawnOffset);
+      mesh.lookAt(this.playerRoot.position);
+
+      this.scene.add(mesh);
+
+      const scaleHp = variant === 'vader' ? spec.hp + (waveNum - 4) * 50 : spec.hp + (waveNum - 1) * 7;
+      const speedMult = Math.min(1.38, 1 + (waveNum - 1) * 0.05);
+      const turnMult = Math.min(1.4, 1 + (waveNum - 1) * 0.05);
+      const fireDiv = Math.min(1.55, 1 + (waveNum - 1) * 0.07);
+      const dmgMult = Math.min(1.45, 1 + (waveNum - 1) * 0.055);
+      const spread = Math.max(2.6, (variant === 'vader' ? 4.5 : 8.5) - (waveNum - 1) * 0.65);
+
+      this.enemies.push({
+        variant,
+        label: spec.label,
+        mesh,
+        hp: scaleHp,
+        maxHp: scaleHp,
+        speed: spec.speed * speedMult,
+        turnRate: spec.turnRate * turnMult,
+        fireRate: spec.fireRate / fireDiv,
+        fireTimer: 0.6 + Math.random() * 1.2,
+        laserSpeed: 235 + Math.min(95, (waveNum - 1) * 14),
+        spread,
+        score: spec.score,
+        hitRadius: spec.hitRadius,
+        damage: Math.round(spec.damage * dmgMult),
+        aiMode: 'attack', // 'attack' | 'evade'
+        evadeTimer: 0,
+        evadeTriggered: false,
+        flankSign: idx % 2 === 0 ? 1 : -1,
+        burstLeft: 0,
+        burstCooldown: 0,
+        missileTimer: 6.5 + Math.random() * 4.5,
+        weaveSeed: Math.random() * Math.PI * 2
+      });
+    });
+
+    this.sound.setMusicTrackForWave(waveNum);
+    this.sound.setMusicIntensity(1.0);
+    this.hud.showWaveBanner(`WAVE ${waveNum}: ${this.waveLabel}`, this.currentSectorName);
+  }
+
+  _animate(now) {
+    requestAnimationFrame(this._animate);
+    const dt = Math.min(0.05, (now - this._lastTime) / 1000);
+    this._lastTime = now;
+
+    // Slowly rotate active planetary/station body and asteroids
+    const activeBody = this.env.getActiveBody();
+    if (activeBody) activeBody.rotation.y += dt * 0.006;
+    for (const ast of this.env.asteroids) {
+      if (ast.destroyed) continue;
+      ast.mesh.rotation.x += ast.rotSpeed.x * dt;
+      ast.mesh.rotation.y += ast.rotSpeed.y * dt;
+      if (this.mode === 'playing' && !this.isWarping && ast.vel && ast.vel.lengthSq() > 0.001) {
+        ast.mesh.position.addScaledVector(ast.vel, dt);
+        if (ast.mesh.position.length() > 780) {
+          ast.vel.negate();
+        }
+      }
+    }
+
+    if (this.mode === 'menu') {
+      this._menuAngle += dt * 0.5;
+      this.playerRoot.position.set(0, Math.sin(this._menuAngle) * 1.2, 100);
+      this.playerRoot.rotation.set(0.04, 0.25, Math.sin(this._menuAngle) * 0.06, 'YXZ');
+      this.camera.position.set(10, 4.5, 118);
+      this.camera.up.set(0, 1, 0);
+      this.camera.lookAt(0, 0, 80);
+      this.renderer.render(this.scene, this.camera);
+      return;
+    }
+
+    if (this.mode === 'paused' || this.mode === 'gameover') {
+      this.renderer.render(this.scene, this.camera);
+      return;
+    }
+
+    // Active Playing Loop
+    if (this.isWarping) {
+      this._updateHyperspace(dt);
+      this._updateParticles(dt);
+      this._updateCamera(dt);
+    } else {
+      this._updatePlayer(dt);
+      this._updateTargeting(dt);
+      this._updateEnemies(dt);
+      this._updateLasers(dt);
+      this._updateTorpedoes(dt);
+      this._updateEnemyMissiles(dt);
+      this._updatePowerups(dt);
+      this._updateParticles(dt);
+      this._updateCamera(dt);
+
+      // Post-warp settle pause so new enemies clearly appear after warp is finished
+      if (this.awaitingNextWave) {
+        this.postWarpDelay -= dt;
+        if (this.postWarpDelay <= 0) {
+          this.awaitingNextWave = false;
+          this._spawnWave(this.wave + 1);
+        }
+      } else if (this.enemies.length === 0) {
+        // Wave progression check -> wait briefly for nearby inbound power-ups, then trigger 4.2s hyperspace jump
+        this.waveClearTimer += dt;
+        const hasInboundPowerup = this.powerups.some(
+          (p) => p.pulled || p.mesh.position.distanceTo(this.playerRoot.position) <= POWERUP_PULL_RANGE
+        );
+        const waitForPowerups = hasInboundPowerup && this.waveClearTimer < 2.2;
+        if (this.waveClearTimer > 0.55 && !waitForPowerups) {
+          this.waveClearTimer = 0;
+          this._startHyperspaceJump();
+        }
+      }
+    }
+
+    this.hud.update(dt, {
+      score: this.score,
+      highScore: Math.max(this.highScore, this.score),
+      kills: this.kills,
+      wave: this.wave,
+      waveLabel: this.waveLabel,
+      enemies: this.enemies,
+      powerups: this.powerups,
+      shield: this.shield,
+      maxShield: this.maxShield,
+      hull: this.hull,
+      maxHull: this.maxHull,
+      laserEnergy: this.laserEnergy,
+      laserBoostTimer: this.laserBoostTimer,
+      laserBoostMax: this.laserBoostMax,
+      boostEnergy: this.boostEnergy,
+      speed: this.speed,
+      torpedoes: this.torpedoes,
+      maxTorpedoes: this.maxTorpedoes,
+      lockedTarget: this.lockedTarget,
+      lockProgress: this.lockProgress,
+      leadWorldPos: this.lockedTarget ? this.leadWorldPos : null,
+      incomingMissile: this.enemyMissiles.length > 0,
+      yaw: this.yaw,
+      pitch: this.pitch,
+      camera: this.camera,
+      playerMesh: this.playerRoot
+    });
+
+    // Keep skybox (stars, galaxies, nebulae, distant suns) centered on camera
+    this.env.stars.position.copy(this.camera.position);
+    this.env.deepSpaceGroup.position.copy(this.camera.position);
+
+    this.renderer.render(this.scene, this.camera);
+  }
+
+  _pickOpenSpaceWarpYaw() {
+    // Evaluate candidate directions starting from current yaw and choose clear open space
+    // away from the active planet/Death Star, Star Destroyers, and nearby asteroids
+    const activeBody = this.env.getActiveBody();
+    const obstacles = [];
+    if (activeBody) {
+      obstacles.push({ pos: activeBody.position, radius: 620, weight: 8 });
+    }
+    if (this.env.deathStarGroup.visible) {
+      for (const isd of this.env.starDestroyers) {
+        obstacles.push({ pos: isd.position, radius: 210, weight: 6 });
+      }
+    }
+    for (const ast of this.env.asteroids) {
+      if (ast.destroyed) continue;
+      obstacles.push({ pos: ast.mesh.position, radius: ast.radius + 32, weight: 4 });
+    }
+
+    let bestYaw = this.yaw;
+    let bestScore = -Infinity;
+
+    for (let i = 0; i < 16; i++) {
+      const offset = i === 0 ? 0 : ((i % 2 === 1 ? 1 : -1) * Math.ceil(i / 2) * Math.PI) / 8;
+      const candYaw = this.yaw + offset;
+      const fx = -Math.sin(candYaw);
+      const fz = -Math.cos(candYaw);
+
+      let score = -Math.abs(offset) * 0.45;
+
+      for (const obs of obstacles) {
+        const dx = obs.pos.x - this.playerRoot.position.x;
+        const dz = obs.pos.z - this.playerRoot.position.z;
+        const dist = Math.hypot(dx, dz) || 1;
+        if (dist > 2200) continue;
+        const dot = (dx * fx + dz * fz) / dist;
+        if (dot > 0.25) {
+          const cross = Math.abs(dx * fz - dz * fx);
+          if (cross < obs.radius || dot > 0.72) {
+            score -= obs.weight * dot * (1 + obs.radius / Math.max(80, dist));
+          }
+        }
+      }
+
+      if (score > bestScore) {
+        bestScore = score;
+        bestYaw = candYaw;
+      }
+    }
+
+    return bestYaw;
+  }
+
+  _startHyperspaceJump() {
+    this.isWarping = true;
+    this.warpElapsed = 0;
+    this.warpRelocated = false;
+    this.warpFlashInDone = false;
+    this.warpFlashOutDone = false;
+    this.warpTargetYaw = this._pickOpenSpaceWarpYaw();
+    this.lockedTarget = null;
+    this.lockProgress = 0;
+
+    this.playerBeamsGroup.visible = false;
+    this.beamHitFlare.visible = false;
+    this.hud.setBoostFx(false);
+    this.hud.setWarpFx(true);
+    this.warpTunnel.visible = true;
+    this.warpVortexMat.uniforms.uOpacity.value = 0;
+    this.warpLinesMat.opacity = 0;
+
+    // Clear lingering projectiles so breather is safe
+    for (const l of this.lasers) this.scene.remove(l.mesh);
+    for (const t of this.torpedoesList) this.scene.remove(t.mesh);
+    for (const m of this.enemyMissiles) this.scene.remove(m.mesh);
+    this.lasers.length = 0;
+    this.torpedoesList.length = 0;
+    this.enemyMissiles.length = 0;
+
+    this.sound.setMusicIntensity(0.42);
+    this.sound.playHyperspaceJump(this.warpDuration);
+    this.hud.showWaveBanner('ENTERING HYPERSPACE', 'SECTOR CLEAR — JUMPING TO NEXT SYSTEM');
+  }
+
+  _resetWorldWarpScale() {
+    this.env.deathStarGroup.scale.set(1, 1, 1);
+    Object.values(this.env.planets).forEach((p) => p.scale.set(1, 1, 1));
+    this.env.deepSpaceGroup.scale.set(1, 1, 1);
+    this.env.deepSpaceGroup.visible = true;
+    this.env.stars.scale.set(1, 1, 1);
+    this.env.stars.material.opacity = 0.92;
+    this.env.stars.visible = true;
+    for (const ast of this.env.asteroids) {
+      ast.mesh.scale.set(1, 1, 1);
+      ast.mesh.visible = true;
+    }
+  }
+
+  _applyWorldWarpScale(scale) {
+    const visible = scale > 0.02;
+    const clamped = Math.max(0.001, scale);
+    const activeBody = this.env.getActiveBody();
+    if (this.env.deathStarGroup.visible) {
+      this.env.deathStarGroup.scale.setScalar(clamped);
+    }
+    if (activeBody && activeBody !== this.env.deathStar) {
+      activeBody.scale.setScalar(clamped);
+    }
+
+    // Keep distant starfield & galaxies at skybox distance (never scale Points close to camera!)
+    // Camera FOV widening/narrowing naturally creates the squeeze-out & squeeze-in perspective
+    this.env.stars.scale.set(1, 1, 1);
+    this.env.stars.material.opacity = 0.92 * Math.min(1, scale * 1.4);
+    this.env.stars.visible = visible;
+    this.env.deepSpaceGroup.scale.set(1, 1, 1);
+    this.env.deepSpaceGroup.visible = visible;
+
+    for (const ast of this.env.asteroids) {
+      ast.mesh.visible = visible;
+      ast.mesh.scale.setScalar(clamped);
+    }
+  }
+
+  _relocateSector() {
+    // Move player ship to a new sector & heading
+    this.yaw = (Math.random() - 0.5) * Math.PI * 2;
+    this.warpTargetYaw = this.yaw;
+    this.pitch = 0;
+    this.roll = 0;
+    this.yawVel = 0;
+    this.pitchVel = 0;
+    this.playerRoot.position.set(0, 0, 120);
+    this.playerRoot.rotation.set(this.pitch, this.yaw, this.roll, 'YXZ');
+
+    // Switch scenery to a brand-new planetary system with open forward corridor
+    this.currentSectorName = this.env.setSector(this.wave + 1, this.yaw, this.playerRoot.position);
+    // Start newly arrived world squeezed tiny so it expands into frame on warp exit
+    this._applyWorldWarpScale(0.001);
+
+    // Clear old powerups & replenish X-Wing systems for next engagement
+    for (const pw of this.powerups) this.scene.remove(pw.mesh);
+    this.powerups.length = 0;
+
+    this.shield = Math.min(this.maxShield, this.shield + 35);
+    this.hull = Math.min(this.maxHull, this.hull + 12);
+    this.laserEnergy = 100;
+    this.boostEnergy = 100;
+    this.torpedoes = this.maxTorpedoes;
+    this.torpedoRegenTimer = 0;
+  }
+
+  _updateHyperspace(dt) {
+    this.warpElapsed += dt;
+    const progress = Math.min(1, this.warpElapsed / this.warpDuration);
+    const warpCurve = Math.sin(progress * Math.PI);
+
+    // Smoothly steer into the clear open-space warp corridor and fold S-foils
+    let yawDiff = this.warpTargetYaw - this.yaw;
+    while (yawDiff > Math.PI) yawDiff -= Math.PI * 2;
+    while (yawDiff < -Math.PI) yawDiff += Math.PI * 2;
+    this.yaw += yawDiff * Math.min(1, dt * 5.5);
+
+    this.pitch = THREE.MathUtils.lerp(this.pitch, 0, Math.min(1, dt * 5));
+    this.roll = THREE.MathUtils.lerp(this.roll, 0, Math.min(1, dt * 5));
+    this.visualBank = THREE.MathUtils.lerp(this.visualBank, THREE.MathUtils.clamp(yawDiff * 0.25, -0.25, 0.25), Math.min(1, dt * 6));
+    this.playerRoot.rotation.set(this.pitch, this.yaw, this.roll, 'YXZ');
+    this.playerModel.rotation.z = this.visualBank;
+
+    const cruiseWings = [0.04, -0.04, -0.04, 0.04];
+    this.playerModel.userData.wings.forEach((w, i) => {
+      w.rotation.z = THREE.MathUtils.lerp(w.rotation.z, cruiseWings[i], dt * 7);
+    });
+
+    this.speed = this.cruiseSpeed + warpCurve * 420;
+    this._forward.set(0, 0, -1).applyQuaternion(this.playerRoot.quaternion);
+    this.playerRoot.position.addScaledVector(this._forward, this.speed * dt);
+
+    for (const flame of this.playerModel.userData.engineFlames) {
+      flame.scale.set(1.2, 1.2, 1.5 + warpCurve * 2.4);
+    }
+
+    this.sound.updateEngine(1.3, true, true);
+
+    // Keep hyperspace tunnel aligned with ship
+    this.warpTunnel.position.copy(this.playerRoot.position);
+    this.warpTunnel.quaternion.copy(this.playerRoot.quaternion);
+
+    // Phase 2 Ignition Flash (0.14) & Phase 5 Realspace Exit Flash (0.86)
+    if (progress >= 0.14 && !this.warpFlashInDone) {
+      this.warpFlashInDone = true;
+      this.hud.flashWarpBurst();
+      this.cameraShake = Math.max(this.cameraShake, 0.25);
+    }
+    if (progress >= 0.86 && !this.warpFlashOutDone) {
+      this.warpFlashOutDone = true;
+      this.hud.flashWarpBurst();
+      this.cameraShake = Math.max(this.cameraShake, 0.22);
+    }
+
+    // Starlines stretch from pinpricks -> long lines -> contract back to pinpricks
+    let starStretch = 0;
+    let vortexOpacity = 0;
+    if (progress < 0.14) {
+      // Phase 1: spool-up vibration & tiny star stretch
+      starStretch = (progress / 0.14) * 0.12;
+      this.cameraShake = Math.max(this.cameraShake, 0.05);
+    } else if (progress < 0.30) {
+      // Phase 2: violent starline stretch & tunnel formation
+      const t = (progress - 0.14) / 0.16;
+      starStretch = 0.12 + t * 0.88;
+      vortexOpacity = t;
+    } else if (progress < 0.74) {
+      // Phase 3: deep hyperspace vortex transit
+      starStretch = 1.0;
+      vortexOpacity = 1.0;
+    } else {
+      // Phase 4 & 5: tunnel collapses & starlines snap back into stationary stars
+      const t = (progress - 0.74) / 0.26;
+      starStretch = Math.max(0.02, 1 - Math.pow(t, 0.85));
+      vortexOpacity = Math.max(0, 1 - t * 1.35);
+    }
+
+    this.warpVortexMat.uniforms.uTime.value = this.warpElapsed;
+    this.warpVortexMat.uniforms.uOpacity.value = vortexOpacity;
+
+    const lineLen = 0.6 + starStretch * 78;
+    const speedFactor = 0.15 + starStretch * 1.85;
+    this.warpLinesMat.opacity = Math.min(0.95, 0.25 + starStretch * 0.75) * (progress > 0.94 ? (1 - progress) / 0.06 : 1);
+
+    const posAttr = this.warpLinesGeo.attributes.position;
+    const arr = posAttr.array;
+    for (let i = 0; i < this.warpStarData.length; i++) {
+      const s = this.warpStarData[i];
+      s.z += s.speed * speedFactor * dt;
+      if (s.z > 28) {
+        s.z = -380 - Math.random() * 40;
+      }
+      const idx = i * 6;
+      arr[idx] = s.x;
+      arr[idx + 1] = s.y;
+      arr[idx + 2] = s.z;
+      arr[idx + 3] = s.x;
+      arr[idx + 4] = s.y;
+      arr[idx + 5] = s.z - lineLen;
+    }
+    posAttr.needsUpdate = true;
+
+    // At midpoint of hyperspace vortex, swap silently to the new planetary sector
+    if (progress >= 0.5 && !this.warpRelocated) {
+      this.warpRelocated = true;
+      this._relocateSector();
+    }
+
+    // Realspace world squeeze-out on entry (0.12..0.34) and snap-back emerge on exit (0.74..1.0)
+    if (progress < 0.12) {
+      this._applyWorldWarpScale(1.0);
+    } else if (progress < 0.34) {
+      const tOut = (progress - 0.12) / 0.22;
+      this._applyWorldWarpScale(Math.pow(1 - tOut, 1.8));
+    } else if (progress < 0.74) {
+      this._applyWorldWarpScale(0.001);
+    } else {
+      const tIn = (progress - 0.74) / 0.26;
+      const easeIn = 0.05 + 0.95 * (1 - Math.pow(1 - tIn, 1.7));
+      this._applyWorldWarpScale(easeIn);
+    }
+
+    // Exit hyperspace cleanly, then wait a brief beat before spawning new enemies
+    if (progress >= 1) {
+      this.isWarping = false;
+      this.warpTunnel.visible = false;
+      this.hud.setWarpFx(false);
+      this._resetWorldWarpScale();
+      this.speed = this.cruiseSpeed;
+      this.awaitingNextWave = true;
+      this.postWarpDelay = 0.85;
+    }
+  }
+
+  _updatePlayer(dt) {
+    // 1) Pure delta-based mouse steering (zero world rotation when mouse stops) + keyboard steering
+    const yawFromMouse = -this.mouseDelta.x;
+    const pitchFromMouse = -this.mouseDelta.y;
+    this.mouseDelta.x = 0;
+    this.mouseDelta.y = 0;
+
+    let targetYawRate = 0;
+    let targetPitchRate = 0;
+
+    // A/D and Arrow keys turn cleanly and stop immediately on keyup
+    if (this.keys.has('KeyA') || this.keys.has('ArrowLeft')) targetYawRate += 1.65;
+    if (this.keys.has('KeyD') || this.keys.has('ArrowRight')) targetYawRate -= 1.65;
+    if (this.keys.has('ArrowUp')) targetPitchRate += 1.35;
+    if (this.keys.has('ArrowDown')) targetPitchRate -= 1.35;
+
+    // Target Focus Assist: hold Z or Control to smoothly track the auto-targeted enemy
+    if ((this.keys.has('KeyZ') || this.keys.has('ControlLeft') || this.keys.has('ControlRight')) && this.lockedTarget) {
+      const aimDir = this._tmpVec.copy(this.leadWorldPos).sub(this.playerRoot.position).normalize();
+      const desiredYaw = Math.atan2(-aimDir.x, -aimDir.z);
+      const desiredPitch = Math.asin(THREE.MathUtils.clamp(aimDir.y, -0.96, 0.96));
+
+      let yawDiff = desiredYaw - this.yaw;
+      while (yawDiff > Math.PI) yawDiff -= Math.PI * 2;
+      while (yawDiff < -Math.PI) yawDiff += Math.PI * 2;
+
+      targetYawRate = THREE.MathUtils.clamp(yawDiff * 3.4, -2.1, 2.1);
+      targetPitchRate = THREE.MathUtils.clamp((desiredPitch - this.pitch) * 3.4, -1.6, 1.6);
+    }
+
+    // Smoothly damp keyboard/focus angular velocity (stops fast with auto-stabilization)
+    const dampSpeed = this.autoStab ? 12 : 7;
+    this.yawVel = THREE.MathUtils.lerp(this.yawVel, targetYawRate, Math.min(1, dt * dampSpeed));
+    this.pitchVel = THREE.MathUtils.lerp(this.pitchVel, targetPitchRate, Math.min(1, dt * dampSpeed));
+
+    this.yaw += yawFromMouse + this.yawVel * dt;
+    this.pitch = THREE.MathUtils.clamp(
+      this.pitch + pitchFromMouse + this.pitchVel * dt,
+      -1.32,
+      1.32
+    );
+
+    // Optional manual roll with Q / E; Auto-Stabilization levels roll cleanly to 0
+    let rollInput = 0;
+    if (this.keys.has('KeyQ')) rollInput += 1;
+    if (this.keys.has('KeyE')) rollInput -= 1;
+
+    if (rollInput !== 0) {
+      this.roll += rollInput * 2.0 * dt;
+    } else if (this.autoStab) {
+      this.roll = THREE.MathUtils.lerp(this.roll, 0, Math.min(1, dt * 6.5));
+    }
+
+    // Auto-stabilize extreme pitch gently when idle
+    if (this.autoStab && Math.abs(targetPitchRate) < 0.05) {
+      this.noPitchTimer += dt;
+      if (this.noPitchTimer > 1.5) {
+        this.pitch = THREE.MathUtils.lerp(this.pitch, this.pitch * 0.85, Math.min(1, dt * 0.6));
+      }
+    } else {
+      this.noPitchTimer = 0;
+    }
+
+    // Soft arena boundary leash: gently turn back if far outside combat zone
+    const distFromOrigin = this.playerRoot.position.length();
+    if (distFromOrigin > ARENA_RADIUS) {
+      const toCenter = this._tmpVec.copy(this.playerRoot.position).negate().normalize();
+      const targetYaw = Math.atan2(-toCenter.x, -toCenter.z);
+      let diff = targetYaw - this.yaw;
+      while (diff > Math.PI) diff -= Math.PI * 2;
+      while (diff < -Math.PI) diff += Math.PI * 2;
+      this.yaw += diff * dt * 1.5;
+    }
+
+    this.playerRoot.rotation.set(this.pitch, this.yaw, this.roll, 'YXZ');
+
+    // Subtle, smooth banking of the X-Wing model (capped at ~15 deg so it never spins)
+    const targetBank = THREE.MathUtils.clamp(this.yawVel * 0.16, -0.26, 0.26);
+    this.visualBank = THREE.MathUtils.lerp(this.visualBank, targetBank, Math.min(1, dt * 7));
+    this.playerModel.rotation.z = this.visualBank;
+
+    // Throttle & Afterburner Boost
+    const isBoosting = (this.keys.has('ShiftLeft') || this.keys.has('ShiftRight')) && this.boostEnergy > 4;
+    let targetSpeed = this.cruiseSpeed;
+    if (this.keys.has('KeyW')) targetSpeed = this.maxSpeed;
+    if (this.keys.has('KeyS')) targetSpeed = this.minSpeed;
+
+    if (isBoosting) {
+      targetSpeed = this.boostSpeed;
+      this.boostEnergy = Math.max(0, this.boostEnergy - 32 * dt);
+    } else {
+      this.boostEnergy = Math.min(100, this.boostEnergy + 18 * dt);
+    }
+
+    this.speed = THREE.MathUtils.lerp(this.speed, targetSpeed, Math.min(1, dt * 4.5));
+    this.hud.setBoostFx(isBoosting);
+
+    // Move ship forward (-Z)
+    this._forward.set(0, 0, -1).applyQuaternion(this.playerRoot.quaternion);
+    this.playerRoot.position.addScaledVector(this._forward, this.speed * dt);
+
+    // Engine flame flicker + S-foil slight tuck when boosting
+    const flameScale = 0.75 + (this.speed / this.boostSpeed) * 1.2 + Math.random() * 0.25;
+    for (const flame of this.playerModel.userData.engineFlames) {
+      flame.scale.set(1, 1, flameScale);
+    }
+    const wingAngles = isBoosting ? [0.16, -0.16, -0.16, 0.16] : [0.27, -0.27, -0.27, 0.27];
+    this.playerModel.userData.wings.forEach((w, i) => {
+      w.rotation.z = THREE.MathUtils.lerp(w.rotation.z, wingAngles[i], dt * 8);
+    });
+
+    // Sound engine hum
+    this.sound.updateEngine((this.speed - this.minSpeed) / (this.maxSpeed - this.minSpeed), isBoosting, true);
+
+    // Shield & Laser energy recharge
+    if (this.shieldRegenDelay > 0) {
+      this.shieldRegenDelay -= dt;
+    } else if (this.shield < this.maxShield) {
+      this.shield = Math.min(this.maxShield, this.shield + 7.5 * dt);
+    }
+
+    // Continuous Quad Laser Beam firing & automatic proton torpedo recharge
+    if (this.continueGraceTimer > 0) {
+      this.continueGraceTimer = Math.max(0, this.continueGraceTimer - dt);
+    }
+    if (this.laserBoostTimer > 0) {
+      this.laserBoostTimer = Math.max(0, this.laserBoostTimer - dt);
+      if (this.laserBoostTimer === 0) {
+        this.laserBoostMax = 5.0;
+      }
+    }
+    this.playerModel.userData.setLaserBoostGlow(this.laserBoostTimer > 0, performance.now() * 0.001);
+    this.fireCooldown = Math.max(0, this.fireCooldown - dt);
+    this.torpedoCooldown = Math.max(0, this.torpedoCooldown - dt);
+    if (this.torpedoes < this.maxTorpedoes) {
+      this.torpedoRegenTimer += dt;
+      if (this.torpedoRegenTimer >= 3.5) {
+        this.torpedoRegenTimer -= 3.5;
+        this.torpedoes++;
+      }
+    } else {
+      this.torpedoRegenTimer = 0;
+    }
+    this._updatePlayerBeams(dt);
+
+    // Asteroid collision check
+    for (const ast of this.env.asteroids) {
+      if (ast.destroyed) continue;
+      const d = this.playerRoot.position.distanceTo(ast.mesh.position);
+      if (d < ast.radius + 3.2) {
+        const pushDir = this._tmpVec.copy(this.playerRoot.position).sub(ast.mesh.position).normalize();
+        this.playerRoot.position.copy(ast.mesh.position).addScaledVector(pushDir, ast.radius + 3.8);
+        this._damagePlayer(18);
+      }
+    }
+  }
+
+  /**
+   * Applies linear deflection velocity and tumble to a meteoroid on weapon impact.
+   */
+  _deflectAsteroid(ast, dir, impulse, impactPos = null) {
+    if (!ast.vel) ast.vel = new THREE.Vector3();
+    const massScale = 10 / Math.max(4, ast.radius);
+    const pushDir = this._tmpVec3.copy(dir);
+    if (impactPos) {
+      const offset = this._tmpVec2.copy(ast.mesh.position).sub(impactPos);
+      if (offset.lengthSq() > 0.01) {
+        offset.normalize();
+        pushDir.addScaledVector(offset, 0.35);
+      }
+    }
+    if (pushDir.lengthSq() > 1e-6) {
+      pushDir.normalize();
+      ast.vel.addScaledVector(pushDir, impulse * massScale);
+      const maxSpeed = 75;
+      if (ast.vel.lengthSq() > maxSpeed * maxSpeed) {
+        ast.vel.setLength(maxSpeed);
+      }
+    }
+    if (ast.rotSpeed) {
+      ast.rotSpeed.x = THREE.MathUtils.clamp(ast.rotSpeed.x + (Math.random() - 0.5) * 0.45, -1.4, 1.4);
+      ast.rotSpeed.y = THREE.MathUtils.clamp(ast.rotSpeed.y + (Math.random() - 0.5) * 0.45, -1.4, 1.4);
+    }
+  }
+
+  _raySphereIntersect(origin, dir, center, radius) {
+    const oc = this._tmpVec3.copy(origin).sub(center);
+    const b = oc.dot(dir);
+    const c = oc.lengthSq() - radius * radius;
+    const disc = b * b - c;
+    if (disc < 0) return -1;
+    const t = -b - Math.sqrt(disc);
+    if (t >= 0) return t;
+    const t2 = -b + Math.sqrt(disc);
+    return t2 >= 0 ? t2 : -1;
+  }
+
+  _updatePlayerBeams(dt) {
+    const boosted = this.laserBoostTimer > 0;
+    if (boosted) {
+      this.laserEnergy = 100;
+      this.beamOverheated = false;
+      this.beamOuterMat.color.setHex(0x38c8ff);
+      this.beamCoreMat.color.setHex(0xf4fcff);
+      this.beamHitFlare.material.color.setHex(0x77ebff);
+    } else {
+      this.beamOuterMat.color.setHex(0xff2218);
+      this.beamCoreMat.color.setHex(0xfff5ec);
+      this.beamHitFlare.material.color.setHex(0xff8844);
+    }
+
+    const wantsFire = this.mouseDownLeft || this.keys.has('Space');
+    if (this.beamOverheated && this.laserEnergy >= 18) {
+      this.beamOverheated = false;
+    }
+
+    if (!wantsFire || this.beamOverheated || this.laserEnergy <= 0.5) {
+      this.playerBeamsGroup.visible = false;
+      this.beamHitFlare.visible = false;
+      this.laserEnergy = Math.min(100, this.laserEnergy + 34 * dt);
+      if (this.laserEnergy <= 0.5) this.beamOverheated = true;
+      return;
+    }
+
+    if (!boosted) {
+      this.laserEnergy = Math.max(0, this.laserEnergy - 18 * dt);
+      if (this.laserEnergy <= 0.5) {
+        this.beamOverheated = true;
+      }
+    }
+
+    this.playerBeamsGroup.visible = true;
+    this.playerRoot.updateMatrixWorld(true);
+    this._forward.set(0, 0, -1).applyQuaternion(this.playerRoot.quaternion);
+
+    // Determine exact beam direction (straight forward, or auto-targeted onto enemy inside reticle cone)
+    const rayOrigin = this.playerRoot.position;
+    const rayDir = this._tmpVec.copy(this._forward);
+
+    if (this.autoAim && this.lockedTarget) {
+      const toEnemy = this._tmpVec2.copy(this.lockedTarget.mesh.position).sub(rayOrigin);
+      const dist = toEnemy.length();
+      if (dist > 5 && dist < 750) {
+        toEnemy.divideScalar(dist);
+        if (this._forward.dot(toEnemy) > 0.965) {
+          rayDir.copy(toEnemy);
+        }
+      }
+    }
+
+    // Find closest enemy or asteroid along the continuous ray
+    const maxRange = 750;
+    let closestDist = maxRange;
+    let hitEnemyIdx = -1;
+    let hitAsteroid = null;
+
+    for (let i = 0; i < this.enemies.length; i++) {
+      const e = this.enemies[i];
+      const t = this._raySphereIntersect(rayOrigin, rayDir, e.mesh.position, e.hitRadius + 2.0);
+      if (t >= 0 && t < closestDist) {
+        closestDist = t;
+        hitEnemyIdx = i;
+        hitAsteroid = null;
+      }
+    }
+
+    for (const ast of this.env.asteroids) {
+      if (ast.destroyed) continue;
+      const t = this._raySphereIntersect(rayOrigin, rayDir, ast.mesh.position, ast.radius);
+      if (t >= 0 && t < closestDist) {
+        closestDist = t;
+        hitEnemyIdx = -1;
+        hitAsteroid = ast;
+      }
+    }
+
+    const beamEnd = new THREE.Vector3().copy(rayOrigin).addScaledVector(rayDir, closestDist);
+
+    // Position and stretch all 4 X-Wing wingtip cannon beams directly from muzzles to beamEnd
+    const muzzles = this.playerModel.userData.muzzleOffsets;
+    const startPos = new THREE.Vector3();
+    const beamVec = new THREE.Vector3();
+    const pulse = (0.85 + Math.random() * 0.35) * (boosted ? 1.38 : 1.0);
+
+    for (let i = 0; i < 4; i++) {
+      const muzzle = muzzles[i];
+      const { root, beamCyl, flare } = this.playerBeams[i];
+      muzzle.getWorldPosition(startPos);
+
+      beamVec.copy(beamEnd).sub(startPos);
+      const len = Math.max(1, beamVec.length());
+      beamVec.divideScalar(len);
+
+      root.position.copy(startPos);
+      beamCyl.quaternion.setFromUnitVectors(this._zNeg, beamVec);
+      beamCyl.scale.set(pulse, pulse, len);
+      flare.scale.setScalar(pulse);
+    }
+
+    // Impact flare, sparks, and continuous DPS damage at beamEnd
+    this.beamSparkTimer -= dt;
+    if (hitEnemyIdx !== -1) {
+      const enemy = this.enemies[hitEnemyIdx];
+      this.beamHitFlare.visible = true;
+      this.beamHitFlare.position.copy(beamEnd);
+      this.beamHitFlare.scale.setScalar(0.9 + Math.random() * 0.6);
+
+      if (this.beamSparkTimer <= 0) {
+        this.beamSparkTimer = 0.05;
+        this._spawnImpactSparks(beamEnd, boosted ? 0x80ecff : 0xff5533, 3, 0.25, 28);
+      }
+
+      const dps = boosted ? 315 : 105; // 3x destructive power during 5s Laser Boost
+      enemy.hp -= dps * dt;
+      if (enemy.hp <= 0) {
+        this._destroyEnemy(hitEnemyIdx, boosted);
+      }
+    } else if (hitAsteroid) {
+      this._deflectAsteroid(hitAsteroid, rayDir, (boosted ? 88 : 44) * dt, beamEnd);
+      this.beamHitFlare.visible = true;
+      this.beamHitFlare.position.copy(beamEnd);
+      this.beamHitFlare.scale.setScalar(0.6 + Math.random() * 0.4);
+      if (this.beamSparkTimer <= 0) {
+        this.beamSparkTimer = 0.06;
+        this._spawnImpactSparks(beamEnd, boosted ? 0x77ebff : 0xffaa44, 2, 0.22, 24);
+      }
+    } else {
+      this.beamHitFlare.visible = false;
+    }
+
+    // Pulsed blaster audio synced with continuous beam
+    this.beamSoundTimer -= dt;
+    if (this.beamSoundTimer <= 0) {
+      this.beamSoundTimer = 0.11;
+      this.sound.playXWingLaser();
+    }
+  }
+
+  _cycleTarget() {
+    if (this.enemies.length === 0) {
+      this.lockedTarget = null;
+      this.lockProgress = 0;
+      return;
+    }
+    const idx = this.enemies.indexOf(this.lockedTarget);
+    this.lockedTarget = this.enemies[(idx + 1) % this.enemies.length];
+    this.manualTargetTimer = 5.0;
+    this.lockProgress = 0.25;
+    this.sound.playLockBeep(false);
+  }
+
+  _updateTargeting(dt) {
+    if (this.enemies.length === 0) {
+      this.lockedTarget = null;
+      this.lockProgress = 0;
+      this.manualTargetTimer = 0;
+      return;
+    }
+
+    this._forward.set(0, 0, -1).applyQuaternion(this.playerRoot.quaternion);
+    if (this.manualTargetTimer > 0) this.manualTargetTimer -= dt;
+
+    let best = this.enemies.includes(this.lockedTarget) ? this.lockedTarget : null;
+    if (!best || this.manualTargetTimer <= 0) {
+      let bestScore = -Infinity;
+      for (const enemy of this.enemies) {
+        const toEnemy = this._tmpVec.copy(enemy.mesh.position).sub(this.playerRoot.position);
+        const dist = toEnemy.length();
+        if (dist < 1) continue;
+        toEnemy.divideScalar(dist);
+        const dot = this._forward.dot(toEnemy);
+        const score = dot * 2.2 - dist * 0.0012;
+        if (score > bestScore) {
+          bestScore = score;
+          best = enemy;
+        }
+      }
+    }
+
+    // Update target lock & predictive lead world position
+    if (best) {
+      if (best !== this.lockedTarget) {
+        this.lockedTarget = best;
+        this.lockProgress = 0.15;
+        this.lockBeepTimer = 0.2;
+      }
+
+      const dist = this.playerRoot.position.distanceTo(best.mesh.position);
+      // Continuous beam hits instantaneously, so lead position tracks target center directly
+      this.leadWorldPos.copy(best.mesh.position);
+
+      const dirToTarget = this._tmpVec.copy(best.mesh.position).sub(this.playerRoot.position).normalize();
+      const inLockCone = this._forward.dot(dirToTarget) > 0.90 && dist < 580;
+
+      if (inLockCone) {
+        const prevLocked = this.lockProgress >= 1;
+        this.lockProgress = Math.min(1, this.lockProgress + dt * 2.1);
+        this.lockBeepTimer -= dt;
+        if (this.lockProgress >= 1 && !prevLocked) {
+          this.sound.playLockBeep(true);
+        } else if (this.lockProgress < 1 && this.lockBeepTimer <= 0) {
+          this.lockBeepTimer = 0.26;
+          this.sound.playLockBeep(false);
+        }
+      } else {
+        this.lockProgress = Math.max(0.1, this.lockProgress - dt * 0.9);
+      }
+    }
+  }
+
+  fireTorpedo() {
+    if (this.torpedoes <= 0 || this.torpedoCooldown > 0) return;
+    this.torpedoes--;
+    this.torpedoCooldown = 0.65;
+
+    const startPos = new THREE.Vector3(0, -0.4, -3.5)
+      .applyQuaternion(this.playerRoot.quaternion)
+      .add(this.playerRoot.position);
+
+    const mesh = new THREE.Mesh(this.torpedoGeo, this.torpedoMat);
+    mesh.position.copy(startPos);
+    this.scene.add(mesh);
+
+    const dir = new THREE.Vector3(0, 0, -1).applyQuaternion(this.playerRoot.quaternion);
+    const target = this.lockProgress >= 0.6 ? this.lockedTarget : null;
+
+    this.torpedoesList.push({
+      mesh,
+      vel: dir.multiplyScalar(175),
+      target,
+      life: 4.5,
+      damage: 140
+    });
+
+    this.sound.playTorpedoLaunch();
+  }
+
+  _updateEnemies(dt) {
+    for (let i = this.enemies.length - 1; i >= 0; i--) {
+      const e = this.enemies[i];
+      const toPlayer = this._tmpVec.copy(this.playerRoot.position).sub(e.mesh.position);
+      const dist = toPlayer.length();
+
+      // Hit-triggered evasion from Wave 3+ when an enemy drops below 55% HP
+      if (this.wave >= 3 && !e.evadeTriggered && e.hp < e.maxHp * 0.55) {
+        e.evadeTriggered = true;
+        e.aiMode = 'evade';
+        e.evadeTimer = 1.25;
+      }
+
+      // Switch between approach, steady combat orbit, and gentle peel-away
+      if (dist < 85 && e.aiMode === 'attack') {
+        e.aiMode = 'evade';
+        e.evadeTimer = 3.0 + Math.random() * 1.2;
+      } else if (e.aiMode === 'evade') {
+        e.evadeTimer -= dt;
+        if (e.evadeTimer <= 0 || dist > 200) {
+          e.aiMode = 'attack';
+        }
+      }
+
+      // Compute desired direction with flanking orbit arcs in attack mode
+      const desired = this._tmpVec2;
+      const t = performance.now() * 0.00055 + e.weaveSeed;
+      if (e.aiMode === 'attack') {
+        if (dist > 140) {
+          desired.copy(toPlayer).normalize();
+        } else {
+          // Hold a flanked broadside/orbit arc so squadrons spread out left & right
+          desired.set(-toPlayer.z * e.flankSign, 0, toPlayer.x * e.flankSign).normalize();
+          desired.addScaledVector(toPlayer.clone().normalize(), 0.25).normalize();
+        }
+        desired.y += Math.sin(t) * 0.05;
+        desired.normalize();
+      } else {
+        // Evasive climb & roll-out turn
+        desired.copy(toPlayer).negate().normalize();
+        desired.y += 0.25;
+        desired.x += Math.sin(e.weaveSeed * 3) * 0.35 * e.flankSign;
+        desired.normalize();
+      }
+
+      // Smoothly steer enemy orientation toward desired direction (forward = -Z)
+      const targetQuat = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, -1), desired);
+      e.mesh.quaternion.slerp(targetQuat, Math.min(1, dt * e.turnRate));
+
+      const enemyForward = this._tmpVec3.set(0, 0, -1).applyQuaternion(e.mesh.quaternion);
+      e.mesh.position.addScaledVector(enemyForward, e.speed * dt);
+
+      // Fire green TIE lasers (plus multi-shot bursts on Interceptors/Vader from Wave 3+)
+      e.fireTimer -= dt;
+      if (e.burstLeft > 0) {
+        e.burstCooldown -= dt;
+        if (e.burstCooldown <= 0) {
+          this._fireEnemyLaser(e);
+          e.burstLeft--;
+          e.burstCooldown = 0.14;
+        }
+      } else if (e.aiMode === 'attack' && dist < 360 && e.fireTimer <= 0) {
+        const aimDot = enemyForward.dot(toPlayer.normalize());
+        if (aimDot > 0.86) {
+          this._fireEnemyLaser(e);
+          if ((e.variant === 'interceptor' && this.wave >= 3) || (e.variant === 'vader' && this.wave >= 4)) {
+            e.burstLeft = e.variant === 'vader' && this.wave >= 6 ? 2 : 1;
+            e.burstCooldown = 0.14;
+          }
+          e.fireTimer = e.fireRate + Math.random() * 0.55;
+        }
+      }
+
+      // Enemy Homing Missiles (Wave 4+ Bombers & Vader)
+      if (this.wave >= 4 && (e.variant === 'bomber' || e.variant === 'vader')) {
+        e.missileTimer -= dt;
+        if (e.missileTimer <= 0 && e.aiMode === 'attack' && dist > 110 && dist < 390) {
+          this._fireEnemyMissile(e);
+          e.missileTimer = Math.max(5.5, 9.5 - (this.wave - 4) * 0.5) + Math.random() * 2.5;
+        }
+      }
+
+      // Check collision with player ship
+      if (dist < e.hitRadius + 3.0) {
+        this._damagePlayer(25);
+        e.hp -= 50;
+        if (e.hp <= 0) {
+          this._destroyEnemy(i);
+        }
+      }
+    }
+  }
+
+  _fireEnemyLaser(enemy) {
+    const muzzles = enemy.mesh.userData.muzzleOffsets;
+    const muzzle = muzzles[Math.floor(Math.random() * muzzles.length)];
+    const startPos = new THREE.Vector3();
+    muzzle.getWorldPosition(startPos);
+
+    // Lead player velocity slightly on Wave 2+ while keeping bolts dodgeable
+    const dist = startPos.distanceTo(this.playerRoot.position);
+    const lSpeed = enemy.laserSpeed || 235;
+    const leadScale = Math.min(0.85, (this.wave - 1) * 0.14);
+    const playerFwd = this._tmpVec2.set(0, 0, -1).applyQuaternion(this.playerRoot.quaternion);
+    const leadPos = this._tmpVec
+      .copy(this.playerRoot.position)
+      .addScaledVector(playerFwd, this.speed * (dist / lSpeed) * leadScale);
+
+    const spread = enemy.spread ?? (enemy.variant === 'vader' ? 4.5 : 8.5);
+    leadPos.x += (Math.random() - 0.5) * spread;
+    leadPos.y += (Math.random() - 0.5) * spread;
+    leadPos.z += (Math.random() - 0.5) * spread;
+
+    const dir = leadPos.sub(startPos).normalize();
+    const bolt = new THREE.Mesh(this.greenLaserGeo, this.greenLaserMat);
+    bolt.position.copy(startPos);
+    bolt.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, -1), dir);
+    this.scene.add(bolt);
+
+    this.lasers.push({
+      mesh: bolt,
+      vel: dir.multiplyScalar(lSpeed),
+      isPlayer: false,
+      damage: enemy.damage,
+      life: 2.2
+    });
+
+    this.sound.playTieLaser();
+  }
+
+  _fireEnemyMissile(enemy) {
+    const startPos = enemy.mesh.position.clone();
+    const mesh = new THREE.Mesh(this.enemyMissileGeo, this.enemyMissileMat);
+    mesh.position.copy(startPos);
+    this.scene.add(mesh);
+
+    const dir = this._tmpVec.copy(this.playerRoot.position).sub(startPos).normalize();
+    mesh.quaternion.setFromUnitVectors(this._zNeg, dir);
+
+    this.enemyMissiles.push({
+      mesh,
+      vel: dir.clone().multiplyScalar(86 + Math.min(22, (this.wave - 4) * 4)),
+      speed: 86 + Math.min(22, (this.wave - 4) * 4),
+      life: 4.5,
+      damage: 20
+    });
+    this.sound.playLockBeep(true);
+  }
+
+  _updateEnemyMissiles(dt) {
+    for (let i = this.enemyMissiles.length - 1; i >= 0; i--) {
+      const m = this.enemyMissiles[i];
+      m.life -= dt;
+
+      // Gentle homing steering (easily dodgeable with Boost or banking)
+      const desired = this._tmpVec.copy(this.playerRoot.position).sub(m.mesh.position).normalize();
+      const curDir = this._tmpVec2.copy(m.vel).normalize();
+      curDir.lerp(desired, Math.min(1, dt * 1.35)).normalize();
+      m.vel.copy(curDir).multiplyScalar(m.speed);
+      m.mesh.quaternion.setFromUnitVectors(this._zNeg, curDir);
+      m.mesh.position.addScaledVector(m.vel, dt);
+
+      if (Math.random() < 0.7) {
+        this._spawnImpactSparks(m.mesh.position, 0xff7722, 1, 0.25, 12);
+      }
+
+      let remove = m.life <= 0;
+      if (!remove && m.mesh.position.distanceTo(this.playerRoot.position) < 4.5) {
+        this._damagePlayer(m.damage);
+        this._spawnImpactSparks(m.mesh.position, 0xff5522, 10, 0.4, 38);
+        remove = true;
+      }
+
+      if (!remove) {
+        for (const ast of this.env.asteroids) {
+          if (ast.destroyed) continue;
+          if (m.mesh.position.distanceTo(ast.mesh.position) < ast.radius + 1.2) {
+            this._spawnImpactSparks(m.mesh.position, 0xffaa44, 6, 0.3, 25);
+            remove = true;
+            break;
+          }
+        }
+      }
+
+      if (remove) {
+        this.scene.remove(m.mesh);
+        this.enemyMissiles.splice(i, 1);
+      }
+    }
+  }
+
+  _distSqPointToSegment(p, a, b) {
+    const ab = this._tmpVec2.copy(b).sub(a);
+    const ap = this._tmpVec3.copy(p).sub(a);
+    const abLenSq = ab.lengthSq();
+    if (abLenSq < 1e-6) return ap.lengthSq();
+    const t = THREE.MathUtils.clamp(ap.dot(ab) / abLenSq, 0, 1);
+    const closest = ab.multiplyScalar(t).add(a);
+    return p.distanceToSquared(closest);
+  }
+
+  _updateLasers(dt) {
+    const prevPos = this._tmpVec;
+    for (let i = this.lasers.length - 1; i >= 0; i--) {
+      const l = this.lasers[i];
+      l.life -= dt;
+      prevPos.copy(l.mesh.position);
+      l.mesh.position.addScaledVector(l.vel, dt);
+
+      let remove = l.life <= 0;
+
+      if (!remove && l.isPlayer) {
+        // Swept segment-vs-sphere check prevents fast laser tunneling
+        for (let j = this.enemies.length - 1; j >= 0; j--) {
+          const e = this.enemies[j];
+          const hitR = e.hitRadius + 1.8;
+          if (this._distSqPointToSegment(e.mesh.position, prevPos, l.mesh.position) <= hitR * hitR) {
+            e.hp -= l.damage;
+            this._spawnImpactSparks(l.mesh.position, 0xff5533, 6);
+            remove = true;
+            if (e.hp <= 0) {
+              this._destroyEnemy(j);
+            }
+            break;
+          }
+        }
+      } else if (!remove && !l.isPlayer) {
+        // Check hit against player
+        if (this._distSqPointToSegment(this.playerRoot.position, prevPos, l.mesh.position) <= 3.6 * 3.6) {
+          this._damagePlayer(l.damage);
+          this._spawnImpactSparks(l.mesh.position, 0x33ff66, 6);
+          remove = true;
+        }
+      }
+
+      // Check hit against asteroids
+      if (!remove) {
+        for (const ast of this.env.asteroids) {
+          if (ast.destroyed) continue;
+          if (this._distSqPointToSegment(ast.mesh.position, prevPos, l.mesh.position) <= ast.radius * ast.radius) {
+            this._spawnImpactSparks(l.mesh.position, 0xffaa44, 4);
+            remove = true;
+            break;
+          }
+        }
+      }
+
+      if (remove) {
+        this.scene.remove(l.mesh);
+        this.lasers.splice(i, 1);
+      }
+    }
+  }
+
+  _updateTorpedoes(dt) {
+    const prevPos = this._tmpVec;
+    for (let i = this.torpedoesList.length - 1; i >= 0; i--) {
+      const t = this.torpedoesList[i];
+      t.life -= dt;
+
+      // Homing steering
+      if (t.target && this.enemies.includes(t.target)) {
+        const desired = this._tmpVec2.copy(t.target.mesh.position).sub(t.mesh.position).normalize();
+        const curDir = this._tmpVec3.copy(t.vel).normalize();
+        curDir.lerp(desired, Math.min(1, dt * 5.2)).normalize();
+        t.vel.copy(curDir).multiplyScalar(195);
+      }
+
+      prevPos.copy(t.mesh.position);
+      t.mesh.position.addScaledVector(t.vel, dt);
+
+      // Exhaust trail particle
+      if (Math.random() < 0.75) {
+        this._spawnImpactSparks(t.mesh.position, 0xff66ff, 1, 0.35);
+      }
+
+      let hit = t.life <= 0;
+      for (let j = this.enemies.length - 1; j >= 0; j--) {
+        const e = this.enemies[j];
+        if (t.mesh.position.distanceTo(e.mesh.position) < e.hitRadius + 4.0) {
+          e.hp -= t.damage;
+          hit = true;
+          this._spawnExplosion(t.mesh.position, 1.3);
+          this.sound.playExplosion(1.1);
+          if (e.hp <= 0) {
+            this._destroyEnemy(j);
+          }
+          break;
+        }
+      }
+
+      // Meteoroid collision: destroy small ones, deflect large ones
+      if (!hit) {
+        for (const ast of this.env.asteroids) {
+          if (ast.destroyed) continue;
+          const hitR = ast.radius + 2.4;
+          if (this._distSqPointToSegment(ast.mesh.position, prevPos, t.mesh.position) <= hitR * hitR) {
+            hit = true;
+            if (ast.radius <= SMALL_ASTEROID_MAX_RADIUS) {
+              ast.destroyed = true;
+              ast.mesh.visible = false;
+              this._spawnExplosion(ast.mesh.position, Math.max(0.75, ast.radius * 0.12));
+              this._spawnImpactSparks(ast.mesh.position, 0xffaa66, 16, 0.65, 58);
+              this.sound.playExplosion(1.0);
+              this.cameraShake = Math.max(this.cameraShake, 0.38);
+            } else {
+              const torpDir = this._tmpVec.copy(t.vel).normalize();
+              this._deflectAsteroid(ast, torpDir, 44, t.mesh.position);
+              this._spawnExplosion(t.mesh.position, 1.0);
+              this._spawnImpactSparks(t.mesh.position, 0xffaa66, 10, 0.45, 42);
+              this.sound.playExplosion(0.85);
+              this.cameraShake = Math.max(this.cameraShake, 0.3);
+            }
+            break;
+          }
+        }
+      }
+
+      if (hit) {
+        this.scene.remove(t.mesh);
+        this.torpedoesList.splice(i, 1);
+      }
+    }
+  }
+
+  _destroyEnemy(index, blueBlast = false) {
+    const e = this.enemies[index];
+    const pos = e.mesh.position.clone();
+
+    this.score += e.score;
+    this.kills += 1;
+    if (this.score > this.highScore) {
+      this.highScore = Math.floor(this.score);
+      localStorage.setItem(HIGHSCORE_KEY, String(this.highScore));
+    }
+
+    const scale = e.variant === 'vader' ? 2.2 : e.variant === 'bomber' ? 1.5 : 1.0;
+    this._spawnExplosion(pos, scale, blueBlast);
+    this.sound.playExplosion(scale);
+    this.cameraShake = Math.max(this.cameraShake, 0.55 * scale);
+
+    // Drop random powerups ('shield', 'torpedo', or 'laser') with lower laser-boost odds
+    if (e.variant === 'bomber' || e.variant === 'vader' || Math.random() < 0.32) {
+      const roll = Math.random();
+      const type = roll < 0.45 ? 'shield' : roll < 0.80 ? 'torpedo' : 'laser';
+      const mesh = createPowerupMesh(type);
+      mesh.position.copy(pos);
+      this.scene.add(mesh);
+      this.powerups.push({ mesh, type, life: 28, age: 0, pulled: false });
+      if (type === 'laser') {
+        this.sound.playLaserDropChime();
+      }
+    }
+
+    if (this.lockedTarget === e) {
+      this.lockedTarget = null;
+      this.lockProgress = 0;
+    }
+
+    this.scene.remove(e.mesh);
+    this.enemies.splice(index, 1);
+  }
+
+  _damagePlayer(amount) {
+    if (this.mode !== 'playing' || this.continueGraceTimer > 0) return;
+    this.shieldRegenDelay = 3.6;
+
+    const hadShield = this.shield > 0;
+    if (this.shield > 0) {
+      const absorbed = Math.min(this.shield, amount);
+      this.shield -= absorbed;
+      const leftover = amount - absorbed;
+      if (leftover > 0) this.hull -= leftover;
+    } else {
+      this.hull -= amount;
+    }
+
+    this.cameraShake = Math.max(this.cameraShake, hadShield ? 0.5 : 0.9);
+    this.hud.flashHit(hadShield);
+    this.sound.playPlayerHit(hadShield);
+
+    if (this.hull <= 0) {
+      this.hull = 0;
+      this._gameOver();
+    }
+  }
+
+  _updatePowerups(dt) {
+    for (let i = this.powerups.length - 1; i >= 0; i--) {
+      const p = this.powerups[i];
+      p.life -= dt;
+      p.age = (p.age || 0) + dt;
+      p.mesh.rotation.y += dt * (p.type === 'laser' ? 3.8 : 2.2);
+      p.mesh.rotation.x += dt * 1.1;
+      if (p.mesh.userData.isLaserBoost) {
+        const { gyro1, gyro2 } = p.mesh.userData;
+        gyro1.rotation.z += dt * 4.5;
+        gyro2.rotation.x -= dt * 5.2;
+        const pulse = 1 + Math.sin(performance.now() * 0.008) * 0.14;
+        p.mesh.scale.setScalar(pulse);
+      }
+
+      // Tractor-beam pull engages only once the player flies within POWERUP_PULL_RANGE
+      const toPlayer = this._tmpVec.copy(this.playerRoot.position).sub(p.mesh.position);
+      const distToPlayer = toPlayer.length();
+      if (distToPlayer <= POWERUP_PULL_RANGE) {
+        p.pulled = true;
+      }
+      if (p.pulled && distToPlayer > 0.001 && p.age > 0.15) {
+        const ramp = Math.min(1, (p.age - 0.15) / 0.4);
+        const pullSpeed = (115 + Math.min(85, distToPlayer * 0.35)) * ramp;
+        const step = Math.min(distToPlayer, pullSpeed * dt);
+        p.mesh.position.addScaledVector(toPlayer.normalize(), step);
+      }
+
+      const d = p.mesh.position.distanceTo(this.playerRoot.position);
+      if (d < 22) {
+        if (p.type === 'shield') {
+          this.shield = Math.min(this.maxShield, this.shield + 45);
+          this.hull = Math.min(this.maxHull, this.hull + 15);
+        } else if (p.type === 'laser') {
+          const added = this.laserBoostTimer > 0 ? 3.0 : 5.0;
+          this.laserBoostTimer = Math.min(MAX_LASER_BOOST_TIME, this.laserBoostTimer + added);
+          this.laserBoostMax = Math.max(5.0, this.laserBoostMax, this.laserBoostTimer);
+          this.laserEnergy = 100;
+          this.beamOverheated = false;
+        } else {
+          this.torpedoes = Math.min(this.maxTorpedoes, this.torpedoes + 2);
+        }
+        this.sound.playPowerup();
+        this.scene.remove(p.mesh);
+        this.powerups.splice(i, 1);
+        continue;
+      }
+
+      if (p.life <= 0) {
+        this.scene.remove(p.mesh);
+        this.powerups.splice(i, 1);
+      }
+    }
+  }
+
+  _createRadialTexture(stops) {
+    const canvas = document.createElement('canvas');
+    canvas.width = 128;
+    canvas.height = 128;
+    const ctx = canvas.getContext('2d');
+    const grad = ctx.createRadialGradient(64, 64, 2, 64, 64, 62);
+    stops.forEach(([offset, color]) => grad.addColorStop(offset, color));
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 128, 128);
+    return new THREE.CanvasTexture(canvas);
+  }
+
+  _spawnExplosion(pos, scale = 1, blueWhite = false) {
+    const group = new THREE.Group();
+    group.position.copy(pos);
+
+    // Layer 1: Blinding thermal flash sphere + dynamic PointLight
+    const flashLight = new THREE.PointLight(blueWhite ? 0x70e6ff : 0xffaa44, 28 * scale, 180 * scale);
+    group.add(flashLight);
+
+    const flashMat = new THREE.MeshBasicMaterial({
+      color: blueWhite ? 0xecfbff : 0xfff6dd,
+      transparent: true,
+      opacity: 1,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false
+    });
+    const flashMesh = new THREE.Mesh(this.expFlashGeo, flashMat);
+    flashMesh.scale.setScalar(scale);
+    group.add(flashMesh);
+
+    // Layer 2: Expanding tilted shockwave ring
+    const ringMat = new THREE.MeshBasicMaterial({
+      color: blueWhite ? 0x77e8ff : 0xffcc77,
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0.9,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false
+    });
+    const ringMesh = new THREE.Mesh(this.expRingGeo, ringMat);
+    ringMesh.rotation.set(Math.random() * Math.PI, Math.random() * Math.PI, 0);
+    group.add(ringMesh);
+
+    // Layer 3: Volumetric fire & smoke sprite puffs
+    const firePuffs = [];
+    const puffCount = Math.floor(9 * Math.max(1, scale * 0.8));
+    for (let i = 0; i < puffCount; i++) {
+      const mat = new THREE.SpriteMaterial({
+        map: blueWhite ? this.blueFireTex : this.fireTex,
+        color: blueWhite ? 0xeefbff : 0xfff0aa,
+        transparent: true,
+        opacity: 0.95,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false
+      });
+      const sprite = new THREE.Sprite(mat);
+      const dir = new THREE.Vector3(
+        Math.random() - 0.5,
+        Math.random() - 0.5,
+        Math.random() - 0.5
+      ).normalize();
+      const speed = (6 + Math.random() * 14) * scale;
+      const baseSize = (5.5 + Math.random() * 5.0) * scale;
+      sprite.scale.set(baseSize * 0.4, baseSize * 0.4, 1);
+      group.add(sprite);
+      firePuffs.push({
+        sprite,
+        vel: dir.multiplyScalar(speed),
+        baseSize
+      });
+    }
+
+    // Layer 4: Tumbling TIE hull & solar-array metal shrapnel (InstancedMesh)
+    const debrisCount = Math.floor(18 * scale);
+    const debrisMesh = new THREE.InstancedMesh(this.expDebrisGeo, this.expDebrisMat, debrisCount);
+    const debrisData = [];
+    const dummy = new THREE.Object3D();
+    for (let i = 0; i < debrisCount; i++) {
+      const vel = new THREE.Vector3(
+        Math.random() - 0.5,
+        Math.random() - 0.5,
+        Math.random() - 0.5
+      )
+        .normalize()
+        .multiplyScalar((16 + Math.random() * 34) * scale);
+      const rotVel = new THREE.Vector3(
+        (Math.random() - 0.5) * 14,
+        (Math.random() - 0.5) * 14,
+        (Math.random() - 0.5) * 14
+      );
+      const pieceScale = (0.65 + Math.random() * 0.95) * Math.min(1.8, scale);
+      debrisData.push({
+        pos: new THREE.Vector3(),
+        vel,
+        rot: new THREE.Euler(Math.random() * 6, Math.random() * 6, Math.random() * 6),
+        rotVel,
+        pieceScale
+      });
+      dummy.position.set(0, 0, 0);
+      dummy.scale.setScalar(pieceScale);
+      dummy.updateMatrix();
+      debrisMesh.setMatrixAt(i, dummy.matrix);
+    }
+    group.add(debrisMesh);
+
+    // Layer 5: Fast glowing round ember particles (Points)
+    const sparkCount = Math.floor(85 * scale);
+    const sparkPos = new Float32Array(sparkCount * 3);
+    const sparkVels = [];
+    for (let i = 0; i < sparkCount; i++) {
+      const v = new THREE.Vector3(
+        Math.random() - 0.5,
+        Math.random() - 0.5,
+        Math.random() - 0.5
+      )
+        .normalize()
+        .multiplyScalar((25 + Math.random() * 52) * scale);
+      sparkVels.push(v);
+    }
+    const sparkGeo = new THREE.BufferGeometry();
+    sparkGeo.setAttribute('position', new THREE.BufferAttribute(sparkPos, 3));
+    const sparkMat = new THREE.PointsMaterial({
+      map: blueWhite ? this.blueSparkTex : this.sparkTex,
+      color: blueWhite ? 0xa8f0ff : 0xffb84d,
+      size: 1.8 * scale,
+      transparent: true,
+      opacity: 1,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false
+    });
+    const sparkPoints = new THREE.Points(sparkGeo, sparkMat);
+    group.add(sparkPoints);
+
+    this.scene.add(group);
+    this.explosions.push({
+      group,
+      age: 0,
+      maxDuration: 1.45 + scale * 0.35,
+      scale,
+      blueWhite,
+      flashLight,
+      flashMesh,
+      ringMesh,
+      firePuffs,
+      debrisMesh,
+      debrisData,
+      debrisCount,
+      sparkPoints,
+      sparkVels,
+      dummy
+    });
+  }
+
+  _spawnImpactSparks(pos, color, count, duration = 0.4, speed = 35) {
+    for (let i = 0; i < count; i++) {
+      const mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 1 });
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.45, 0.45), mat);
+      mesh.position.copy(pos);
+      this.scene.add(mesh);
+
+      const vel = new THREE.Vector3(
+        (Math.random() - 0.5) * 2,
+        (Math.random() - 0.5) * 2,
+        (Math.random() - 0.5) * 2
+      )
+        .normalize()
+        .multiplyScalar(speed * (0.4 + Math.random() * 0.8));
+
+      this.particles.push({
+        mesh,
+        vel,
+        life: duration * (0.7 + Math.random() * 0.5),
+        maxLife: duration,
+        grow: 0
+      });
+    }
+  }
+
+  _updateParticles(dt) {
+    for (let i = this.particles.length - 1; i >= 0; i--) {
+      const p = this.particles[i];
+      p.life -= dt;
+      if (p.life <= 0) {
+        this.scene.remove(p.mesh);
+        p.mesh.geometry.dispose();
+        p.mesh.material.dispose();
+        this.particles.splice(i, 1);
+        continue;
+      }
+      p.mesh.position.addScaledVector(p.vel, dt);
+      if (p.grow > 0) {
+        p.mesh.scale.addScalar(p.grow * dt);
+      }
+      p.mesh.material.opacity = Math.max(0, p.life / p.maxLife);
+    }
+
+    // Update multi-layer cinematic ship explosions
+    for (let i = this.explosions.length - 1; i >= 0; i--) {
+      const ex = this.explosions[i];
+      ex.age += dt;
+      const t = ex.age / ex.maxDuration;
+
+      if (t >= 1) {
+        this.scene.remove(ex.group);
+        ex.flashMesh.material.dispose();
+        ex.ringMesh.material.dispose();
+        for (const p of ex.firePuffs) p.sprite.material.dispose();
+        ex.debrisMesh.dispose();
+        ex.sparkPoints.geometry.dispose();
+        ex.sparkPoints.material.dispose();
+        this.explosions.splice(i, 1);
+        continue;
+      }
+
+      // 1. Flash light & core decay in first ~18%
+      const flashFade = Math.max(0, 1 - t * 5.2);
+      ex.flashLight.intensity = 28 * ex.scale * flashFade;
+      ex.flashMesh.scale.setScalar(ex.scale * (1 + t * 5.0));
+      ex.flashMesh.material.opacity = flashFade;
+
+      // 2. Shockwave ring expansion
+      const waveScale = Math.pow(t, 0.42) * 19 * ex.scale;
+      ex.ringMesh.scale.setScalar(waveScale);
+      ex.ringMesh.material.opacity = Math.max(0, 0.9 * (1 - t * 1.45));
+
+      // 3. Fireball & smoke sprite puffs
+      for (const p of ex.firePuffs) {
+        p.sprite.position.addScaledVector(p.vel, dt);
+        p.vel.multiplyScalar(Math.pow(0.28, dt));
+        const size = p.baseSize * (0.45 + Math.pow(t, 0.55) * 1.65);
+        p.sprite.scale.set(size, size, 1);
+        p.sprite.material.opacity = Math.max(0, (1 - t) * 0.95);
+        if (ex.blueWhite) {
+          // Shift hot white-blue -> electric cyan -> deep sapphire
+          p.sprite.material.color.setHSL(0.54 + t * 0.06, 0.95, Math.max(0.24, 0.86 - t * 0.62));
+        } else {
+          // Shift hot white-gold -> blazing orange -> dark crimson ember
+          p.sprite.material.color.setHSL(0.12 - t * 0.11, 1.0, Math.max(0.18, 0.72 - t * 0.55));
+        }
+      }
+
+      // 4. Tumbling metal shrapnel shards
+      const debrisFade = t > 0.7 ? Math.max(0, (1 - t) / 0.3) : 1;
+      for (let j = 0; j < ex.debrisCount; j++) {
+        const d = ex.debrisData[j];
+        d.pos.addScaledVector(d.vel, dt);
+        d.vel.multiplyScalar(Math.pow(0.55, dt));
+        d.rot.x += d.rotVel.x * dt;
+        d.rot.y += d.rotVel.y * dt;
+        d.rot.z += d.rotVel.z * dt;
+        ex.dummy.position.copy(d.pos);
+        ex.dummy.rotation.copy(d.rot);
+        ex.dummy.scale.setScalar(d.pieceScale * debrisFade);
+        ex.dummy.updateMatrix();
+        ex.debrisMesh.setMatrixAt(j, ex.dummy.matrix);
+      }
+      ex.debrisMesh.instanceMatrix.needsUpdate = true;
+
+      // 5. Glowing ember spark cloud
+      const posAttr = ex.sparkPoints.geometry.attributes.position;
+      const arr = posAttr.array;
+      for (let j = 0; j < ex.sparkVels.length; j++) {
+        const v = ex.sparkVels[j];
+        arr[j * 3] += v.x * dt;
+        arr[j * 3 + 1] += v.y * dt;
+        arr[j * 3 + 2] += v.z * dt;
+        v.multiplyScalar(Math.pow(0.22, dt));
+      }
+      posAttr.needsUpdate = true;
+      ex.sparkPoints.material.opacity = Math.max(0, 1 - t * 1.15);
+    }
+  }
+
+  _updateCamera(dt) {
+    // Dynamic FOV with speed + dramatic dolly-zoom squeeze during hyperspace warp
+    let targetFov;
+    let chaseBack = 13.0;
+    if (this.isWarping) {
+      const progress = Math.min(1, this.warpElapsed / this.warpDuration);
+      let fovKick = 0;
+      if (progress >= 0.12 && progress < 0.32) {
+        const t = (progress - 0.12) / 0.2;
+        fovKick = t * t * (3 - 2 * t);
+      } else if (progress >= 0.32 && progress < 0.74) {
+        fovKick = 1;
+      } else if (progress >= 0.74) {
+        const t = 1 - (progress - 0.74) / 0.26;
+        fovKick = t * t * (3 - 2 * t);
+      }
+      targetFov = 68 + fovKick * 38; // Authentic 68 -> 106 deg Star Wars FOV kick
+      chaseBack = 13.0 + fovKick * 3.0;
+      this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, targetFov, Math.min(1, dt * 16));
+    } else {
+      const speedRatio = (this.speed - this.minSpeed) / (this.boostSpeed - this.minSpeed);
+      targetFov = 66 + speedRatio * 18;
+      this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, targetFov, Math.min(1, dt * 10));
+    }
+    this.camera.updateProjectionMatrix();
+
+    if (this.cameraMode === 'cockpit') {
+      const cockpitPos = this._camTargetPos
+        .set(0, 0.72, -0.8)
+        .applyQuaternion(this.playerRoot.quaternion)
+        .add(this.playerRoot.position);
+      this.camera.position.copy(cockpitPos);
+      this.camera.quaternion.copy(this.playerRoot.quaternion);
+    } else {
+      // Tight, level 3rd-person chase cam parallel to ship forward axis so lasers align straight with reticle
+      const offset = this._camTargetPos
+        .set(0, 2.7, chaseBack)
+        .applyQuaternion(this.playerRoot.quaternion)
+        .add(this.playerRoot.position);
+
+      this.camera.position.lerp(offset, Math.min(1, dt * 24));
+
+      const lookAhead = this._camLookTarget
+        .set(0, 2.7, -220)
+        .applyQuaternion(this.playerRoot.quaternion)
+        .add(this.playerRoot.position);
+
+      this.camera.up.copy(this._up).applyQuaternion(this.playerRoot.quaternion);
+      this.camera.lookAt(lookAhead);
+    }
+
+    // Apply camera shake
+    if (this.cameraShake > 0.01) {
+      this.camera.position.x += (Math.random() - 0.5) * this.cameraShake;
+      this.camera.position.y += (Math.random() - 0.5) * this.cameraShake;
+      this.cameraShake *= Math.pow(0.04, dt);
+    } else {
+      this.cameraShake = 0;
+    }
+  }
+}

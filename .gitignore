@@ -1,0 +1,11 @@
+node_modules/
+0.30.0
+.DS_Store
+Thumbs.db
+
+# Unused draft audio tracks (only assets/star_wars_theme.mp3 is loaded)
+assets/battle_theme.mp3
+assets/boss_battle.mp3
+assets/eclipse_legion.mp3
+assets/imperial_takeover.mp3
+assets/space_battle.mp3

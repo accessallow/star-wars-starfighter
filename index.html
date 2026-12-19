@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>STAR WARS: Rogue Starfighter — 3D Space Combat</title>
+  <link rel="stylesheet" href="./styles.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "./vendor/three/three.module.js"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="game-container">
+    <canvas id="game-canvas"></canvas>
+
+    <!-- Damage / Boost / Hyperdrive Screen Vignette -->
+    <div id="screen-fx"></div>
+
+    <!-- In-Game Tactical Rebel HUD -->
+    <div id="hud" class="hidden">
+      <canvas id="coord-canvas"></canvas>
+      <!-- Top Bar: Mission, Wave, Score -->
+      <div class="hud-top">
+        <div class="hud-panel hud-score-panel">
+          <div class="hud-label">SCORE</div>
+          <div id="hud-score" class="hud-value">000000</div>
+          <div class="hud-sub">KILLS: <span id="hud-kills">0</span> &nbsp;|&nbsp; HIGH: <span id="hud-highscore">0</span></div>
+        </div>
+
+        <div class="hud-panel hud-wave-panel">
+          <div class="hud-label">REBEL ALLIANCE // RED SQUADRON</div>
+          <div id="hud-wave" class="hud-value-sm">WAVE 1 — TIE PATROL</div>
+          <div class="hud-sub">HOSTILES REMAINING: <span id="hud-enemies">0</span></div>
+        </div>
+
+        <div class="hud-panel hud-controls-mini">
+          <button id="btn-mouselock" class="hud-btn" title="Lock Mouse for 360° Flight (F)">MOUSE LOCK</button>
+          <button id="btn-autoaim" class="hud-btn active" title="Toggle Auto-Targeting (T)">AUTO-TARGET: ON</button>
+          <button id="btn-autostab" class="hud-btn active" title="Toggle Auto-Stabilization (B)">AUTO-STAB: ON</button>
+          <button id="btn-fullscreen" class="hud-btn" title="Toggle Fullscreen (G)">FULLSCREEN</button>
+          <button id="btn-music" class="hud-btn active" title="Toggle Music (N)">MUSIC: ON</button>
+          <button id="btn-mute" class="hud-btn" title="Toggle Audio (M)">AUDIO: ON</button>
+          <button id="btn-camera" class="hud-btn" title="Switch View (C)">CAM: CHASE</button>
+          <button id="btn-pause" class="hud-btn" title="Pause (P)">PAUSE</button>
+        </div>
+      </div>
+
+      <!-- Wave Announcement Banner -->
+      <div id="wave-banner" class="hidden">
+        <div class="wave-banner-sub">INCOMING IMPERIAL SQUADRON</div>
+        <div id="wave-banner-title" class="wave-banner-title">WAVE 1</div>
+      </div>
+
+      <!-- 3D Projected Target Brackets & Offscreen Arrows -->
+      <div id="target-indicators"></div>
+
+      <!-- Center Targeting Computer Reticle -->
+      <div id="reticle">
+        <div class="reticle-ring"></div>
+        <div class="reticle-crosshair-h"></div>
+        <div class="reticle-crosshair-v"></div>
+        <div id="missile-warning" class="missile-warning hidden">MISSILE INCOMING</div>
+        <div id="torpedo-lock-box" class="torpedo-lock hidden">
+          <span id="torpedo-lock-text">LOCKING...</span>
+        </div>
+        <div id="laser-battery-wrap" class="laser-battery-wrap hidden" aria-label="Laser boost battery">
+          <div class="battery-body">
+            <div id="laser-battery-fill" class="battery-fill" style="width: 100%"></div>
+            <span class="battery-bolt">&#9889;</span>
+          </div>
+          <div class="battery-cap"></div>
+        </div>
+      </div>
+
+      <!-- Bottom HUD: Ship Systems & Tactical Radar -->
+      <div class="hud-bottom">
+        <!-- Left: Shields & Hull -->
+        <div class="hud-panel hud-vitals">
+          <div class="bar-row">
+            <span class="bar-label cyan">SHIELDS</span>
+            <div class="bar-track">
+              <div id="bar-shield" class="bar-fill cyan" style="width: 100%"></div>
+            </div>
+            <span id="val-shield" class="bar-num">100%</span>
+          </div>
+          <div class="bar-row">
+            <span class="bar-label amber">HULL</span>
+            <div class="bar-track">
+              <div id="bar-hull" class="bar-fill amber" style="width: 100%"></div>
+            </div>
+            <span id="val-hull" class="bar-num">100%</span>
+          </div>
+          <div class="bar-row">
+            <span class="bar-label green">LASERS</span>
+            <div class="bar-track">
+              <div id="bar-laser" class="bar-fill green" style="width: 100%"></div>
+            </div>
+            <span id="val-laser" class="bar-num">100%</span>
+          </div>
+        </div>
+
+        <!-- Center: Tactical 3D Radar -->
+        <div class="hud-radar-wrap">
+          <canvas id="radar-canvas" width="156" height="156"></canvas>
+          <div class="radar-label">TACTICAL SCANNER</div>
+        </div>
+
+        <!-- Right: Speed, Boost & Torpedoes -->
+        <div class="hud-panel hud-weapons">
+          <div class="bar-row">
+            <span class="bar-label orange">BOOST</span>
+            <div class="bar-track">
+              <div id="bar-boost" class="bar-fill orange" style="width: 100%"></div>
+            </div>
+            <span id="val-speed" class="bar-num">120 KT</span>
+          </div>
+          <div class="torpedo-row">
+            <span class="bar-label magenta">PROTON TORPEDOES</span>
+            <div id="torpedo-pips" class="torpedo-pips"></div>
+          </div>
+          <div class="hud-hint">
+            MOUSE / ARROWS: Aim &amp; Turn &bull; A/D: Turn Left/Right &bull; W/S: Throttle &bull; SHIFT: Boost &bull; Z: Focus Target &bull; TAB: Next Target &bull; LMB/SPACE: Lasers &bull; RMB/X: Torpedo
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Start / Title Screen -->
+    <div id="start-screen" class="overlay">
+      <div class="crawl-bg"></div>
+      <div class="menu-card">
+        <div class="starwars-subtitle">A LONG TIME AGO IN A GALAXY FAR, FAR AWAY...</div>
+        <h1 class="starwars-title">STAR WARS</h1>
+        <h2 class="game-subtitle">ROGUE STARFIGHTER: ORBITAL ASSAULT</h2>
+
+        <p class="briefing-text">
+          Imperial TIE squadrons and an Imperial Star Destroyer have emerged near the Death Star battlestation.
+          Climb into your T-65 X-Wing, lock S-foils in attack position, and defend the Rebel fleet!
+        </p>
+
+        <div class="controls-grid">
+          <div class="ctrl-item"><kbd>MOUSE</kbd> / <kbd>ARROWS</kbd><span>Aim &amp; Steer 360°</span></div>
+          <div class="ctrl-item"><kbd>A</kbd> / <kbd>D</kbd><span>Turn Left / Right</span></div>
+          <div class="ctrl-item"><kbd>W</kbd> / <kbd>S</kbd><span>Throttle Up / Brake</span></div>
+          <div class="ctrl-item"><kbd>SHIFT</kbd><span>Afterburner Boost</span></div>
+          <div class="ctrl-item"><kbd>LMB</kbd> / <kbd>SPACE</kbd><span>Fire Auto-Aim Lasers</span></div>
+          <div class="ctrl-item"><kbd>RMB</kbd> / <kbd>X</kbd><span>Fire Proton Torpedo</span></div>
+          <div class="ctrl-item"><kbd>Z</kbd> / <kbd>TAB</kbd><span>Focus Target / Cycle</span></div>
+          <div class="ctrl-item"><kbd>T</kbd> / <kbd>B</kbd> / <kbd>G</kbd><span>Auto-Target / Stab / Fullscreen</span></div>
+        </div>
+
+        <div class="menu-actions">
+          <button id="btn-start" class="btn-primary">LAUNCH X-WING</button>
+          <button id="btn-custom-music" class="btn-secondary" title="Load your own Star Wars theme MP3/OGG/WAV">LOAD THEME MP3</button>
+          <input id="music-file-input" type="file" accept="audio/*" class="hidden" />
+        </div>
+      </div>
+    </div>
+
+    <!-- Pause Screen -->
+    <div id="pause-screen" class="overlay hidden">
+      <div class="menu-card compact">
+        <h2 class="game-subtitle">MISSION PAUSED</h2>
+        <p class="briefing-text">Standing by, Red Leader. Systems are on hold.</p>
+        <div class="menu-actions">
+          <button id="btn-resume" class="btn-primary">RESUME FLIGHT</button>
+          <button id="btn-restart-pause" class="btn-secondary">RESTART MISSION</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Game Over Screen -->
+    <div id="gameover-screen" class="overlay hidden">
+      <div class="menu-card compact">
+        <div class="starwars-subtitle danger">RED LEADER DOWN</div>
+        <h2 class="game-subtitle">STARFIGHTER DESTROYED</h2>
+        <div class="stats-summary">
+          <div class="stat-box">
+            <span class="stat-label">FINAL SCORE</span>
+            <span id="final-score" class="stat-value">0</span>
+          </div>
+          <div class="stat-box">
+            <span class="stat-label">WAVE REACHED</span>
+            <span id="final-wave" class="stat-value">1</span>
+          </div>
+          <div class="stat-box">
+            <span class="stat-label">SHIPS DESTROYED</span>
+            <span id="final-kills" class="stat-value">0</span>
+          </div>
+        </div>
+        <div class="menu-actions">
+          <button id="btn-continue" class="btn-primary">CONTINUE</button>
+          <button id="btn-restart" class="btn-secondary">NEW MISSION</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>
