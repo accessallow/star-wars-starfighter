@@ -4,6 +4,12 @@ A browser-playable 3D Star Wars space combat game built with **HTML5**, **Three.
 
 **[Play Live on GitHub Pages](https://accessallow.github.io/star-wars-starfighter/)**
 
+<p align="center">
+  <a href="https://accessallow.github.io/star-wars-starfighter/">
+    <img src="./assets/gameplay.gif" width="100%" alt="STAR WARS: Rogue Starfighter gameplay — X-Wing dogfight, quad lasers, explosions, and hyperspace jump" />
+  </a>
+</p>
+
 ---
 
 ## Features
