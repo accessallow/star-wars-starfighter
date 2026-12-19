@@ -72,7 +72,7 @@ export class StarfighterGame {
     this.camera = new THREE.PerspectiveCamera(68, window.innerWidth / window.innerHeight, 0.2, 16000);
 
     // Environment
-    this.env = buildSpaceEnvironment(this.scene);
+    this.env = buildSpaceEnvironment(this.scene, this.renderer);
 
     // Player X-Wing container (physics transform) + visual model (banks during turns)
     this.playerRoot = new THREE.Group();
@@ -272,15 +272,19 @@ export class StarfighterGame {
 
     // Hyperspace Warp System: GLSL swirling vortex tunnel + 650 dynamic LineSegments starlines
     this.isWarping = false;
+    this.warpIgnited = false;
+    this.warpAlignElapsed = 0;
     this.warpElapsed = 0;
+    this.warpVisualTime = 0;
     this.warpDuration = 4.4;
     this.warpRelocated = false;
+    this.warpEnemiesSpawned = false;
     this.warpFlashInDone = false;
     this.warpFlashOutDone = false;
     this.warpTargetYaw = 0;
     this.awaitingNextWave = false;
     this.postWarpDelay = 0;
-    this.currentSectorName = 'DEATH STAR SECTOR';
+    this.currentSectorName = this.env.getCurrentSectorName();
     this.warpTunnel = new THREE.Group();
     this.warpTunnel.visible = false;
 
@@ -635,8 +639,12 @@ export class StarfighterGame {
     this.playerBeamsGroup.visible = false;
     this.beamHitFlare.visible = false;
     this.isWarping = false;
+    this.warpIgnited = false;
+    this.warpAlignElapsed = 0;
     this.warpElapsed = 0;
+    this.warpVisualTime = 0;
     this.warpRelocated = false;
+    this.warpEnemiesSpawned = false;
     this.awaitingNextWave = false;
     this.postWarpDelay = 0;
     this.warpTunnel.visible = false;
@@ -651,6 +659,7 @@ export class StarfighterGame {
     this.playerModel.rotation.set(0, 0, 0);
     this.playerModel.visible = this.cameraMode === 'chase';
     this.playerModel.userData.setLaserBoostGlow(false);
+    if (this.playerModel.userData.setMuzzleGlow) this.playerModel.userData.setMuzzleGlow(0, false);
     this.currentSectorName = this.env.setSector(1, 0);
 
     this.mode = 'playing';
@@ -752,6 +761,7 @@ export class StarfighterGame {
     this.playerBeamsGroup.visible = false;
     this.beamHitFlare.visible = false;
     this.playerModel.userData.setLaserBoostGlow(false);
+    if (this.playerModel.userData.setMuzzleGlow) this.playerModel.userData.setMuzzleGlow(0, false);
     this.sound.playExplosion(1.6);
     this.sound.updateEngine(0, false, false);
     this.sound.setMusicIntensity(0.32);
@@ -843,21 +853,32 @@ export class StarfighterGame {
       const spec = ENEMY_SPECS[variant];
       const mesh = createTieShip(variant);
 
-      // Spawn in an arc ahead/around player at safe combat distance
-      const angle = (idx / plan.length) * Math.PI * 1.6 - Math.PI * 0.8;
-      const dist = 230 + Math.random() * 140;
+      // On warp drop-out, place the enemy wing in front-and-flank ambush formation along arrival corridor
+      const droppingIn = this.isWarping;
+      const tSpread = plan.length > 1 ? idx / (plan.length - 1) - 0.5 : 0;
+      const angle = droppingIn
+        ? tSpread * Math.PI * 1.15 + (Math.random() - 0.5) * 0.18
+        : (idx / plan.length) * Math.PI * 1.6 - Math.PI * 0.8;
+      const dist = droppingIn ? 225 + Math.random() * 115 : 230 + Math.random() * 140;
+      const forwardLead = droppingIn ? 115 : 0;
       const spawnOffset = new THREE.Vector3(
         Math.sin(angle) * dist,
         (Math.random() - 0.5) * 110,
-        -Math.cos(angle) * dist
+        -Math.cos(angle) * dist - forwardLead
       );
       spawnOffset.applyQuaternion(this.playerRoot.quaternion);
       mesh.position.copy(this.playerRoot.position).add(spawnOffset);
       mesh.lookAt(this.playerRoot.position);
+      if (droppingIn) {
+        mesh.scale.setScalar(0.35);
+      }
 
       this.scene.add(mesh);
 
-      const scaleHp = variant === 'vader' ? spec.hp + (waveNum - 4) * 50 : spec.hp + (waveNum - 1) * 7;
+      const scaleHp =
+        variant === 'vader'
+          ? spec.hp + Math.min(350, Math.max(0, waveNum - 4) * 35)
+          : spec.hp + Math.min(84, Math.max(0, waveNum - 1) * 6);
       const speedMult = Math.min(1.38, 1 + (waveNum - 1) * 0.05);
       const turnMult = Math.min(1.4, 1 + (waveNum - 1) * 0.05);
       const fireDiv = Math.min(1.55, 1 + (waveNum - 1) * 0.07);
@@ -883,6 +904,10 @@ export class StarfighterGame {
         evadeTimer: 0,
         evadeTriggered: false,
         flankSign: idx % 2 === 0 ? 1 : -1,
+        vertSign: idx % 3 === 0 ? 1 : idx % 3 === 1 ? -1 : 0.4,
+        evadeDir: new THREE.Vector3(),
+        torpEvadeCooldown: 0,
+        focusTime: 0,
         burstLeft: 0,
         burstCooldown: 0,
         missileTimer: 6.5 + Math.random() * 4.5,
@@ -922,6 +947,8 @@ export class StarfighterGame {
       this.camera.position.set(10, 4.5, 118);
       this.camera.up.set(0, 1, 0);
       this.camera.lookAt(0, 0, 80);
+      this.env.stars.position.copy(this.camera.position);
+      this.env.deepSpaceGroup.position.copy(this.camera.position);
       this.renderer.render(this.scene, this.camera);
       return;
     }
@@ -1031,8 +1058,8 @@ export class StarfighterGame {
   }
 
   _pickOpenSpaceWarpYaw() {
-    // Evaluate candidate directions starting from current yaw and choose clear open space
-    // away from the active planet/Death Star, Star Destroyers, and nearby asteroids
+    // Evaluate 16 directions around 360 deg and pick clear open starry space
+    // away from the painted planet/vista cone (backdropYaw +- 71 deg) and asteroids
     const activeBody = this.env.getActiveBody();
     const obstacles = [];
     if (activeBody) {
@@ -1048,6 +1075,9 @@ export class StarfighterGame {
       obstacles.push({ pos: ast.mesh.position, radius: ast.radius + 32, weight: 4 });
     }
 
+    const hasBackdrop = typeof this.env.getBackdropYaw === 'function';
+    const backdropYaw = hasBackdrop ? this.env.getBackdropYaw() : 0;
+
     let bestYaw = this.yaw;
     let bestScore = -Infinity;
 
@@ -1057,7 +1087,22 @@ export class StarfighterGame {
       const fx = -Math.sin(candYaw);
       const fz = -Math.cos(candYaw);
 
-      let score = -Math.abs(offset) * 0.45;
+      let score = -Math.abs(offset) * 0.25;
+
+      // Strongly avoid warping into the solid painted planetary vista (~+-71 deg + camera FOV margin)
+      if (hasBackdrop) {
+        let ang = candYaw - backdropYaw;
+        while (ang > Math.PI) ang -= Math.PI * 2;
+        while (ang < -Math.PI) ang += Math.PI * 2;
+        const absAng = Math.abs(ang);
+        if (absAng >= 2.15) {
+          score += 20;
+        } else if (absAng >= 1.8) {
+          score += 8 * ((absAng - 1.8) / 0.35);
+        } else {
+          score -= (2.05 - absAng) * 26;
+        }
+      }
 
       for (const obs of obstacles) {
         const dx = obs.pos.x - this.playerRoot.position.x;
@@ -1084,8 +1129,12 @@ export class StarfighterGame {
 
   _startHyperspaceJump() {
     this.isWarping = true;
+    this.warpIgnited = false;
+    this.warpAlignElapsed = 0;
     this.warpElapsed = 0;
+    this.warpVisualTime = 0;
     this.warpRelocated = false;
+    this.warpEnemiesSpawned = false;
     this.warpFlashInDone = false;
     this.warpFlashOutDone = false;
     this.warpTargetYaw = this._pickOpenSpaceWarpYaw();
@@ -1095,8 +1144,8 @@ export class StarfighterGame {
     this.playerBeamsGroup.visible = false;
     this.beamHitFlare.visible = false;
     this.hud.setBoostFx(false);
-    this.hud.setWarpFx(true);
-    this.warpTunnel.visible = true;
+    this.hud.setWarpFx(false);
+    this.warpTunnel.visible = false;
     this.warpVortexMat.uniforms.uOpacity.value = 0;
     this.warpLinesMat.opacity = 0;
 
@@ -1109,8 +1158,17 @@ export class StarfighterGame {
     this.enemyMissiles.length = 0;
 
     this.sound.setMusicIntensity(0.42);
+    this.hud.showWaveBanner('ALIGNING JUMP VECTOR', 'CLEARING PLANETARY MASS — TURNING TO OPEN STARS');
+  }
+
+  _igniteHyperspace() {
+    this.warpIgnited = true;
+    this.warpElapsed = 0;
+    this.warpVisualTime = 0;
+    this.hud.setWarpFx(true);
+    this.warpTunnel.visible = true;
     this.sound.playHyperspaceJump(this.warpDuration);
-    this.hud.showWaveBanner('ENTERING HYPERSPACE', 'SECTOR CLEAR — JUMPING TO NEXT SYSTEM');
+    this.hud.showWaveBanner('ENTERING HYPERSPACE', 'VECTOR LOCKED — JUMPING TO NEXT SYSTEM');
   }
 
   _resetWorldWarpScale() {
@@ -1118,12 +1176,13 @@ export class StarfighterGame {
     Object.values(this.env.planets).forEach((p) => p.scale.set(1, 1, 1));
     this.env.deepSpaceGroup.scale.set(1, 1, 1);
     this.env.deepSpaceGroup.visible = true;
+    if (this.env.setWarpFade) this.env.setWarpFade(1.0);
     this.env.stars.scale.set(1, 1, 1);
     this.env.stars.material.opacity = 0.92;
     this.env.stars.visible = true;
     for (const ast of this.env.asteroids) {
       ast.mesh.scale.set(1, 1, 1);
-      ast.mesh.visible = true;
+      ast.mesh.visible = !ast.destroyed;
     }
   }
 
@@ -1145,6 +1204,7 @@ export class StarfighterGame {
     this.env.stars.visible = visible;
     this.env.deepSpaceGroup.scale.set(1, 1, 1);
     this.env.deepSpaceGroup.visible = visible;
+    if (this.env.setWarpFade) this.env.setWarpFade(Math.min(1, scale * 1.35));
 
     for (const ast of this.env.asteroids) {
       ast.mesh.visible = visible && !ast.destroyed;
@@ -1194,16 +1254,62 @@ export class StarfighterGame {
   }
 
   _updateHyperspace(dt) {
-    this.warpElapsed += dt;
-    const progress = Math.min(1, this.warpElapsed / this.warpDuration);
-    const warpCurve = Math.sin(progress * Math.PI);
-
-    // Smoothly steer into the clear open-space warp corridor and fold S-foils
+    // Smoothly steer toward clear open starry space & fold S-foils before hyperdrive ignition
     let yawDiff = this.warpTargetYaw - this.yaw;
     while (yawDiff > Math.PI) yawDiff -= Math.PI * 2;
     while (yawDiff < -Math.PI) yawDiff += Math.PI * 2;
-    this.yaw += yawDiff * Math.min(1, dt * 5.5);
 
+    if (!this.warpIgnited) {
+      this.warpAlignElapsed += dt;
+      const maxStep = 4.6 * dt;
+      const step = Math.abs(yawDiff) <= maxStep ? yawDiff : Math.sign(yawDiff) * maxStep;
+      this.yaw += step;
+      this.pitch = THREE.MathUtils.lerp(this.pitch, 0, Math.min(1, dt * 7));
+      this.roll = THREE.MathUtils.lerp(this.roll, 0, Math.min(1, dt * 7));
+      this.visualBank = THREE.MathUtils.lerp(
+        this.visualBank,
+        THREE.MathUtils.clamp(yawDiff * 0.6, -0.55, 0.55),
+        Math.min(1, dt * 8)
+      );
+      this.playerRoot.rotation.set(this.pitch, this.yaw, this.roll, 'YXZ');
+      this.playerModel.rotation.z = this.visualBank;
+
+      const cruiseWings = [0.04, -0.04, -0.04, 0.04];
+      this.playerModel.userData.wings.forEach((w, i) => {
+        w.rotation.z = THREE.MathUtils.lerp(w.rotation.z, cruiseWings[i], dt * 7);
+      });
+
+      this.speed = THREE.MathUtils.lerp(this.speed, this.cruiseSpeed * 1.25, Math.min(1, dt * 5));
+      this._forward.set(0, 0, -1).applyQuaternion(this.playerRoot.quaternion);
+      this.playerRoot.position.addScaledVector(this._forward, this.speed * dt);
+
+      for (const flame of this.playerModel.userData.engineFlames) {
+        flame.scale.set(1.05, 1.05, 1.25);
+      }
+      this.sound.updateEngine(0.8, false, true);
+
+      if ((Math.abs(yawDiff) < 0.12 && Math.abs(this.pitch) < 0.08) || this.warpAlignElapsed >= 1.15) {
+        this._igniteHyperspace();
+      }
+      return;
+    }
+
+    this.warpVisualTime += dt;
+    this.warpElapsed += dt;
+
+    // Hold inside deep hyperspace cruise until all background assets & the next sector texture are ready
+    const holdElapsed = this.warpDuration * 0.70;
+    if (
+      this.warpElapsed >= holdElapsed &&
+      !(this.env.areAllBackdropsReady() && this.env.isCurrentBackdropReady())
+    ) {
+      this.warpElapsed = holdElapsed;
+    }
+
+    const progress = Math.min(1, this.warpElapsed / this.warpDuration);
+    const warpCurve = Math.sin(progress * Math.PI);
+
+    this.yaw += yawDiff * Math.min(1, dt * 5.5);
     this.pitch = THREE.MathUtils.lerp(this.pitch, 0, Math.min(1, dt * 5));
     this.roll = THREE.MathUtils.lerp(this.roll, 0, Math.min(1, dt * 5));
     this.visualBank = THREE.MathUtils.lerp(this.visualBank, THREE.MathUtils.clamp(yawDiff * 0.25, -0.25, 0.25), Math.min(1, dt * 6));
@@ -1264,7 +1370,7 @@ export class StarfighterGame {
       vortexOpacity = Math.max(0, 1 - t * 1.35);
     }
 
-    this.warpVortexMat.uniforms.uTime.value = this.warpElapsed;
+    this.warpVortexMat.uniforms.uTime.value = this.warpVisualTime;
     this.warpVortexMat.uniforms.uOpacity.value = vortexOpacity;
 
     const lineLen = 0.6 + starStretch * 78;
@@ -1309,15 +1415,35 @@ export class StarfighterGame {
       this._applyWorldWarpScale(easeIn);
     }
 
-    // Exit hyperspace cleanly, then wait a brief beat before spawning new enemies
+    // Spawn the next Imperial squadron right on realspace exit flash so we drop straight into the fight
+    if (progress >= 0.86 && !this.warpEnemiesSpawned) {
+      this.warpEnemiesSpawned = true;
+      this._spawnWave(this.wave + 1);
+    }
+    if (this.warpEnemiesSpawned) {
+      const enemyEase = 0.35 + 0.65 * Math.min(1, Math.max(0, (progress - 0.86) / 0.14));
+      for (const e of this.enemies) {
+        e.mesh.scale.setScalar(enemyEase);
+      }
+    }
+
+    // Exit hyperspace straight into active dogfight (enemies already deployed in sector)
     if (progress >= 1) {
       this.isWarping = false;
+      this.warpIgnited = false;
       this.warpTunnel.visible = false;
       this.hud.setWarpFx(false);
       this._resetWorldWarpScale();
       this.speed = this.cruiseSpeed;
-      this.awaitingNextWave = true;
-      this.postWarpDelay = 0.85;
+      this.awaitingNextWave = false;
+      this.postWarpDelay = 0;
+      if (!this.warpEnemiesSpawned) {
+        this.warpEnemiesSpawned = true;
+        this._spawnWave(this.wave + 1);
+      }
+      for (const e of this.enemies) {
+        e.mesh.scale.set(1, 1, 1);
+      }
     }
   }
 
@@ -1540,6 +1666,7 @@ export class StarfighterGame {
     if (!wantsFire || this.beamOverheated || this.laserEnergy <= 0.5) {
       this.playerBeamsGroup.visible = false;
       this.beamHitFlare.visible = false;
+      if (this.playerModel.userData.setMuzzleGlow) this.playerModel.userData.setMuzzleGlow(0, boosted);
       this.laserEnergy = Math.min(100, this.laserEnergy + 34 * dt);
       if (this.laserEnergy <= 0.5) this.beamOverheated = true;
       return;
@@ -1553,6 +1680,9 @@ export class StarfighterGame {
     }
 
     this.playerBeamsGroup.visible = true;
+    if (this.playerModel.userData.setMuzzleGlow) {
+      this.playerModel.userData.setMuzzleGlow(0.75 + Math.random() * 0.25, boosted);
+    }
     this.playerRoot.updateMatrixWorld(true);
     this._forward.set(0, 0, -1).applyQuaternion(this.playerRoot.quaternion);
 
@@ -1633,7 +1763,8 @@ export class StarfighterGame {
         this._spawnImpactSparks(beamEnd, boosted ? 0x80ecff : 0xff5533, 3, 0.25, 28);
       }
 
-      const dps = boosted ? 315 : 105; // 3x destructive power during 5s Laser Boost
+      const weaponScale = this._getWeaponDamageScale();
+      const dps = (boosted ? 315 : 105) * weaponScale; // Scales gradually with waves; 3x during Laser Boost
       enemy.hp -= dps * dt;
       if (enemy.hp <= 0) {
         this._destroyEnemy(hitEnemyIdx, boosted);
@@ -1735,6 +1866,11 @@ export class StarfighterGame {
     }
   }
 
+  _getWeaponDamageScale() {
+    const tier = Math.floor((Math.max(1, this.wave) - 1) / 5);
+    return Math.min(1.64, 1 + tier * 0.08);
+  }
+
   fireTorpedo() {
     if (this.torpedoes <= 0 || this.torpedoCooldown > 0) return;
     this.torpedoes--;
@@ -1756,7 +1892,7 @@ export class StarfighterGame {
       vel: dir.multiplyScalar(175),
       target,
       life: 4.5,
-      damage: 140
+      damage: Math.round(140 * this._getWeaponDamageScale())
     });
 
     this.sound.playTorpedoLaunch();
@@ -2169,7 +2305,23 @@ export class StarfighterGame {
     }
   }
 
+  _hasClearLineOfSight(origin, dirToPlayer, maxDist) {
+    for (const ast of this.env.asteroids) {
+      if (ast.destroyed) continue;
+      const t = this._raySphereIntersect(origin, dirToPlayer, ast.mesh.position, ast.radius + 1.5);
+      if (t >= 0 && t < maxDist) return false;
+    }
+    return true;
+  }
+
   _updateEnemies(dt) {
+    const playerRight = new THREE.Vector3(1, 0, 0).applyQuaternion(this.playerRoot.quaternion);
+    const enemyForward = new THREE.Vector3();
+    const toPlayerNorm = new THREE.Vector3();
+    const avoidVec = new THREE.Vector3();
+    const targetQuat = new THREE.Quaternion();
+    const rollQuat = new THREE.Quaternion();
+
     for (let i = this.enemies.length - 1; i >= 0; i--) {
       const e = this.enemies[i];
       if (e.empTriggered) {
@@ -2222,65 +2374,185 @@ export class StarfighterGame {
 
       const toPlayer = this._tmpVec.copy(this.playerRoot.position).sub(e.mesh.position);
       const dist = toPlayer.length();
+      if (dist > 0.001) {
+        toPlayerNorm.copy(toPlayer).divideScalar(dist);
+      } else {
+        toPlayerNorm.set(0, 0, -1);
+      }
+
+      e.torpEvadeCooldown = Math.max(0, (e.torpEvadeCooldown || 0) - dt);
+
+      // 1. Torpedo & sustained target-lock evasion on agile Interceptors & Vader
+      if (this.wave >= 2 && (e.variant === 'interceptor' || e.variant === 'vader') && e.torpEvadeCooldown <= 0) {
+        let threatTorp = null;
+        for (const tp of this.torpedoesList) {
+          if (tp.target === e || tp.mesh.position.distanceTo(e.mesh.position) < 85) {
+            if (tp.mesh.position.distanceTo(e.mesh.position) < 95) {
+              threatTorp = tp;
+              break;
+            }
+          }
+        }
+
+        if (this.lockedTarget === e && this.lockProgress >= 0.85) {
+          e.focusTime = (e.focusTime || 0) + dt;
+        } else {
+          e.focusTime = Math.max(0, (e.focusTime || 0) - dt * 0.5);
+        }
+
+        if (threatTorp || e.focusTime > 0.78) {
+          e.focusTime = 0;
+          e.torpEvadeCooldown = 3.1;
+          e.aiMode = 'evade';
+          e.evadeTimer = 1.1;
+          const refDir = threatTorp ? threatTorp.vel.clone().normalize() : toPlayerNorm;
+          e.evadeDir.crossVectors(refDir, this._up);
+          if (e.evadeDir.lengthSq() < 0.05) e.evadeDir.set(1, 0, 0);
+          e.evadeDir.normalize().multiplyScalar(e.flankSign);
+          e.evadeDir.y += 0.42 * e.vertSign;
+          e.evadeDir.normalize();
+        }
+      }
 
       // Hit-triggered evasion from Wave 3+ when an enemy drops below 55% HP
       if (this.wave >= 3 && !e.evadeTriggered && e.hp < e.maxHp * 0.55) {
         e.evadeTriggered = true;
         e.aiMode = 'evade';
         e.evadeTimer = 1.25;
+        if (e.evadeDir) e.evadeDir.set(0, 0, 0);
       }
 
-      // Switch between approach, steady combat orbit, and gentle peel-away
-      if (dist < 85 && e.aiMode === 'attack') {
+      // Switch between approach, role-based attack, and peel-away
+      if (dist < 82 && e.aiMode === 'attack') {
         e.aiMode = 'evade';
-        e.evadeTimer = 3.0 + Math.random() * 1.2;
+        e.evadeTimer = 2.6 + Math.random() * 1.1;
+        if (e.evadeDir) e.evadeDir.set(0, 0, 0);
       } else if (e.aiMode === 'evade') {
         e.evadeTimer -= dt;
-        if (e.evadeTimer <= 0 || dist > 200) {
+        if (e.evadeTimer <= 0 || dist > 235) {
           e.aiMode = 'attack';
+          if (e.evadeDir) e.evadeDir.set(0, 0, 0);
         }
       }
 
-      // Compute desired direction with flanking orbit arcs in attack mode
+      // 2. Role-based Pincer Flanking & 3. 3D Vertical Maneuvering
       const desired = this._tmpVec2;
       const t = performance.now() * 0.00055 + e.weaveSeed;
       if (e.aiMode === 'attack') {
-        if (dist > 140) {
-          desired.copy(toPlayer).normalize();
+        if (e.variant === 'bomber') {
+          // Standoff missile carrier: holds 175-280m orbit
+          if (dist > 280) {
+            desired.copy(toPlayerNorm);
+            desired.y += 0.18 * e.vertSign;
+          } else if (dist < 170) {
+            desired.set(-toPlayerNorm.z * e.flankSign, 0.35 * e.vertSign, toPlayerNorm.x * e.flankSign);
+            desired.addScaledVector(toPlayerNorm, -0.45);
+          } else {
+            desired.set(-toPlayerNorm.z * e.flankSign, 0.34 * e.vertSign + Math.sin(t) * 0.12, toPlayerNorm.x * e.flankSign);
+            desired.addScaledVector(toPlayerNorm, 0.18);
+          }
+        } else if (e.variant === 'interceptor' || e.variant === 'vader') {
+          // Wide pincer flankers: sweep off player's nose before slashing across 3D lanes
+          if (dist > 135) {
+            const flankSpread = e.variant === 'vader' ? 95 : 85;
+            desired
+              .copy(this.playerRoot.position)
+              .addScaledVector(playerRight, e.flankSign * flankSpread)
+              .addScaledVector(this._up, e.vertSign * 38)
+              .sub(e.mesh.position);
+          } else {
+            desired.set(-toPlayerNorm.z * e.flankSign, 0.42 * e.vertSign + Math.sin(t * 1.4) * 0.16, toPlayerNorm.x * e.flankSign);
+            desired.addScaledVector(toPlayerNorm, 0.24);
+          }
         } else {
-          // Hold a flanked broadside/orbit arc so squadrons spread out left & right
-          desired.set(-toPlayer.z * e.flankSign, 0, toPlayer.x * e.flankSign).normalize();
-          desired.addScaledVector(toPlayer.clone().normalize(), 0.25).normalize();
+          // TIE Fighter: staggered pincer approach + 3D angled broadside
+          if (dist > 145) {
+            desired
+              .copy(this.playerRoot.position)
+              .addScaledVector(playerRight, e.flankSign * 42)
+              .addScaledVector(this._up, e.vertSign * 22)
+              .sub(e.mesh.position);
+          } else {
+            desired.set(-toPlayerNorm.z * e.flankSign, 0.32 * e.vertSign + Math.sin(t) * 0.14, toPlayerNorm.x * e.flankSign);
+            desired.addScaledVector(toPlayerNorm, 0.26);
+          }
         }
-        desired.y += Math.sin(t) * 0.05;
         desired.normalize();
       } else {
-        // Evasive climb & roll-out turn
-        desired.copy(toPlayer).negate().normalize();
-        desired.y += 0.25;
-        desired.x += Math.sin(e.weaveSeed * 3) * 0.35 * e.flankSign;
+        // Evasive break-turn (perpendicular jink if triggered by torpedo/lock, else angled peel-away)
+        if (e.evadeDir && e.evadeDir.lengthSq() > 0.01) {
+          desired.copy(e.evadeDir).addScaledVector(toPlayerNorm, -0.25);
+        } else {
+          desired.copy(toPlayerNorm).negate();
+          desired.y += 0.32 * e.vertSign;
+          desired.x += Math.sin(e.weaveSeed * 3 + t) * 0.4 * e.flankSign;
+        }
         desired.normalize();
       }
 
-      // Smoothly steer enemy orientation toward desired direction (forward = -Z)
-      const targetQuat = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, -1), desired);
+      // 4. Obstacle (asteroid) & Wingman separation steering
+      avoidVec.set(0, 0, 0);
+      for (const ast of this.env.asteroids) {
+        if (ast.destroyed) continue;
+        const safeR = ast.radius + 30;
+        const adx = e.mesh.position.x - ast.mesh.position.x;
+        const ady = e.mesh.position.y - ast.mesh.position.y;
+        const adz = e.mesh.position.z - ast.mesh.position.z;
+        const adSq = adx * adx + ady * ady + adz * adz;
+        if (adSq > 0.01 && adSq < safeR * safeR) {
+          const ad = Math.sqrt(adSq);
+          const weight = ((safeR - ad) / safeR) * 2.2;
+          avoidVec.x += (adx / ad) * weight;
+          avoidVec.y += (ady / ad) * weight;
+          avoidVec.z += (adz / ad) * weight;
+        }
+      }
+      for (let j = 0; j < this.enemies.length; j++) {
+        if (j === i || this.enemies[j].empTriggered) continue;
+        const other = this.enemies[j].mesh.position;
+        const sdx = e.mesh.position.x - other.x;
+        const sdy = e.mesh.position.y - other.y;
+        const sdz = e.mesh.position.z - other.z;
+        const sdSq = sdx * sdx + sdy * sdy + sdz * sdz;
+        if (sdSq > 0.01 && sdSq < 24 * 24) {
+          const sd = Math.sqrt(sdSq);
+          const weight = ((24 - sd) / 24) * 1.4;
+          avoidVec.x += (sdx / sd) * weight;
+          avoidVec.y += (sdy / sd) * weight;
+          avoidVec.z += (sdz / sd) * weight;
+        }
+      }
+      if (avoidVec.lengthSq() > 0.001) {
+        desired.add(avoidVec).normalize();
+      }
+
+      // Smoothly steer enemy orientation toward desired direction + natural wing banking into turns
+      enemyForward.set(0, 0, -1).applyQuaternion(e.mesh.quaternion);
+      const turnCrossY = enemyForward.x * desired.z - enemyForward.z * desired.x;
+      const bankAngle = THREE.MathUtils.clamp(turnCrossY * 0.95, -0.58, 0.58);
+
+      targetQuat.setFromUnitVectors(this._zNeg, desired);
+      rollQuat.setFromAxisAngle(this._zNeg, bankAngle);
+      targetQuat.multiply(rollQuat);
       e.mesh.quaternion.slerp(targetQuat, Math.min(1, dt * e.turnRate));
 
-      const enemyForward = this._tmpVec3.set(0, 0, -1).applyQuaternion(e.mesh.quaternion);
+      enemyForward.set(0, 0, -1).applyQuaternion(e.mesh.quaternion);
       e.mesh.position.addScaledVector(enemyForward, e.speed * dt);
 
-      // Fire green TIE lasers (plus multi-shot bursts on Interceptors/Vader from Wave 3+)
+      // Fire green TIE lasers (holding fire if an asteroid blocks line of sight)
       e.fireTimer -= dt;
       if (e.burstLeft > 0) {
         e.burstCooldown -= dt;
         if (e.burstCooldown <= 0) {
-          this._fireEnemyLaser(e);
+          if (this._hasClearLineOfSight(e.mesh.position, toPlayerNorm, dist)) {
+            this._fireEnemyLaser(e);
+          }
           e.burstLeft--;
           e.burstCooldown = 0.14;
         }
       } else if (e.aiMode === 'attack' && dist < 360 && e.fireTimer <= 0) {
-        const aimDot = enemyForward.dot(toPlayer.normalize());
-        if (aimDot > 0.86) {
+        const aimDot = enemyForward.dot(toPlayerNorm);
+        if (aimDot > 0.86 && this._hasClearLineOfSight(e.mesh.position, toPlayerNorm, dist)) {
           this._fireEnemyLaser(e);
           if ((e.variant === 'interceptor' && this.wave >= 3) || (e.variant === 'vader' && this.wave >= 4)) {
             e.burstLeft = e.variant === 'vader' && this.wave >= 6 ? 2 : 1;
@@ -2290,12 +2562,16 @@ export class StarfighterGame {
         }
       }
 
-      // Enemy Homing Missiles (Wave 4+ Bombers & Vader)
+      // Enemy Homing Missiles (Wave 4+ Bombers & Vader) with clear line-of-sight check
       if (this.wave >= 4 && (e.variant === 'bomber' || e.variant === 'vader')) {
         e.missileTimer -= dt;
         if (e.missileTimer <= 0 && e.aiMode === 'attack' && dist > 110 && dist < 390) {
-          this._fireEnemyMissile(e);
-          e.missileTimer = Math.max(5.5, 9.5 - (this.wave - 4) * 0.5) + Math.random() * 2.5;
+          if (this._hasClearLineOfSight(e.mesh.position, toPlayerNorm, dist)) {
+            this._fireEnemyMissile(e);
+            e.missileTimer = Math.max(5.5, 9.5 - (this.wave - 4) * 0.5) + Math.random() * 2.5;
+          } else {
+            e.missileTimer = 0.6;
+          }
         }
       }
 

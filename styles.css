@@ -626,6 +626,13 @@ body {
   box-shadow: 0 0 50px rgba(0, 0, 0, 0.85), 0 0 28px rgba(255, 232, 31, 0.15);
 }
 
+.menu-card.welcome-board {
+  width: min(1020px, 95vw);
+  max-height: 94vh;
+  overflow-y: auto;
+  padding: 22px 26px;
+}
+
 .menu-card.compact {
   width: min(460px, 90vw);
 }
@@ -634,7 +641,7 @@ body {
   font-size: 12px;
   letter-spacing: 0.24em;
   color: var(--sw-cyan);
-  margin-bottom: 8px;
+  margin-bottom: 6px;
 }
 
 .starwars-subtitle.danger {
@@ -642,48 +649,279 @@ body {
 }
 
 .starwars-title {
-  font-size: clamp(38px, 6vw, 60px);
+  font-size: clamp(34px, 5vw, 52px);
   font-weight: 900;
   letter-spacing: 0.14em;
   color: var(--sw-gold);
   text-shadow: 0 0 24px rgba(255, 232, 31, 0.45);
-  line-height: 1.05;
+  line-height: 1.02;
 }
 
 .game-subtitle {
-  font-size: 16px;
+  font-size: 14px;
   font-weight: 700;
   letter-spacing: 0.22em;
   color: #e2f1ff;
-  margin-top: 8px;
-  margin-bottom: 18px;
+  margin-top: 6px;
+  margin-bottom: 10px;
 }
 
 .briefing-text {
   font-size: 14px;
-  line-height: 1.6;
+  line-height: 1.55;
   color: #b7d2eb;
-  margin-bottom: 22px;
+  margin-bottom: 20px;
 }
 
-.controls-grid {
+.briefing-text.compact-brief {
+  font-size: 13px;
+  margin-bottom: 16px;
+}
+
+/* Graphic Welcome Controls Board */
+.visual-controls-grid {
   display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 10px 18px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
   text-align: left;
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid rgba(62, 230, 255, 0.2);
-  border-radius: 6px;
-  padding: 14px 16px;
-  margin-bottom: 24px;
+  margin-bottom: 18px;
 }
 
-.ctrl-item {
+.vc-card {
+  background: rgba(10, 22, 42, 0.85);
+  border: 1px solid rgba(62, 230, 255, 0.26);
+  border-radius: 8px;
+  padding: 13px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+}
+
+.vc-card.weapons-card {
+  border-color: rgba(255, 90, 90, 0.3);
+}
+
+.vc-card.field-card {
+  border-color: rgba(255, 232, 31, 0.28);
+}
+
+.vc-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  color: #eaf5ff;
+  padding-bottom: 6px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.vc-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 18px;
+  border-radius: 4px;
+  font-size: 10px;
+  font-weight: 900;
+  color: #06101e;
+}
+
+.vc-badge.cyan { background: var(--sw-cyan); }
+.vc-badge.red { background: #ff5b5b; }
+.vc-badge.gold { background: var(--sw-gold); }
+
+.vc-diagram-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.vc-visual-box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid rgba(62, 230, 255, 0.14);
+  border-radius: 6px;
+  padding: 9px 6px;
+  text-align: center;
+}
+
+.vc-svg {
+  width: 78px;
+  height: 66px;
+}
+
+.key-cluster {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 0;
+}
+
+.key-row {
+  display: flex;
+  gap: 5px;
+}
+
+.key-cap {
+  min-width: 26px;
+  text-align: center;
+  padding: 4px 7px;
+}
+
+.key-cap.wide.orange {
+  color: #ffd3a8;
+  border-color: rgba(255, 122, 26, 0.7);
+  background: rgba(255, 122, 26, 0.16);
+}
+
+.vc-caption {
+  font-size: 11px;
+  line-height: 1.3;
+  color: #b7d7f5;
+}
+
+.vc-caption strong {
+  color: #ffffff;
+}
+
+.vc-boost-strip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: auto;
+}
+
+.vc-boost-bar {
+  flex: 1;
+  height: 22px;
+  border-radius: 4px;
+  background: linear-gradient(90deg, rgba(255, 122, 26, 0.85), rgba(255, 175, 45, 0.25));
+  border: 1px solid rgba(255, 140, 40, 0.5);
+  display: flex;
+  align-items: center;
+  padding: 0 9px;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  color: #fff4e0;
+}
+
+.vc-weapon-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.vc-weapon-item {
   display: flex;
   align-items: center;
   gap: 10px;
-  font-size: 12px;
-  color: #d6ebff;
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 6px;
+  padding: 6px 8px;
+}
+
+.vc-weapon-item.jedi {
+  border-color: rgba(124, 232, 255, 0.35);
+  background: rgba(60, 185, 255, 0.08);
+}
+
+.vc-icon-sm {
+  width: 34px;
+  height: 34px;
+  flex-shrink: 0;
+}
+
+.vc-item-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 11px;
+  color: #bcd7f0;
+}
+
+.sky-txt {
+  color: #9beeff;
+  font-size: 11px;
+  letter-spacing: 0.06em;
+}
+
+kbd.sky {
+  color: #e6fbff;
+  border-color: rgba(124, 232, 255, 0.75);
+  background: rgba(62, 200, 255, 0.2);
+}
+
+.vc-bounty-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.vc-bounty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 4px;
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid rgba(255, 232, 31, 0.14);
+  border-radius: 6px;
+  padding: 8px 4px;
+}
+
+.vc-bounty-svg {
+  width: 32px;
+  height: 32px;
+}
+
+.vc-bounty strong {
+  font-size: 11px;
+  color: #f0f8ff;
+}
+
+.vc-bounty span {
+  font-size: 10px;
+  color: #9bc4e6;
+}
+
+.vc-toggles-box {
+  margin-top: auto;
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid rgba(62, 230, 255, 0.16);
+  border-radius: 6px;
+  padding: 8px 10px;
+}
+
+.vc-toggles-title {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  color: var(--sw-cyan);
+  margin-bottom: 6px;
+}
+
+.vc-toggles-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  font-size: 11px;
+  color: #cde4fa;
+}
+
+@media (max-width: 880px) {
+  .visual-controls-grid {
+    grid-template-columns: 1fr;
+  }
 }
 
 kbd {
