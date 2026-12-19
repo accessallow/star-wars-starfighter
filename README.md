@@ -6,9 +6,42 @@ A browser-playable 3D Star Wars space combat game built with **HTML5**, **Three.
 
 <p align="center">
   <a href="https://accessallow.github.io/star-wars-starfighter/">
-    <img src="./assets/gameplay.gif" width="100%" alt="STAR WARS: Rogue Starfighter gameplay — X-Wing dogfight, quad lasers, explosions, and hyperspace jump" />
+    <img src="./assets/gameplay.gif" width="100%" alt="STAR WARS: Rogue Starfighter gameplay — Sculpted T-65 X-Wing dogfight, quad lasers, and explosions" />
   </a>
 </p>
+
+## Gameplay Showcase
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <a href="https://accessallow.github.io/star-wars-starfighter/">
+        <img src="./assets/gameplay.gif" width="100%" alt="T-65 X-Wing Orbital Dogfight" />
+      </a>
+      <br /><sub><b>Orbital Dogfight &amp; Quad Lasers</b> — Sculpted T-65 X-Wing engaging Vader's Black Squadron over Geonosis Ringed Sector</sub>
+    </td>
+    <td width="50%" align="center">
+      <a href="https://accessallow.github.io/star-wars-starfighter/">
+        <img src="./assets/hyperspace_jump.gif" width="100%" alt="Open-Stars Hyperspace Jump" />
+      </a>
+      <br /><sub><b>Hyperspace Sector Jump</b> — Turn toward open stars, jump through hyperspace, and drop straight into Mon Cala Reef Orbit</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <a href="https://accessallow.github.io/star-wars-starfighter/">
+        <img src="./assets/jedi_blast.gif" width="100%" alt="Jedi Blast Wave Shockwave" />
+      </a>
+      <br /><sub><b>Jedi Blast Wave (`J`)</b> — Patronus-blue Force hemisphere inducing electrical malfunctions and chain-detonating TIE wings</sub>
+    </td>
+    <td width="50%" align="center">
+      <a href="https://accessallow.github.io/star-wars-starfighter/">
+        <img src="./assets/cockpit_assault.gif" width="100%" alt="Cockpit View Dogfight & Torpedo Strike" />
+      </a>
+      <br /><sub><b>Cockpit View Assault (`C`)</b> — High-speed boost strafing runs and proton torpedo strikes over Coruscant Core Orbit</sub>
+    </td>
+  </tr>
+</table>
 
 ---
 
@@ -61,6 +94,9 @@ star-wars-starfighter/
 ├── assets/
 │   ├── backgrounds/    # 13 painted 16:9 sector backdrop textures
 │   ├── gameplay.gif
+│   ├── hyperspace_jump.gif
+│   ├── jedi_blast.gif
+│   ├── cockpit_assault.gif
 │   └── star_wars_theme.mp3
 └── src/
     ├── main.js         # Bootstrap and menu/button event wiring
