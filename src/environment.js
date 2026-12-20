@@ -6,7 +6,8 @@ import {
   createPlanet,
   createSpiralGalaxy,
   createNebulaDome,
-  createBackdropDome
+  createBackdropDome,
+  createSkyBaker
 } from './models.js';
 
 export const SECTOR_THEMES = [
@@ -377,11 +378,13 @@ export function buildSpaceEnvironment(scene, renderer = null) {
   const backdropDome = createBackdropDome(9000);
   deepSpaceGroup.add(backdropDome);
 
-  // Seamless 360-degree domain-warped FBM nebula sky-dome (fills rear/flanks around painting)
+  // Seamless 360-degree domain-warped FBM nebula sky-dome (baked once per stage for zero per-frame noise cost)
   const nebulaDome = createNebulaDome(8200);
   nebulaDome.material.uniforms.uIntensity.value = 0.16;
   nebulaDome.renderOrder = -15;
   deepSpaceGroup.add(nebulaDome);
+
+  const skyBaker = createSkyBaker(renderer, backdropDome, nebulaDome);
 
   const galaxies = [
     { core: '#ffe8b8', arm: '#66b8ff', size: 280, pos: [-6800, 2200, 4200], rot: [0.55, 0.3, 0.2] },
@@ -479,6 +482,7 @@ export function buildSpaceEnvironment(scene, renderer = null) {
   let queuedThemeIdx = -1;
   let activeLoadToken = 0;
   let currentBackdropYaw = 0;
+  let starOpacityOverride = null;
 
   function loadBackdropTexture(imagePath) {
     if (texCache.has(imagePath)) return texCache.get(imagePath);
@@ -537,6 +541,7 @@ export function buildSpaceEnvironment(scene, renderer = null) {
 
   function applyTheme(theme, shipYaw = 0, shipPos = new THREE.Vector3(0, 0, 120), waveNum = 1) {
     currentTheme = theme;
+    starOpacityOverride = null;
     const isAtmo = Boolean(theme.atmosphere);
 
     scene.background.setHex(theme.bg);
@@ -560,6 +565,7 @@ export function buildSpaceEnvironment(scene, renderer = null) {
       bdUniforms.uCloudDensity.value = theme.cloudDensity ?? 0.55;
       bdUniforms.uAuroraTint.value.setHex(theme.auroraTint ?? 0x38cfa0);
       bdUniforms.uAuroraStrength.value = theme.auroraStrength ?? 0.0;
+      skyBaker.bakeAtmo();
     }
     currentBackdropYaw = shipYaw;
     backdropDome.rotation.set(0, shipYaw, 0);
@@ -568,7 +574,10 @@ export function buildSpaceEnvironment(scene, renderer = null) {
     nebUniforms.uColorA.value.setHex(theme.nebulaA);
     nebUniforms.uColorB.value.setHex(theme.nebulaB);
     nebUniforms.uColorC.value.setHex(theme.nebulaC);
-    nebUniforms.uIntensity.value = isAtmo ? 0.0 : 0.16;
+    const nebInt = isAtmo ? 0.0 : 0.16;
+    nebUniforms.uIntensity.value = nebInt;
+    nebulaDome.visible = nebInt > 0.001;
+    if (nebulaDome.visible) skyBaker.bakeNebula();
     nebulaDome.rotation.y = shipYaw + Math.PI;
 
     galaxyMeshes.forEach((g) => {
@@ -659,7 +668,9 @@ export function buildSpaceEnvironment(scene, renderer = null) {
     const clamped = Math.max(0, Math.min(1, alpha));
     const isAtmo = Boolean(currentTheme.atmosphere);
     backdropDome.material.uniforms.uFade.value = clamped;
-    nebulaDome.material.uniforms.uIntensity.value = (isAtmo ? 0.0 : 0.16) * clamped;
+    const nebInt = (isAtmo ? 0.0 : 0.16) * clamped;
+    nebulaDome.material.uniforms.uIntensity.value = nebInt;
+    nebulaDome.visible = nebInt > 0.001;
     if (mustafarGalaxyGroup.visible) {
       mustafarGalaxyGroup.children.forEach((g) => {
         g.material.opacity = (g.userData.baseOpacity ?? 0.5) * clamped;
@@ -668,6 +679,117 @@ export function buildSpaceEnvironment(scene, renderer = null) {
     if (isAtmo) {
       scene.fog.color.setHex(0x02040a).lerp(new THREE.Color(currentTheme.bg), clamped);
       scene.background.copy(scene.fog.color);
+    }
+  }
+
+  /**
+   * Switches directly to a sector by index without perturbing random rotation state (for simulator testing).
+   */
+  function setSectorByIndex(idx, shipYaw = 0, shipPos = new THREE.Vector3(0, 0, 120), waveNum = 1) {
+    const safeIdx = ((idx % SECTOR_THEMES.length) + SECTOR_THEMES.length) % SECTOR_THEMES.length;
+    activeThemeIdx = safeIdx;
+    starOpacityOverride = null;
+    applyTheme(SECTOR_THEMES[safeIdx], shipYaw, shipPos, waveNum);
+    return SECTOR_THEMES[safeIdx];
+  }
+
+  function setSectorById(id, shipYaw = 0, shipPos = new THREE.Vector3(0, 0, 120), waveNum = 1) {
+    const idx = SECTOR_THEMES.findIndex((t) => t.id === id);
+    return setSectorByIndex(idx >= 0 ? idx : 0, shipYaw, shipPos, waveNum);
+  }
+
+  function setCustomBackdropUrl(url) {
+    const bdUniforms = backdropDome.material.uniforms;
+    return loadBackdropTexture(url).then((tex) => {
+      if (!tex) return null;
+      if (bdUniforms.uRenderMode && bdUniforms.uRenderMode.value > 0.5) {
+        tex.wrapS = THREE.RepeatWrapping;
+        tex.needsUpdate = true;
+      }
+      bdUniforms.uMap.value = tex;
+      bdUniforms.uHasMap.value = 1.0;
+      return tex;
+    });
+  }
+
+  function applyLiveOverrides(o = {}) {
+    const bdUniforms = backdropDome.material.uniforms;
+    if (o.renderMode !== undefined && bdUniforms.uRenderMode) {
+      bdUniforms.uRenderMode.value = o.renderMode;
+      if (bdUniforms.uMap.value) {
+        bdUniforms.uMap.value.wrapS = o.renderMode > 0.5 && o.renderMode < 1.5
+          ? THREE.RepeatWrapping
+          : THREE.ClampToEdgeWrapping;
+        bdUniforms.uMap.value.needsUpdate = true;
+      }
+    }
+    if (o.spanAz !== undefined && bdUniforms.uSpanAz) bdUniforms.uSpanAz.value = o.spanAz;
+    if (o.edgeW !== undefined && bdUniforms.uEdgeW) bdUniforms.uEdgeW.value = o.edgeW;
+    if (o.brightness !== undefined) bdUniforms.uBrightness.value = o.brightness;
+    if (o.atmosphere !== undefined) {
+      const atmo = Boolean(o.atmosphere);
+      bdUniforms.uAtmosphere.value = atmo ? 1.0 : 0.0;
+      currentTheme = { ...currentTheme, atmosphere: atmo };
+    }
+    if (o.bg !== undefined) {
+      scene.background.set(o.bg);
+      scene.fog.color.set(o.bg);
+      bdUniforms.uBgColor.value.set(o.bg);
+    }
+    if (o.fogDensity !== undefined) scene.fog.density = o.fogDensity;
+    if (o.sunColor !== undefined) sun.color.set(o.sunColor);
+    if (o.rimColor !== undefined) rimLight.color.set(o.rimColor);
+    if (o.atmoTop !== undefined) bdUniforms.uAtmoTop.value.set(o.atmoTop);
+    if (o.atmoMid !== undefined) bdUniforms.uAtmoMid.value.set(o.atmoMid);
+    if (o.leftHoriz !== undefined) bdUniforms.uLeftHoriz.value.set(o.leftHoriz);
+    if (o.rightHoriz !== undefined) bdUniforms.uRightHoriz.value.set(o.rightHoriz);
+    if (o.atmoGround !== undefined) bdUniforms.uAtmoGround.value.set(o.atmoGround);
+    if (o.cloudLight !== undefined) bdUniforms.uCloudLight.value.set(o.cloudLight);
+    if (o.cloudDark !== undefined) bdUniforms.uCloudDark.value.set(o.cloudDark);
+    if (o.cloudDensity !== undefined) bdUniforms.uCloudDensity.value = o.cloudDensity;
+    if (o.auroraTint !== undefined) bdUniforms.uAuroraTint.value.set(o.auroraTint);
+    if (o.auroraStrength !== undefined) bdUniforms.uAuroraStrength.value = o.auroraStrength;
+    if (
+      bdUniforms.uAtmosphere.value > 0.5 &&
+      (o.atmosphere !== undefined ||
+        o.atmoTop !== undefined ||
+        o.atmoMid !== undefined ||
+        o.leftHoriz !== undefined ||
+        o.rightHoriz !== undefined ||
+        o.atmoGround !== undefined ||
+        o.cloudLight !== undefined ||
+        o.cloudDark !== undefined ||
+        o.cloudDensity !== undefined ||
+        o.auroraTint !== undefined ||
+        o.auroraStrength !== undefined)
+    ) {
+      skyBaker.bakeAtmo();
+    }
+    if (o.nebulaIntensity !== undefined) {
+      nebulaDome.material.uniforms.uIntensity.value = o.nebulaIntensity;
+      nebulaDome.visible = o.nebulaIntensity > 0.001;
+      if (nebulaDome.visible && nebulaDome.material.uniforms.uHasBakedNebula.value < 0.5) {
+        skyBaker.bakeNebula();
+      }
+    }
+    if (o.starOpacity !== undefined) {
+      starOpacityOverride = o.starOpacity;
+      starMat.opacity = o.starOpacity;
+      stars.visible = o.starOpacity > 0.01;
+    }
+    if (o.starTint !== undefined) starMat.color.set(o.starTint);
+    if (o.showAtmoGalaxies !== undefined) {
+      mustafarGalaxyGroup.visible = Boolean(o.showAtmoGalaxies);
+    }
+    if (o.showSpaceGalaxies !== undefined) {
+      galaxyMeshes.forEach((g) => {
+        g.visible = Boolean(o.showSpaceGalaxies);
+      });
+    }
+    if (o.backdropYaw !== undefined) {
+      currentBackdropYaw = o.backdropYaw;
+      backdropDome.rotation.set(0, o.backdropYaw, 0);
+      mustafarGalaxyGroup.rotation.set(0, o.backdropYaw, 0);
     }
   }
 
@@ -681,12 +803,21 @@ export function buildSpaceEnvironment(scene, renderer = null) {
     backdropDome,
     nebulaDome,
     galaxyMeshes,
+    mustafarGalaxyGroup,
     deathStar,
     deathStarGroup,
     starDestroyers: [isd1, isd2],
     planets,
     asteroids,
+    sun,
+    rimLight,
+    ambient,
+    starMat,
     setSector,
+    setSectorByIndex,
+    setSectorById,
+    setCustomBackdropUrl,
+    applyLiveOverrides,
     setWarpFade,
     preloadAllBackdrops: () => preloadAllPromise,
     areAllBackdropsReady: () => settledCount >= SECTOR_THEMES.length,
@@ -695,7 +826,10 @@ export function buildSpaceEnvironment(scene, renderer = null) {
       return resolvedTextures.has(img) && backdropDome.material.uniforms.uHasMap.value > 0.5;
     },
     isAtmosphere: () => Boolean(currentTheme.atmosphere),
-    getStarBaseOpacity: () => (currentTheme.atmosphere ? (currentTheme.starOpacity ?? 0.15) : 0.92),
+    getStarBaseOpacity: () => (starOpacityOverride !== null ? starOpacityOverride : (currentTheme.atmosphere ? (currentTheme.starOpacity ?? 0.15) : 0.92)),
+    getThemes: () => SECTOR_THEMES,
+    getCurrentTheme: () => currentTheme,
+    getCurrentThemeIndex: () => activeThemeIdx,
     getLoadedBackdropCount: () => resolvedTextures.size,
     getThemeCount: () => SECTOR_THEMES.length,
     getBackdropYaw: () => currentBackdropYaw,

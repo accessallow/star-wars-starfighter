@@ -53,6 +53,13 @@ export class HudManager {
     this._localVec = new THREE.Vector3();
     this._invQuat = new THREE.Quaternion();
     this._bannerTimer = 0;
+
+    // Dirty-checking caches & pooled DOM nodes to avoid per-frame DOM thrashing
+    this._hudCache = {};
+    this._coordCache = { x: NaN, y: NaN, z: NaN, hdg: NaN, w: 0, h: 0 };
+    this._leadPipEl = null;
+    this._bracketPool = [];
+    this._arrowPool = [];
   }
 
   setVisible(visible) {
@@ -102,6 +109,21 @@ export class HudManager {
     }, 320);
   }
 
+  _setTextCached(key, el, text) {
+    if (el && this._hudCache[key] !== text) {
+      this._hudCache[key] = text;
+      el.textContent = text;
+    }
+  }
+
+  _setWidthCached(key, el, pctNum) {
+    const rounded = Math.round(pctNum * 10) / 10;
+    if (el && this._hudCache[key] !== rounded) {
+      this._hudCache[key] = rounded;
+      el.style.width = `${rounded}%`;
+    }
+  }
+
   update(dt, state) {
     if (this._bannerTimer > 0) {
       this._bannerTimer -= dt;
@@ -110,64 +132,88 @@ export class HudManager {
       }
     }
 
-    // Score & Mission Info
-    this.scoreEl.textContent = String(Math.floor(state.score)).padStart(6, '0');
-    this.killsEl.textContent = String(state.kills);
-    this.highscoreEl.textContent = String(Math.floor(state.highScore));
-    this.waveEl.textContent = `WAVE ${state.wave} — ${state.waveLabel}`;
-    this.enemiesEl.textContent = String(state.enemies.length);
+    // Score & Mission Info (dirty-checked)
+    this._setTextCached('score', this.scoreEl, String(Math.floor(state.score)).padStart(6, '0'));
+    this._setTextCached('kills', this.killsEl, String(state.kills));
+    this._setTextCached('high', this.highscoreEl, String(Math.floor(state.highScore)));
+    this._setTextCached('wave', this.waveEl, `WAVE ${state.wave} — ${state.waveLabel}`);
+    this._setTextCached('enemies', this.enemiesEl, String(state.enemies.length));
 
-    // Bars
+    // Bars (dirty-checked)
     const shieldPct = Math.max(0, Math.min(100, (state.shield / state.maxShield) * 100));
     const hullPct = Math.max(0, Math.min(100, (state.hull / state.maxHull) * 100));
     const laserPct = Math.max(0, Math.min(100, state.laserEnergy));
     const boostPct = Math.max(0, Math.min(100, state.boostEnergy));
 
-    this.barShield.style.width = `${shieldPct}%`;
-    this.barHull.style.width = `${hullPct}%`;
-    this.barLaser.style.width = `${laserPct}%`;
-    this.barLaser.classList.toggle('overcharged', state.laserBoostTimer > 0);
-    this.barBoost.style.width = `${boostPct}%`;
+    this._setWidthCached('barShield', this.barShield, shieldPct);
+    this._setWidthCached('barHull', this.barHull, hullPct);
+    this._setWidthCached('barLaser', this.barLaser, laserPct);
+    const overcharged = state.laserBoostTimer > 0;
+    if (this._hudCache.overcharged !== overcharged) {
+      this._hudCache.overcharged = overcharged;
+      this.barLaser.classList.toggle('overcharged', overcharged);
+    }
+    this._setWidthCached('barBoost', this.barBoost, boostPct);
 
     if (this.laserBatteryWrap && this.laserBatteryFill) {
-      if (state.laserBoostTimer > 0) {
-        this.laserBatteryWrap.classList.remove('hidden');
+      if (overcharged) {
+        if (this._hudCache.batVis !== true) {
+          this._hudCache.batVis = true;
+          this.laserBatteryWrap.classList.remove('hidden');
+        }
         const maxBoost = Math.max(5.0, state.laserBoostMax || 5.0);
         const pct = Math.max(0, Math.min(100, (state.laserBoostTimer / maxBoost) * 100));
-        this.laserBatteryFill.style.width = `${pct}%`;
-      } else {
+        this._setWidthCached('batFill', this.laserBatteryFill, pct);
+      } else if (this._hudCache.batVis !== false) {
+        this._hudCache.batVis = false;
         this.laserBatteryWrap.classList.add('hidden');
       }
     }
 
-    this.valShield.textContent = `${Math.round(shieldPct)}%`;
-    this.valHull.textContent = `${Math.round(hullPct)}%`;
-    this.valLaser.textContent = `${Math.round(laserPct)}%`;
-    this.valSpeed.textContent = `${Math.round(state.speed * 1.8)} KT`;
+    this._setTextCached('valShield', this.valShield, `${Math.round(shieldPct)}%`);
+    this._setTextCached('valHull', this.valHull, `${Math.round(hullPct)}%`);
+    this._setTextCached('valLaser', this.valLaser, `${Math.round(laserPct)}%`);
+    this._setTextCached('valSpeed', this.valSpeed, `${Math.round(state.speed * 1.8)} KT`);
 
     if (this.missileWarningEl) {
-      this.missileWarningEl.classList.toggle('hidden', !state.incomingMissile);
+      const inc = Boolean(state.incomingMissile);
+      if (this._hudCache.missile !== inc) {
+        this._hudCache.missile = inc;
+        this.missileWarningEl.classList.toggle('hidden', !inc);
+      }
     }
 
-    // Torpedo & Jedi Blast Wave pips
+    // Torpedo & Jedi Blast Wave pips (dirty-checked)
     this._renderTorpedoPips(state.torpedoes, state.maxTorpedoes);
     this._renderJediPips(state.jediBlasts || 0, state.maxJediBlasts || 3, Boolean(state.jediBlastTestMode));
 
     // Torpedo & auto-target lock indicator (hide while target is experiencing electrical malfunction)
     const activeTarget = state.lockedTarget && !state.lockedTarget.empTriggered ? state.lockedTarget : null;
     if (activeTarget && state.lockProgress > 0.15) {
-      this.torpedoLockBox.classList.remove('hidden');
-      if (state.lockProgress >= 1) {
-        this.torpedoLockBox.classList.add('locked');
-        this.torpedoLockText.textContent = `LOCKED [${activeTarget.label}]`;
-      } else {
-        this.torpedoLockBox.classList.remove('locked');
-        this.torpedoLockText.textContent = `ACQUIRING ${Math.round(state.lockProgress * 100)}%`;
+      if (this._hudCache.lockVis !== true) {
+        this._hudCache.lockVis = true;
+        this.torpedoLockBox.classList.remove('hidden');
       }
+      const locked = state.lockProgress >= 1;
+      if (this._hudCache.lockReady !== locked) {
+        this._hudCache.lockReady = locked;
+        this.torpedoLockBox.classList.toggle('locked', locked);
+      }
+      const txt = locked ? `LOCKED [${activeTarget.label}]` : `ACQUIRING ${Math.round(state.lockProgress * 100)}%`;
+      this._setTextCached('lockTxt', this.torpedoLockText, txt);
     } else if (activeTarget) {
-      this.torpedoLockBox.classList.remove('hidden', 'locked');
-      this.torpedoLockText.textContent = `TARGET: ${activeTarget.label} (HOLD Z TO FOCUS)`;
-    } else {
+      if (this._hudCache.lockVis !== true) {
+        this._hudCache.lockVis = true;
+        this.torpedoLockBox.classList.remove('hidden');
+      }
+      if (this._hudCache.lockReady !== false) {
+        this._hudCache.lockReady = false;
+        this.torpedoLockBox.classList.remove('locked');
+      }
+      this._setTextCached('lockTxt', this.torpedoLockText, `TARGET: ${activeTarget.label} (HOLD Z TO FOCUS)`);
+    } else if (this._hudCache.lockVis !== false) {
+      this._hudCache.lockVis = false;
+      this._hudCache.lockReady = false;
       this.torpedoLockBox.classList.add('hidden');
     }
 
@@ -182,6 +228,9 @@ export class HudManager {
   }
 
   _renderTorpedoPips(count, max) {
+    if (this._hudCache.torpCount === count && this._hudCache.torpMax === max) return;
+    this._hudCache.torpCount = count;
+    this._hudCache.torpMax = max;
     if (this.torpedoPipsEl.childElementCount !== max) {
       this.torpedoPipsEl.innerHTML = '';
       for (let i = 0; i < max; i++) {
@@ -198,6 +247,16 @@ export class HudManager {
 
   _renderJediPips(count, max, testUnlimited) {
     if (!this.jediPipsEl) return;
+    if (
+      this._hudCache.jediCount === count &&
+      this._hudCache.jediMax === max &&
+      this._hudCache.jediTest === testUnlimited
+    ) {
+      return;
+    }
+    this._hudCache.jediCount = count;
+    this._hudCache.jediMax = max;
+    this._hudCache.jediTest = testUnlimited;
     if (this.jediPipsEl.childElementCount !== max) {
       this.jediPipsEl.innerHTML = '';
       for (let i = 0; i < max; i++) {
@@ -218,15 +277,45 @@ export class HudManager {
     }
   }
 
+  _getBracketNode(idx) {
+    if (idx < this._bracketPool.length) return this._bracketPool[idx];
+    const bracket = document.createElement('div');
+    bracket.className = 'target-bracket';
+    bracket.style.left = '0';
+    bracket.style.top = '0';
+    const hpBar = document.createElement('div');
+    hpBar.className = 'target-hp-bar';
+    const hpFill = document.createElement('div');
+    hpFill.className = 'target-hp-fill';
+    hpBar.appendChild(hpFill);
+    bracket.appendChild(hpBar);
+    const meta = document.createElement('div');
+    meta.className = 'target-meta';
+    bracket.appendChild(meta);
+    this.targetIndicatorsEl.appendChild(bracket);
+    const item = { el: bracket, hpFill, meta, prevLocked: null, prevBoss: null, prevHp: -1, prevText: '' };
+    this._bracketPool.push(item);
+    return item;
+  }
+
+  _getArrowNode(idx) {
+    if (idx < this._arrowPool.length) return this._arrowPool[idx];
+    const arrow = document.createElement('div');
+    arrow.className = 'offscreen-arrow';
+    arrow.style.left = '0';
+    arrow.style.top = '0';
+    this.targetIndicatorsEl.appendChild(arrow);
+    this._arrowPool.push(arrow);
+    return arrow;
+  }
+
   _renderTargetIndicators(enemies, lockedTarget, leadWorldPos, camera) {
     const w = window.innerWidth;
     const h = window.innerHeight;
     const pad = 62;
 
-    // Clear and rebuild lightweight indicator nodes (typically <= 16 enemies)
-    const frag = document.createDocumentFragment();
-
-    // Predictive lead pip for auto-targeted enemy
+    // Predictive lead pip (pooled single node)
+    let showLead = false;
     if (lockedTarget && !lockedTarget.empTriggered && leadWorldPos) {
       this._projVec.copy(leadWorldPos);
       this._projVec.project(camera);
@@ -234,14 +323,25 @@ export class HudManager {
         const lx = (this._projVec.x * 0.5 + 0.5) * w;
         const ly = (-this._projVec.y * 0.5 + 0.5) * h;
         if (lx >= pad && lx <= w - pad && ly >= pad && ly <= h - pad) {
-          const pip = document.createElement('div');
-          pip.className = 'lead-pip';
-          pip.style.left = `${lx}px`;
-          pip.style.top = `${ly}px`;
-          frag.appendChild(pip);
+          if (!this._leadPipEl) {
+            this._leadPipEl = document.createElement('div');
+            this._leadPipEl.className = 'lead-pip';
+            this._leadPipEl.style.left = '0';
+            this._leadPipEl.style.top = '0';
+            this.targetIndicatorsEl.appendChild(this._leadPipEl);
+          }
+          this._leadPipEl.style.display = '';
+          this._leadPipEl.style.transform = `translate3d(${lx.toFixed(1)}px, ${ly.toFixed(1)}px, 0) translate(-50%, -50%)`;
+          showLead = true;
         }
       }
     }
+    if (!showLead && this._leadPipEl) {
+      this._leadPipEl.style.display = 'none';
+    }
+
+    let bUsed = 0;
+    let aUsed = 0;
 
     for (const enemy of enemies) {
       if (enemy.empTriggered) continue;
@@ -261,29 +361,30 @@ export class HudManager {
       const inScreen = !isBehind && sx >= pad && sx <= w - pad && sy >= pad && sy <= h - pad;
 
       if (inScreen) {
-        const bracket = document.createElement('div');
-        bracket.className = 'target-bracket';
-        if (lockedTarget === enemy) bracket.classList.add('locked');
-        if (enemy.variant === 'vader') bracket.classList.add('boss');
-        bracket.style.left = `${sx}px`;
-        bracket.style.top = `${sy}px`;
-
-        const hpBar = document.createElement('div');
-        hpBar.className = 'target-hp-bar';
-        const hpFill = document.createElement('div');
-        hpFill.className = 'target-hp-fill';
-        hpFill.style.width = `${Math.max(0, (enemy.hp / enemy.maxHp) * 100)}%`;
-        hpBar.appendChild(hpFill);
-        bracket.appendChild(hpBar);
-
-        const meta = document.createElement('div');
-        meta.className = 'target-meta';
-        meta.textContent = `${enemy.label} • ${dist}M`;
-        bracket.appendChild(meta);
-
-        frag.appendChild(bracket);
+        const item = this._getBracketNode(bUsed++);
+        item.el.style.display = '';
+        item.el.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -50%)`;
+        const isLocked = lockedTarget === enemy;
+        if (item.prevLocked !== isLocked) {
+          item.prevLocked = isLocked;
+          item.el.classList.toggle('locked', isLocked);
+        }
+        const isBoss = enemy.variant === 'vader';
+        if (item.prevBoss !== isBoss) {
+          item.prevBoss = isBoss;
+          item.el.classList.toggle('boss', isBoss);
+        }
+        const hpPct = Math.round(Math.max(0, (enemy.hp / enemy.maxHp) * 100));
+        if (item.prevHp !== hpPct) {
+          item.prevHp = hpPct;
+          item.hpFill.style.width = `${hpPct}%`;
+        }
+        const txt = `${enemy.label} • ${dist}M`;
+        if (item.prevText !== txt) {
+          item.prevText = txt;
+          item.meta.textContent = txt;
+        }
       } else {
-        // Clamp to screen edge with directional arrow
         const cx = w / 2;
         const cy = h / 2;
         const dx = sx - cx;
@@ -293,16 +394,20 @@ export class HudManager {
         const edgeX = cx + Math.cos(angle) * (cx - pad);
         const edgeY = cy + Math.sin(angle) * (cy - pad);
 
-        const arrow = document.createElement('div');
-        arrow.className = 'offscreen-arrow';
-        arrow.style.left = `${Math.max(pad, Math.min(w - pad, edgeX)) - 8}px`;
-        arrow.style.top = `${Math.max(pad, Math.min(h - pad, edgeY)) - 7}px`;
-        arrow.style.transform = `rotate(${angle + Math.PI / 2}rad)`;
-        frag.appendChild(arrow);
+        const arrow = this._getArrowNode(aUsed++);
+        arrow.style.display = '';
+        const ax = Math.max(pad, Math.min(w - pad, edgeX)) - 8;
+        const ay = Math.max(pad, Math.min(h - pad, edgeY)) - 7;
+        arrow.style.transform = `translate3d(${ax.toFixed(1)}px, ${ay.toFixed(1)}px, 0) rotate(${(angle + Math.PI / 2).toFixed(3)}rad)`;
       }
     }
 
-    this.targetIndicatorsEl.replaceChildren(frag);
+    for (let i = bUsed; i < this._bracketPool.length; i++) {
+      this._bracketPool[i].el.style.display = 'none';
+    }
+    for (let i = aUsed; i < this._arrowPool.length; i++) {
+      this._arrowPool[i].style.display = 'none';
+    }
   }
 
   _renderRadar(playerMesh, enemies, powerups, jediBlastWaves = []) {
@@ -435,17 +540,46 @@ export class HudManager {
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     const targetW = Math.floor(w * dpr);
     const targetH = Math.floor(h * dpr);
+    const pos = playerMesh.position;
+    const headingDeg = ((-yawRad * 180) / Math.PI % 360 + 360) % 360;
+    const cc = this._coordCache;
 
-    if (this.coordCanvas.width !== targetW || this.coordCanvas.height !== targetH) {
+    if (
+      cc.w === targetW &&
+      cc.h === targetH &&
+      Math.abs(pos.x - cc.x) < 0.02 &&
+      Math.abs(pos.y - cc.y) < 0.02 &&
+      Math.abs(pos.z - cc.z) < 0.02 &&
+      Math.abs(headingDeg - cc.hdg) < 0.02
+    ) {
+      return;
+    }
+
+    const resized = this.coordCanvas.width !== targetW || this.coordCanvas.height !== targetH;
+    if (resized) {
       this.coordCanvas.width = targetW;
       this.coordCanvas.height = targetH;
     }
 
     const ctx = this.coordCtx;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.clearRect(0, 0, w, h);
+    const vSpan = Math.min(340, h * 0.44);
+    const hSpan = Math.min(440, w * 0.42);
+    if (!resized) {
+      // Clear only the 4 small edge strips rather than the entire viewport canvas
+      ctx.clearRect(0, h * 0.5 - vSpan * 0.5 - 14, 92, vSpan + 28);
+      ctx.clearRect(w - 92, h * 0.5 - vSpan * 0.5 - 14, 92, vSpan + 28);
+      ctx.clearRect(w * 0.5 - hSpan * 0.5 - 24, h - 42, hSpan + 48, 42);
+      ctx.clearRect(w * 0.5 - hSpan * 0.5 - 24, 0, hSpan + 48, 40);
+    }
 
-    const pos = playerMesh.position;
+    cc.x = pos.x;
+    cc.y = pos.y;
+    cc.z = pos.z;
+    cc.hdg = headingDeg;
+    cc.w = targetW;
+    cc.h = targetH;
+
     const pxPerUnit = 2.8;
 
     // Left Edge: X Coordinate (East/West)
@@ -453,7 +587,7 @@ export class HudManager {
       side: 'left',
       xEdge: 0,
       cy: h * 0.5,
-      span: Math.min(340, h * 0.44),
+      span: vSpan,
       value: pos.x,
       pxPerUnit,
       label: 'X',
@@ -465,7 +599,7 @@ export class HudManager {
       side: 'right',
       xEdge: w,
       cy: h * 0.5,
-      span: Math.min(340, h * 0.44),
+      span: vSpan,
       value: pos.y,
       pxPerUnit,
       label: 'Y',
@@ -477,7 +611,7 @@ export class HudManager {
       side: 'bottom',
       yEdge: h,
       cx: w * 0.5,
-      span: Math.min(440, w * 0.42),
+      span: hSpan,
       value: pos.z,
       pxPerUnit,
       label: 'Z',
@@ -485,10 +619,9 @@ export class HudManager {
     });
 
     // Top Edge: Compass Heading (HDG 000°–359°)
-    const headingDeg = ((-yawRad * 180) / Math.PI % 360 + 360) % 360;
     this._drawHeadingTape(ctx, {
       cx: w * 0.5,
-      span: Math.min(440, w * 0.42),
+      span: hSpan,
       headingDeg
     });
   }
