@@ -11,6 +11,7 @@ const MAX_LASER_BOOST_TIME = 10.0;
 const SMALL_ASTEROID_MAX_RADIUS = 10.5;
 const JEDI_BLAST_TEST_UNLIMITED = false;
 const MAX_JEDI_BLASTS = 3;
+const SHARED_SPARK_BOX_GEO = new THREE.BoxGeometry(1, 1, 1);
 
 const ENEMY_SPECS = {
   fighter: {
@@ -63,7 +64,7 @@ export class StarfighterGame {
 
     // Three.js Renderer, Scene, Camera
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.15;
@@ -407,6 +408,9 @@ export class StarfighterGame {
     this._tmpVec = new THREE.Vector3();
     this._tmpVec2 = new THREE.Vector3();
     this._tmpVec3 = new THREE.Vector3();
+    this._tmpVec4 = new THREE.Vector3();
+    this._tmpVec5 = new THREE.Vector3();
+    this._tmpVec6 = new THREE.Vector3();
     this._forward = new THREE.Vector3();
     this._camTargetPos = new THREE.Vector3();
     this._camLookTarget = new THREE.Vector3();
@@ -414,6 +418,7 @@ export class StarfighterGame {
 
     this._lastTime = performance.now();
     this._menuAngle = 0;
+    this._staticRendered = false;
 
     this._bindEvents();
     this._animate = this._animate.bind(this);
@@ -425,6 +430,12 @@ export class StarfighterGame {
       this.camera.aspect = window.innerWidth / window.innerHeight;
       this.camera.updateProjectionMatrix();
       this.renderer.setSize(window.innerWidth, window.innerHeight);
+      this._staticRendered = false;
+    });
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) {
+        this._lastTime = performance.now();
+      }
     });
 
     window.addEventListener('keydown', (e) => {
@@ -735,6 +746,7 @@ export class StarfighterGame {
   pause() {
     if (this.mode !== 'playing') return;
     this.mode = 'paused';
+    this._staticRendered = false;
     this.playerBeamsGroup.visible = false;
     this.beamHitFlare.visible = false;
     this.sound.updateEngine(0, false, false);
@@ -755,6 +767,7 @@ export class StarfighterGame {
 
   _gameOver() {
     this.mode = 'gameover';
+    this._staticRendered = false;
     this.isWarping = false;
     this.warpTunnel.visible = false;
     this.hud.setWarpFx(false);
@@ -923,6 +936,17 @@ export class StarfighterGame {
 
   _animate(now) {
     requestAnimationFrame(this._animate);
+    if (document.hidden) {
+      this._lastTime = now;
+      return;
+    }
+    if (this.mode === 'paused' || this.mode === 'gameover') {
+      if (!this._staticRendered) {
+        this._staticRendered = true;
+        this.renderer.render(this.scene, this.camera);
+      }
+      return;
+    }
     const dt = Math.min(0.05, (now - this._lastTime) / 1000);
     this._lastTime = now;
 
@@ -950,11 +974,6 @@ export class StarfighterGame {
       this.camera.lookAt(0, 0, 80);
       this.env.stars.position.copy(this.camera.position);
       this.env.deepSpaceGroup.position.copy(this.camera.position);
-      this.renderer.render(this.scene, this.camera);
-      return;
-    }
-
-    if (this.mode === 'paused' || this.mode === 'gameover') {
       this.renderer.render(this.scene, this.camera);
       return;
     }
@@ -1752,12 +1771,12 @@ export class StarfighterGame {
       }
     }
 
-    const beamEnd = new THREE.Vector3().copy(rayOrigin).addScaledVector(rayDir, closestDist);
+    const beamEnd = this._tmpVec4.copy(rayOrigin).addScaledVector(rayDir, closestDist);
 
     // Position and stretch all 4 X-Wing wingtip cannon beams directly from muzzles to beamEnd
     const muzzles = this.playerModel.userData.muzzleOffsets;
-    const startPos = new THREE.Vector3();
-    const beamVec = new THREE.Vector3();
+    const startPos = this._tmpVec5;
+    const beamVec = this._tmpVec6;
     const pulse = (0.85 + Math.random() * 0.35) * (boosted ? 1.85 : 1.0);
 
     for (let i = 0; i < 4; i++) {
@@ -3130,7 +3149,8 @@ export class StarfighterGame {
   _spawnImpactSparks(pos, color, count, duration = 0.4, speed = 35, size = 0.45) {
     for (let i = 0; i < count; i++) {
       const mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 1 });
-      const mesh = new THREE.Mesh(new THREE.BoxGeometry(size, size, size), mat);
+      const mesh = new THREE.Mesh(SHARED_SPARK_BOX_GEO, mat);
+      mesh.scale.setScalar(size);
       mesh.position.copy(pos);
       this.scene.add(mesh);
 
@@ -3147,7 +3167,8 @@ export class StarfighterGame {
         vel,
         life: duration * (0.7 + Math.random() * 0.5),
         maxLife: duration,
-        grow: 0
+        grow: 0,
+        sharedGeo: true
       });
     }
   }
@@ -3158,7 +3179,7 @@ export class StarfighterGame {
       p.life -= dt;
       if (p.life <= 0) {
         this.scene.remove(p.mesh);
-        p.mesh.geometry.dispose();
+        if (!p.sharedGeo) p.mesh.geometry.dispose();
         p.mesh.material.dispose();
         this.particles.splice(i, 1);
         continue;
@@ -3251,6 +3272,7 @@ export class StarfighterGame {
 
   _updateCamera(dt) {
     // Dynamic FOV with speed + dramatic dolly-zoom squeeze during hyperspace warp
+    const prevFov = this.camera.fov;
     let targetFov;
     let chaseBack = 13.0;
     if (this.isWarping) {
@@ -3273,7 +3295,9 @@ export class StarfighterGame {
       targetFov = 66 + speedRatio * 18;
       this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, targetFov, Math.min(1, dt * 10));
     }
-    this.camera.updateProjectionMatrix();
+    if (Math.abs(this.camera.fov - prevFov) > 1e-4) {
+      this.camera.updateProjectionMatrix();
+    }
 
     if (this.cameraMode === 'cockpit') {
       const cockpitPos = this._camTargetPos

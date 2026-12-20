@@ -1626,6 +1626,264 @@ export function createSpiralGalaxy(coreHex = '#ffe8b8', armHex = '#66b8ff', size
   return new THREE.Mesh(new THREE.PlaneGeometry(size, size), mat);
 }
 
+const SIMPLEX_FBM_GLSL = `
+  vec4 permute(vec4 x) { return mod(((x * 34.0) + 1.0) * x, 289.0); }
+  vec4 taylorInvSqrt(vec4 r) { return 1.79284291400159 - 0.85373472095314 * r; }
+
+  float snoise(vec3 v) {
+    const vec2 C = vec2(1.0 / 6.0, 1.0 / 3.0);
+    const vec4 D = vec4(0.0, 0.5, 1.0, 2.0);
+    vec3 i  = floor(v + dot(v, C.yyy));
+    vec3 x0 = v - i + dot(i, C.xxx);
+    vec3 g = step(x0.yzx, x0.xyz);
+    vec3 l = 1.0 - g;
+    vec3 i1 = min(g.xyz, l.zxy);
+    vec3 i2 = max(g.xyz, l.zxy);
+    vec3 x1 = x0 - i1 + C.xxx;
+    vec3 x2 = x0 - i2 + C.yyy;
+    vec3 x3 = x0 - D.yyy;
+    i = mod(i, 289.0);
+    vec4 p = permute(permute(permute(
+              i.z + vec4(0.0, i1.z, i2.z, 1.0))
+            + i.y + vec4(0.0, i1.y, i2.y, 1.0))
+            + i.x + vec4(0.0, i1.x, i2.x, 1.0));
+    float n_ = 0.142857142857;
+    vec3  ns = n_ * D.wyz - D.xzx;
+    vec4 j = p - 49.0 * floor(p * ns.z * ns.z);
+    vec4 x_ = floor(j * ns.z);
+    vec4 y_ = floor(j - 7.0 * x_);
+    vec4 x = x_ * ns.x + ns.yyyy;
+    vec4 y = y_ * ns.x + ns.yyyy;
+    vec4 h = 1.0 - abs(x) - abs(y);
+    vec4 b0 = vec4(x.xy, y.xy);
+    vec4 b1 = vec4(x.zw, y.zw);
+    vec4 s0 = floor(b0) * 2.0 + 1.0;
+    vec4 s1 = floor(b1) * 2.0 + 1.0;
+    vec4 sh = -step(h, vec4(0.0));
+    vec4 a0 = b0.xzyw + s0.xzyw * sh.xxyy;
+    vec4 a1 = b1.xzyw + s1.xzyw * sh.zzww;
+    vec3 p0 = vec3(a0.xy, h.x);
+    vec3 p1 = vec3(a0.zw, h.y);
+    vec3 p2 = vec3(a1.xy, h.z);
+    vec3 p3 = vec3(a1.zw, h.w);
+    vec4 norm = taylorInvSqrt(vec4(dot(p0, p0), dot(p1, p1), dot(p2, p2), dot(p3, p3)));
+    p0 *= norm.x;
+    p1 *= norm.y;
+    p2 *= norm.z;
+    p3 *= norm.w;
+    vec4 m = max(0.6 - vec4(dot(x0, x0), dot(x1, x1), dot(x2, x2), dot(x3, x3)), 0.0);
+    m = m * m;
+    return 42.0 * dot(m * m, vec4(dot(p0, x0), dot(p1, x1), dot(p2, x2), dot(p3, x3)));
+  }
+
+  float fbm(vec3 p) {
+    float val = 0.0;
+    float amp = 0.5;
+    for (int i = 0; i < 4; i++) {
+      val += amp * snoise(p);
+      p *= 2.05;
+      amp *= 0.5;
+    }
+    return val;
+  }
+`;
+
+const NEBULA_EVAL_GLSL = `
+  vec4 evalNebulaSample(vec3 p, vec3 colorA, vec3 colorB, vec3 colorC) {
+    vec3 q = vec3(
+      fbm(p * 1.6),
+      fbm(p * 1.6 + vec3(5.2, 1.3, 2.8)),
+      fbm(p * 1.6 + vec3(1.7, 9.2, 4.1))
+    );
+    float d = fbm(p * 2.1 + 1.8 * q);
+    float cloud = smoothstep(0.05, 0.72, d * 0.5 + 0.5);
+    cloud = pow(cloud, 2.2);
+    vec3 col = mix(colorA, colorB, smoothstep(-0.3, 0.45, q.x));
+    col = mix(col, colorC, smoothstep(0.0, 0.6, q.y) * 0.65);
+    return vec4(col, cloud);
+  }
+`;
+
+const ATMO_EVAL_GLSL = `
+  vec3 evalAtmoSky(
+    vec3 dir,
+    float az,
+    float el,
+    vec3 atmoTop,
+    vec3 atmoMid,
+    vec3 leftHoriz,
+    vec3 rightHoriz,
+    vec3 atmoGround,
+    vec3 cloudLight,
+    vec3 cloudDark,
+    float cloudDensity,
+    vec3 auroraTint,
+    float auroraStrength
+  ) {
+    float sideT = 0.5 + 0.5 * sin(az);
+    vec3 skyCol = mix(leftHoriz, rightHoriz, sideT);
+    skyCol = mix(skyCol, atmoGround, smoothstep(0.02, -0.58, dir.y));
+    skyCol = mix(skyCol, atmoMid, smoothstep(-0.02, 0.34, dir.y));
+    skyCol = mix(skyCol, atmoTop, smoothstep(0.28, 0.78, dir.y));
+
+    float outAz = smoothstep(0.62, 1.55, abs(az));
+    float outEl = smoothstep(0.35, 0.92, abs(el));
+    float outZone = max(outAz, outEl);
+    if (outZone > 0.001) {
+      float horizBand = smoothstep(0.50, 0.0, abs(dir.y + 0.05));
+      if (cloudDensity > 0.001 && horizBand > 0.001) {
+        vec3 cCoord = vec3(dir.x * 1.15, dir.y * 2.2, dir.z * 1.15);
+        float softN = fbm(cCoord + 0.45 * fbm(cCoord * 0.65 + vec3(2.3, 1.4, 4.7)));
+        float cloudWisp = smoothstep(0.42, 0.88, softN * 0.5 + 0.5) * horizBand * outZone;
+        vec3 subtleCloud = mix(cloudDark, cloudLight, 0.52);
+        skyCol = mix(skyCol, subtleCloud, cloudWisp * cloudDensity * 0.14);
+      }
+      if (auroraStrength > 0.01) {
+        float band = smoothstep(0.04, 0.22, dir.y) * (1.0 - smoothstep(0.30, 0.56, dir.y));
+        if (band > 0.001) {
+          float rays = smoothstep(0.08, 0.68, fbm(vec3(dir.x * 4.5, dir.y * 1.2, dir.z * 4.5)));
+          skyCol += auroraTint * (band * rays * auroraStrength * outZone * 0.75);
+        }
+      }
+    }
+    return skyCol;
+  }
+`;
+
+/**
+ * Bakes static 3D FBM nebula & atmospheric sky domes once per stage/parameter change
+ * into seamless equirectangular textures so per-frame sky rendering becomes a fast texture read.
+ */
+export function createSkyBaker(renderer, backdropDome, nebulaDome) {
+  if (!renderer || typeof renderer.setRenderTarget !== 'function') {
+    return { bakeNebula() {}, bakeAtmo() {} };
+  }
+
+  const makeTarget = (w, h) => {
+    const rt = new THREE.WebGLRenderTarget(w, h, {
+      minFilter: THREE.LinearFilter,
+      magFilter: THREE.LinearFilter,
+      format: THREE.RGBAFormat,
+      type: THREE.UnsignedByteType,
+      depthBuffer: false,
+      stencilBuffer: false,
+      generateMipmaps: false
+    });
+    rt.texture.wrapS = THREE.RepeatWrapping;
+    rt.texture.wrapT = THREE.ClampToEdgeWrapping;
+    return rt;
+  };
+
+  const nebRt = makeTarget(512, 256);
+  const atmoRt = makeTarget(1024, 512);
+  const bakeScene = new THREE.Scene();
+  const bakeCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+  const quadGeo = new THREE.PlaneGeometry(2, 2);
+
+  const nebU = nebulaDome.material.uniforms;
+  const nebBakeMat = new THREE.ShaderMaterial({
+    uniforms: {
+      uColorA: nebU.uColorA,
+      uColorB: nebU.uColorB,
+      uColorC: nebU.uColorC
+    },
+    vertexShader: `
+      varying vec2 vUv;
+      void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }
+    `,
+    fragmentShader: `
+      uniform vec3 uColorA;
+      uniform vec3 uColorB;
+      uniform vec3 uColorC;
+      varying vec2 vUv;
+      ${SIMPLEX_FBM_GLSL}
+      ${NEBULA_EVAL_GLSL}
+      void main() {
+        float az = (vUv.x - 0.5) * 6.28318530718;
+        float el = (vUv.y - 0.5) * 3.14159265359;
+        float cEl = cos(el);
+        vec3 p = vec3(cEl * sin(az), sin(el), -cEl * cos(az));
+        vec4 s = evalNebulaSample(p, uColorA, uColorB, uColorC);
+        gl_FragColor = vec4(pow(clamp(s.rgb * 0.5, 0.0, 1.0), vec3(1.0 / 2.2)), clamp(s.a, 0.0, 1.0));
+      }
+    `,
+    depthTest: false,
+    depthWrite: false
+  });
+
+  const bdU = backdropDome.material.uniforms;
+  const atmoBakeMat = new THREE.ShaderMaterial({
+    uniforms: {
+      uAtmoTop: bdU.uAtmoTop,
+      uAtmoMid: bdU.uAtmoMid,
+      uLeftHoriz: bdU.uLeftHoriz,
+      uRightHoriz: bdU.uRightHoriz,
+      uAtmoGround: bdU.uAtmoGround,
+      uCloudLight: bdU.uCloudLight,
+      uCloudDark: bdU.uCloudDark,
+      uCloudDensity: bdU.uCloudDensity,
+      uAuroraTint: bdU.uAuroraTint,
+      uAuroraStrength: bdU.uAuroraStrength
+    },
+    vertexShader: `
+      varying vec2 vUv;
+      void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }
+    `,
+    fragmentShader: `
+      uniform vec3 uAtmoTop;
+      uniform vec3 uAtmoMid;
+      uniform vec3 uLeftHoriz;
+      uniform vec3 uRightHoriz;
+      uniform vec3 uAtmoGround;
+      uniform vec3 uCloudLight;
+      uniform vec3 uCloudDark;
+      uniform float uCloudDensity;
+      uniform vec3 uAuroraTint;
+      uniform float uAuroraStrength;
+      varying vec2 vUv;
+      ${SIMPLEX_FBM_GLSL}
+      ${ATMO_EVAL_GLSL}
+      void main() {
+        float az = (vUv.x - 0.5) * 6.28318530718;
+        float el = (vUv.y - 0.5) * 3.14159265359;
+        float cEl = cos(el);
+        vec3 dir = vec3(cEl * sin(az), sin(el), -cEl * cos(az));
+        vec3 col = evalAtmoSky(dir, az, el, uAtmoTop, uAtmoMid, uLeftHoriz, uRightHoriz, uAtmoGround, uCloudLight, uCloudDark, uCloudDensity, uAuroraTint, uAuroraStrength);
+        gl_FragColor = vec4(pow(clamp(col * 0.5, 0.0, 1.0), vec3(1.0 / 2.2)), 1.0);
+      }
+    `,
+    depthTest: false,
+    depthWrite: false
+  });
+
+  const quad = new THREE.Mesh(quadGeo, nebBakeMat);
+  bakeScene.add(quad);
+
+  const renderTarget = (rt, mat) => {
+    const prevTarget = renderer.getRenderTarget();
+    const prevTone = renderer.toneMapping;
+    quad.material = mat;
+    renderer.toneMapping = THREE.NoToneMapping;
+    renderer.setRenderTarget(rt);
+    renderer.render(bakeScene, bakeCam);
+    renderer.setRenderTarget(prevTarget);
+    renderer.toneMapping = prevTone;
+  };
+
+  return {
+    bakeNebula() {
+      renderTarget(nebRt, nebBakeMat);
+      nebU.uBakedNebula.value = nebRt.texture;
+      nebU.uHasBakedNebula.value = 1.0;
+    },
+    bakeAtmo() {
+      renderTarget(atmoRt, atmoBakeMat);
+      bdU.uBakedAtmo.value = atmoRt.texture;
+      bdU.uHasBakedAtmo.value = 1.0;
+    }
+  };
+}
+
 /**
  * Creates a seamless 360-degree 3D domain-warped FBM cosmic nebula sky-dome
  * on a SphereGeometry so there are zero flat planes or square edges anywhere.
@@ -1637,7 +1895,9 @@ export function createNebulaDome(radius = 8200) {
       uColorA: { value: new THREE.Color(0x124488) },
       uColorB: { value: new THREE.Color(0x7c2266) },
       uColorC: { value: new THREE.Color(0x18888a) },
-      uIntensity: { value: 0.28 }
+      uIntensity: { value: 0.28 },
+      uBakedNebula: { value: null },
+      uHasBakedNebula: { value: 0.0 }
     },
     vertexShader: `
       varying vec3 vDir;
@@ -1651,87 +1911,25 @@ export function createNebulaDome(radius = 8200) {
       uniform vec3 uColorB;
       uniform vec3 uColorC;
       uniform float uIntensity;
+      uniform sampler2D uBakedNebula;
+      uniform float uHasBakedNebula;
       varying vec3 vDir;
-
-      vec4 permute(vec4 x) { return mod(((x * 34.0) + 1.0) * x, 289.0); }
-      vec4 taylorInvSqrt(vec4 r) { return 1.79284291400159 - 0.85373472095314 * r; }
-
-      float snoise(vec3 v) {
-        const vec2 C = vec2(1.0 / 6.0, 1.0 / 3.0);
-        const vec4 D = vec4(0.0, 0.5, 1.0, 2.0);
-        vec3 i  = floor(v + dot(v, C.yyy));
-        vec3 x0 = v - i + dot(i, C.xxx);
-        vec3 g = step(x0.yzx, x0.xyz);
-        vec3 l = 1.0 - g;
-        vec3 i1 = min(g.xyz, l.zxy);
-        vec3 i2 = max(g.xyz, l.zxy);
-        vec3 x1 = x0 - i1 + C.xxx;
-        vec3 x2 = x0 - i2 + C.yyy;
-        vec3 x3 = x0 - D.yyy;
-        i = mod(i, 289.0);
-        vec4 p = permute(permute(permute(
-                  i.z + vec4(0.0, i1.z, i2.z, 1.0))
-                + i.y + vec4(0.0, i1.y, i2.y, 1.0))
-                + i.x + vec4(0.0, i1.x, i2.x, 1.0));
-        float n_ = 0.142857142857;
-        vec3  ns = n_ * D.wyz - D.xzx;
-        vec4 j = p - 49.0 * floor(p * ns.z * ns.z);
-        vec4 x_ = floor(j * ns.z);
-        vec4 y_ = floor(j - 7.0 * x_);
-        vec4 x = x_ * ns.x + ns.yyyy;
-        vec4 y = y_ * ns.x + ns.yyyy;
-        vec4 h = 1.0 - abs(x) - abs(y);
-        vec4 b0 = vec4(x.xy, y.xy);
-        vec4 b1 = vec4(x.zw, y.zw);
-        vec4 s0 = floor(b0) * 2.0 + 1.0;
-        vec4 s1 = floor(b1) * 2.0 + 1.0;
-        vec4 sh = -step(h, vec4(0.0));
-        vec4 a0 = b0.xzyw + s0.xzyw * sh.xxyy;
-        vec4 a1 = b1.xzyw + s1.xzyw * sh.zzww;
-        vec3 p0 = vec3(a0.xy, h.x);
-        vec3 p1 = vec3(a0.zw, h.y);
-        vec3 p2 = vec3(a1.xy, h.z);
-        vec3 p3 = vec3(a1.zw, h.w);
-        vec4 norm = taylorInvSqrt(vec4(dot(p0, p0), dot(p1, p1), dot(p2, p2), dot(p3, p3)));
-        p0 *= norm.x;
-        p1 *= norm.y;
-        p2 *= norm.z;
-        p3 *= norm.w;
-        vec4 m = max(0.6 - vec4(dot(x0, x0), dot(x1, x1), dot(x2, x2), dot(x3, x3)), 0.0);
-        m = m * m;
-        return 42.0 * dot(m * m, vec4(dot(p0, x0), dot(p1, x1), dot(p2, x2), dot(p3, x3)));
-      }
-
-      float fbm(vec3 p) {
-        float val = 0.0;
-        float amp = 0.5;
-        for (int i = 0; i < 4; i++) {
-          val += amp * snoise(p);
-          p *= 2.05;
-          amp *= 0.5;
-        }
-        return val;
-      }
-
+      ${SIMPLEX_FBM_GLSL}
+      ${NEBULA_EVAL_GLSL}
       void main() {
         vec3 p = normalize(vDir);
-
-        // Domain-warped 3D FBM for organic cosmic gas filaments
-        vec3 q = vec3(
-          fbm(p * 1.6),
-          fbm(p * 1.6 + vec3(5.2, 1.3, 2.8)),
-          fbm(p * 1.6 + vec3(1.7, 9.2, 4.1))
-        );
-        float d = fbm(p * 2.1 + 1.8 * q);
-        float cloud = smoothstep(0.05, 0.72, d * 0.5 + 0.5);
-        cloud = pow(cloud, 2.2);
-
-        // Subtle cosmic color blend along filaments
-        vec3 col = mix(uColorA, uColorB, smoothstep(-0.3, 0.45, q.x));
-        col = mix(col, uColorC, smoothstep(0.0, 0.6, q.y) * 0.65);
-
-        float alpha = cloud * uIntensity;
-        gl_FragColor = vec4(col * alpha, alpha);
+        vec4 s;
+        if (uHasBakedNebula > 0.5) {
+          float az = atan(p.x, -p.z);
+          float el = asin(clamp(p.y, -1.0, 1.0));
+          vec2 eqUv = vec2(fract(0.5 + az / 6.28318530718), clamp(0.5 + el / 3.14159265359, 0.002, 0.998));
+          vec4 b = texture2D(uBakedNebula, eqUv);
+          s = vec4(pow(b.rgb, vec3(2.2)) * 2.0, b.a);
+        } else {
+          s = evalNebulaSample(p, uColorA, uColorB, uColorC);
+        }
+        float alpha = s.a * uIntensity;
+        gl_FragColor = vec4(s.rgb * alpha, alpha);
       }
     `,
     side: THREE.BackSide,
@@ -1795,7 +1993,12 @@ export function createBackdropDome(radius = 9000) {
       uCloudDark: { value: new THREE.Color(0x3c2544) },
       uCloudDensity: { value: 0.55 },
       uAuroraTint: { value: new THREE.Color(0x38cfa0) },
-      uAuroraStrength: { value: 0.0 }
+      uAuroraStrength: { value: 0.0 },
+      uRenderMode: { value: 0.0 },
+      uSpanAz: { value: 1.84 },
+      uEdgeW: { value: -1.0 },
+      uBakedAtmo: { value: null },
+      uHasBakedAtmo: { value: 0.0 }
     },
     vertexShader: `
       varying vec3 vLocalDir;
@@ -1821,121 +2024,67 @@ export function createBackdropDome(radius = 9000) {
       uniform float uCloudDensity;
       uniform vec3 uAuroraTint;
       uniform float uAuroraStrength;
+      uniform float uRenderMode;
+      uniform float uSpanAz;
+      uniform float uEdgeW;
+      uniform sampler2D uBakedAtmo;
+      uniform float uHasBakedAtmo;
       varying vec3 vLocalDir;
-
-      vec4 permute(vec4 x) { return mod(((x * 34.0) + 1.0) * x, 289.0); }
-      vec4 taylorInvSqrt(vec4 r) { return 1.79284291400159 - 0.85373472095314 * r; }
-
-      float snoise(vec3 v) {
-        const vec2 C = vec2(1.0 / 6.0, 1.0 / 3.0);
-        const vec4 D = vec4(0.0, 0.5, 1.0, 2.0);
-        vec3 i = floor(v + dot(v, C.yyy));
-        vec3 x0 = v - i + dot(i, C.xxx);
-        vec3 g = step(x0.yzx, x0.xyz);
-        vec3 l = 1.0 - g;
-        vec3 i1 = min(g.xyz, l.zxy);
-        vec3 i2 = max(g.xyz, l.zxy);
-        vec3 x1 = x0 - i1 + C.xxx;
-        vec3 x2 = x0 - i2 + C.yyy;
-        vec3 x3 = x0 - D.yyy;
-        i = mod(i, 289.0);
-        vec4 p = permute(permute(permute(
-                  i.z + vec4(0.0, i1.z, i2.z, 1.0))
-                + i.y + vec4(0.0, i1.y, i2.y, 1.0))
-                + i.x + vec4(0.0, i1.x, i2.x, 1.0));
-        float n_ = 0.142857142857;
-        vec3 ns = n_ * D.wyz - D.xzx;
-        vec4 j = p - 49.0 * floor(p * ns.z * ns.z);
-        vec4 x_ = floor(j * ns.z);
-        vec4 y_ = floor(j - 7.0 * x_);
-        vec4 x = x_ * ns.x + ns.yyyy;
-        vec4 y = y_ * ns.x + ns.yyyy;
-        vec4 h = 1.0 - abs(x) - abs(y);
-        vec4 b0 = vec4(x.xy, y.xy);
-        vec4 b1 = vec4(x.zw, y.zw);
-        vec4 s0 = floor(b0) * 2.0 + 1.0;
-        vec4 s1 = floor(b1) * 2.0 + 1.0;
-        vec4 sh = -step(h, vec4(0.0));
-        vec4 a0 = b0.xzyw + s0.xzyw * sh.xxyy;
-        vec4 a1 = b1.xzyw + s1.xzyw * sh.zzww;
-        vec3 p0 = vec3(a0.xy, h.x);
-        vec3 p1 = vec3(a0.zw, h.y);
-        vec3 p2 = vec3(a1.xy, h.z);
-        vec3 p3 = vec3(a1.zw, h.w);
-        vec4 norm = taylorInvSqrt(vec4(dot(p0, p0), dot(p1, p1), dot(p2, p2), dot(p3, p3)));
-        p0 *= norm.x;
-        p1 *= norm.y;
-        p2 *= norm.z;
-        p3 *= norm.w;
-        vec4 m = max(0.6 - vec4(dot(x0, x0), dot(x1, x1), dot(x2, x2), dot(x3, x3)), 0.0);
-        m = m * m;
-        return 42.0 * dot(m * m, vec4(dot(p0, x0), dot(p1, x1), dot(p2, x2), dot(p3, x3)));
-      }
-
-      float fbm(vec3 p) {
-        float val = 0.0;
-        float amp = 0.5;
-        for (int i = 0; i < 4; i++) {
-          val += amp * snoise(p);
-          p *= 2.06;
-          amp *= 0.5;
-        }
-        return val;
-      }
-
+      ${SIMPLEX_FBM_GLSL}
+      ${ATMO_EVAL_GLSL}
       void main() {
         vec3 dir = normalize(vLocalDir);
         float az = atan(dir.x, -dir.z);
         float el = asin(clamp(dir.y, -1.0, 1.0));
 
-        // Match cruise horizontal FOV (~104 deg) so full painting spans edge-to-edge without cropping hero shapes
-        float spanAz = 1.84;
+        // Mode 0: 16:9 Feathered backdrop | Mode 1: 360 Cylindrical Panorama Wrap | Mode 2: Pure Procedural Sky
+        float spanAz = max(0.5, uSpanAz);
         float spanEl = spanAz * (9.0 / 16.0);
-
         vec2 uv = vec2(0.5 + az / spanAz, 0.5 + el / spanEl);
 
-        float edgeW = mix(0.06, 0.17, uAtmosphere);
-        float maskU = smoothstep(0.0, edgeW, uv.x) * (1.0 - smoothstep(1.0 - edgeW, 1.0, uv.x));
-        float maskV = smoothstep(0.0, edgeW, uv.y) * (1.0 - smoothstep(1.0 - edgeW, 1.0, uv.y));
-        float mask = maskU * maskV;
-
+        float edgeW = uEdgeW >= 0.0 ? uEdgeW : mix(0.06, 0.17, uAtmosphere);
+        float mask = 0.0;
         vec3 texCol = vec3(0.0);
-        if (uHasMap > 0.5 && mask > 0.001) {
-          vec2 safeUv = clamp(uv, 0.002, 0.998);
-          texCol = texture2D(uMap, safeUv).rgb * uBrightness;
+
+        if (uRenderMode > 1.5) {
+          mask = 0.0;
+        } else if (uRenderMode > 0.5) {
+          // 360-degree seamless cylindrical wrap with soft zenith/nadir cap fade
+          float panoU = fract(0.5 + az / 6.28318530718);
+          float panoV = clamp(0.5 + el / 1.57079632679, 0.002, 0.998);
+          float vCap = smoothstep(0.0, max(0.02, edgeW * 0.55), panoV) * (1.0 - smoothstep(1.0 - max(0.02, edgeW * 0.55), 1.0, panoV));
+          mask = vCap;
+          if (uHasMap > 0.5 && mask > 0.001) {
+            texCol = texture2D(uMap, vec2(panoU, panoV)).rgb * uBrightness;
+          }
+        } else {
+          float maskU = smoothstep(0.0, edgeW, uv.x) * (1.0 - smoothstep(1.0 - edgeW, 1.0, uv.x));
+          float maskV = smoothstep(0.0, edgeW, uv.y) * (1.0 - smoothstep(1.0 - edgeW, 1.0, uv.y));
+          mask = maskU * maskV;
+          if (uHasMap > 0.5 && mask > 0.001) {
+            vec2 safeUv = clamp(uv, 0.002, 0.998);
+            texCol = texture2D(uMap, safeUv).rgb * uBrightness;
+          }
         }
 
         vec3 finalCol;
         if (uAtmosphere > 0.5) {
-          // Pure 360-degree palette-matched sky gradient (no stretched border pixels)
-          float sideT = 0.5 + 0.5 * sin(az);
-          vec3 horizCol = mix(uLeftHoriz, uRightHoriz, sideT);
-          vec3 skyCol = horizCol;
-          skyCol = mix(skyCol, uAtmoGround, smoothstep(0.02, -0.58, dir.y));
-          skyCol = mix(skyCol, uAtmoMid, smoothstep(-0.02, 0.34, dir.y));
-          skyCol = mix(skyCol, uAtmoTop, smoothstep(0.28, 0.78, dir.y));
-          skyCol *= uBrightness;
-
-          // Light, airy high-altitude cloud wisps so open sky feels calm and less dense
-          float outAz = smoothstep(0.62, 1.55, abs(az));
-          float outEl = smoothstep(0.35, 0.92, abs(el));
-          float outZone = max(outAz, outEl);
-          vec3 cCoord = vec3(dir.x * 1.15, dir.y * 2.2, dir.z * 1.15);
-          float softN = fbm(cCoord + 0.45 * fbm(cCoord * 0.65 + vec3(2.3, 1.4, 4.7)));
-          float horizBand = smoothstep(0.50, 0.0, abs(dir.y + 0.05));
-          float cloudWisp = smoothstep(0.42, 0.88, softN * 0.5 + 0.5) * horizBand * outZone;
-          vec3 subtleCloud = mix(uCloudDark, uCloudLight, 0.52) * uBrightness;
-          skyCol = mix(skyCol, subtleCloud, cloudWisp * uCloudDensity * 0.14);
-
-          if (uAuroraStrength > 0.01) {
-            float band = smoothstep(0.04, 0.22, dir.y) * (1.0 - smoothstep(0.30, 0.56, dir.y));
-            float rays = smoothstep(0.08, 0.68, fbm(vec3(dir.x * 4.5, dir.y * 1.2, dir.z * 4.5)));
-            skyCol += uAuroraTint * (band * rays * uAuroraStrength * outZone * 0.75 * uBrightness);
-          }
-
-          vec3 blendedSky = mix(skyCol, texCol, mask);
           vec3 spaceVoid = vec3(0.006, 0.012, 0.028);
-          finalCol = mix(spaceVoid, blendedSky, uFade);
+          if (uFade <= 0.001) {
+            finalCol = spaceVoid;
+          } else if (mask >= 0.999) {
+            finalCol = mix(spaceVoid, texCol, uFade);
+          } else {
+            vec3 skyCol;
+            if (uHasBakedAtmo > 0.5) {
+              vec2 eqUv = vec2(fract(0.5 + az / 6.28318530718), clamp(0.5 + el / 3.14159265359, 0.002, 0.998));
+              skyCol = pow(texture2D(uBakedAtmo, eqUv).rgb, vec3(2.2)) * 2.0 * uBrightness;
+            } else {
+              skyCol = evalAtmoSky(dir, az, el, uAtmoTop, uAtmoMid, uLeftHoriz, uRightHoriz, uAtmoGround, uCloudLight, uCloudDark, uCloudDensity, uAuroraTint, uAuroraStrength) * uBrightness;
+            }
+            vec3 blendedSky = mix(skyCol, texCol, mask);
+            finalCol = mix(spaceVoid, blendedSky, uFade);
+          }
         } else {
           finalCol = mix(uBgColor, max(uBgColor, texCol), mask * uFade);
         }
