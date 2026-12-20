@@ -178,6 +178,125 @@ export const SECTOR_THEMES = [
     nebulaB: 0x4a1d66,
     nebulaC: 0x183c63,
     brightness: 0.88
+  },
+  {
+    id: 'bespin_cloud_city_sky',
+    name: 'BESPIN — CLOUD CITY SUNSET',
+    image: './assets/backgrounds/bespin_cloud_city_sky.jpg',
+    atmosphere: true,
+    bg: 0x3b2640,
+    sunColor: 0xffc985,
+    rimColor: 0x7858c8,
+    asteroidColor: 0x5c4a5e,
+    nebulaA: 0x2a1438,
+    nebulaB: 0x6e3530,
+    nebulaC: 0x16244a,
+    atmoTop: 0x2f3353,
+    atmoMid: 0x564862,
+    leftHoriz: 0x8b696a,
+    rightHoriz: 0x675b70,
+    atmoGround: 0x705458,
+    cloudLight: 0xdba07a,
+    cloudDark: 0x45324e,
+    cloudDensity: 0.34,
+    starOpacity: 0.22,
+    brightness: 0.9
+  },
+  {
+    id: 'coruscant_upper_sky',
+    name: 'CORUSCANT — UPPER SKYWAYS DUSK',
+    image: './assets/backgrounds/coruscant_upper_sky.jpg',
+    atmosphere: true,
+    bg: 0x282738,
+    sunColor: 0xffcf9a,
+    rimColor: 0x5c84d6,
+    asteroidColor: 0x4e5464,
+    nebulaA: 0x101836,
+    nebulaB: 0x4a3430,
+    nebulaC: 0x1e2c52,
+    atmoTop: 0x151e32,
+    atmoMid: 0x33374d,
+    leftHoriz: 0x323648,
+    rightHoriz: 0x8c7374,
+    atmoGround: 0x544d50,
+    cloudLight: 0x9b8278,
+    cloudDark: 0x2a2c3d,
+    cloudDensity: 0.32,
+    starOpacity: 0.12,
+    brightness: 0.9
+  },
+  {
+    id: 'scarif_shield_atoll_sky',
+    name: 'SCARIF — SHIELD GATE SKY',
+    image: './assets/backgrounds/scarif_shield_atoll_sky.jpg',
+    atmosphere: true,
+    bg: 0x3e6f94,
+    sunColor: 0xfff4dc,
+    rimColor: 0x38b8cc,
+    asteroidColor: 0x536658,
+    nebulaA: 0x1c4a82,
+    nebulaB: 0x4a8cb2,
+    nebulaC: 0x1b4e6e,
+    atmoTop: 0x275587,
+    atmoMid: 0x4d82b0,
+    leftHoriz: 0x98b2c6,
+    rightHoriz: 0x618cb0,
+    atmoGround: 0x26546a,
+    cloudLight: 0xd6e8f2,
+    cloudDark: 0x5a84a8,
+    cloudDensity: 0.3,
+    starOpacity: 0.0,
+    brightness: 0.86
+  },
+  {
+    id: 'hoth_aurora_twilight_sky',
+    name: 'HOTH — POLAR AURORA SKY',
+    image: './assets/backgrounds/hoth_aurora_twilight_sky.jpg',
+    atmosphere: true,
+    bg: 0x263a52,
+    sunColor: 0xdcf2ff,
+    rimColor: 0x44d8b0,
+    asteroidColor: 0x6f8ca6,
+    nebulaA: 0x0c1b36,
+    nebulaB: 0x2a546e,
+    nebulaC: 0x1b4852,
+    atmoTop: 0x112133,
+    atmoMid: 0x294460,
+    leftHoriz: 0x697c8e,
+    rightHoriz: 0x344e6a,
+    atmoGround: 0x6f8194,
+    cloudLight: 0xb8cde0,
+    cloudDark: 0x2d435e,
+    cloudDensity: 0.28,
+    auroraTint: 0x38cfa0,
+    auroraStrength: 0.36,
+    starOpacity: 0.22,
+    brightness: 0.88
+  },
+  {
+    id: 'mustafar_volcanic_sky',
+    name: 'MUSTAFAR — VOLCANIC SPIRE SKY',
+    image: './assets/backgrounds/mustafar_volcanic_sky.jpg',
+    atmosphere: true,
+    bg: 0x260d08,
+    sunColor: 0xff9642,
+    rimColor: 0xe63814,
+    asteroidColor: 0x3d2825,
+    nebulaA: 0x280c08,
+    nebulaB: 0x661e0c,
+    nebulaC: 0x140808,
+    atmoTop: 0x181310,
+    atmoMid: 0x1b1411,
+    leftHoriz: 0x18120f,
+    rightHoriz: 0x19120f,
+    atmoGround: 0x1c1310,
+    cloudLight: 0x6e2a16,
+    cloudDark: 0x18110e,
+    cloudDensity: 0.3,
+    starOpacity: 0.92,
+    starTint: 0xff5c3a,
+    showAtmoGalaxies: true,
+    brightness: 0.92
   }
 ];
 
@@ -278,6 +397,29 @@ export function buildSpaceEnvironment(scene, renderer = null) {
     return mesh;
   });
 
+  // Distant tilted crimson/amber spiral galaxies across Mustafar's obsidian left/rear sky
+  const mustafarGalaxyGroup = new THREE.Group();
+  mustafarGalaxyGroup.visible = false;
+  const mustafarGalaxySpecs = [
+    { core: '#ffcca8', arm: '#ff4b2b', size: 460, pos: [-5100, 1150, -3400], tiltX: 1.02, tiltZ: 0.38 },
+    { core: '#ffbfa0', arm: '#d93218', size: 520, pos: [-6500, 750, 1100], tiltX: 1.08, tiltZ: -0.45 },
+    { core: '#ffd4b5', arm: '#ff6633', size: 420, pos: [-2600, 1050, 6100], tiltX: 0.98, tiltZ: 0.52 },
+    { core: '#ffc4b0', arm: '#cc261b', size: 480, pos: [5200, 1100, 4200], tiltX: 1.05, tiltZ: -0.28 }
+  ];
+  for (const g of mustafarGalaxySpecs) {
+    const mesh = createSpiralGalaxy(g.core, g.arm, g.size);
+    mesh.position.set(...g.pos);
+    mesh.lookAt(0, 0, 0);
+    mesh.rotateX(g.tiltX);
+    mesh.rotateZ(g.tiltZ);
+    mesh.material.color.setHex(0xff9673);
+    mesh.material.opacity = 0.5;
+    mesh.userData.baseOpacity = 0.5;
+    mesh.renderOrder = -10;
+    mustafarGalaxyGroup.add(mesh);
+  }
+  deepSpaceGroup.add(mustafarGalaxyGroup);
+
   scene.add(deepSpaceGroup);
 
   // Kept hidden for API compatibility with warp scaling helpers
@@ -333,6 +475,7 @@ export function buildSpaceEnvironment(scene, renderer = null) {
   let remainingPool = [];
   let lastThemeIdx = -1;
   let activeThemeIdx = 0;
+  let currentTheme = SECTOR_THEMES[0];
   let queuedThemeIdx = -1;
   let activeLoadToken = 0;
   let currentBackdropYaw = 0;
@@ -393,14 +536,31 @@ export function buildSpaceEnvironment(scene, renderer = null) {
   loadBackdropTexture(SECTOR_THEMES[queuedThemeIdx].image);
 
   function applyTheme(theme, shipYaw = 0, shipPos = new THREE.Vector3(0, 0, 120), waveNum = 1) {
+    currentTheme = theme;
+    const isAtmo = Boolean(theme.atmosphere);
+
     scene.background.setHex(theme.bg);
     scene.fog.color.setHex(theme.bg);
+    scene.fog.density = isAtmo ? 0.000075 : 0.00018;
     sun.color.setHex(theme.sunColor);
     rimLight.color.setHex(theme.rimColor);
 
     const bdUniforms = backdropDome.material.uniforms;
     bdUniforms.uBgColor.value.setHex(theme.bg);
-    bdUniforms.uBrightness.value = theme.brightness ?? 0.82;
+    bdUniforms.uBrightness.value = theme.brightness ?? 0.84;
+    bdUniforms.uAtmosphere.value = isAtmo ? 1.0 : 0.0;
+    if (isAtmo) {
+      bdUniforms.uAtmoTop.value.setHex(theme.atmoTop ?? 0x121d46);
+      bdUniforms.uAtmoMid.value.setHex(theme.atmoMid ?? 0x4d3458);
+      bdUniforms.uLeftHoriz.value.setHex(theme.leftHoriz ?? 0x806060);
+      bdUniforms.uRightHoriz.value.setHex(theme.rightHoriz ?? 0x806060);
+      bdUniforms.uAtmoGround.value.setHex(theme.atmoGround ?? 0x3e2444);
+      bdUniforms.uCloudLight.value.setHex(theme.cloudLight ?? 0xb8a098);
+      bdUniforms.uCloudDark.value.setHex(theme.cloudDark ?? 0x2e2538);
+      bdUniforms.uCloudDensity.value = theme.cloudDensity ?? 0.55;
+      bdUniforms.uAuroraTint.value.setHex(theme.auroraTint ?? 0x38cfa0);
+      bdUniforms.uAuroraStrength.value = theme.auroraStrength ?? 0.0;
+    }
     currentBackdropYaw = shipYaw;
     backdropDome.rotation.set(0, shipYaw, 0);
 
@@ -408,7 +568,21 @@ export function buildSpaceEnvironment(scene, renderer = null) {
     nebUniforms.uColorA.value.setHex(theme.nebulaA);
     nebUniforms.uColorB.value.setHex(theme.nebulaB);
     nebUniforms.uColorC.value.setHex(theme.nebulaC);
+    nebUniforms.uIntensity.value = isAtmo ? 0.0 : 0.16;
     nebulaDome.rotation.y = shipYaw + Math.PI;
+
+    galaxyMeshes.forEach((g) => {
+      g.visible = !isAtmo;
+    });
+    mustafarGalaxyGroup.visible = Boolean(theme.showAtmoGalaxies);
+    mustafarGalaxyGroup.rotation.set(0, shipYaw, 0);
+    mustafarGalaxyGroup.children.forEach((g) => {
+      g.material.opacity = g.userData.baseOpacity ?? 0.5;
+    });
+    const baseStarOp = isAtmo ? (theme.starOpacity ?? 0.15) : 0.92;
+    starMat.color.setHex(theme.starTint ?? 0xffffff);
+    starMat.opacity = baseStarOp;
+    stars.visible = baseStarOp > 0.01;
 
     const token = ++activeLoadToken;
     if (resolvedTextures.has(theme.image)) {
@@ -423,11 +597,17 @@ export function buildSpaceEnvironment(scene, renderer = null) {
       });
     }
 
-    // Scatter asteroids away from ship's forward exit corridor & give drift from Wave 3+
+    // Hide space asteroids inside atmospheric sky fights; scatter outside forward corridor in space stages
     const driftSpeed = waveNum <= 2 ? 0 : Math.min(14, (waveNum - 2) * 3.0);
     const fwdX = -Math.sin(shipYaw);
     const fwdZ = -Math.cos(shipYaw);
     for (const ast of asteroids) {
+      if (isAtmo) {
+        ast.destroyed = true;
+        ast.mesh.visible = false;
+        ast.vel.set(0, 0, 0);
+        continue;
+      }
       ast.destroyed = false;
       ast.mesh.visible = true;
       ast.mesh.material.color.setHex(theme.asteroidColor);
@@ -477,11 +657,21 @@ export function buildSpaceEnvironment(scene, renderer = null) {
 
   function setWarpFade(alpha) {
     const clamped = Math.max(0, Math.min(1, alpha));
+    const isAtmo = Boolean(currentTheme.atmosphere);
     backdropDome.material.uniforms.uFade.value = clamped;
-    nebulaDome.material.uniforms.uIntensity.value = 0.16 * clamped;
+    nebulaDome.material.uniforms.uIntensity.value = (isAtmo ? 0.0 : 0.16) * clamped;
+    if (mustafarGalaxyGroup.visible) {
+      mustafarGalaxyGroup.children.forEach((g) => {
+        g.material.opacity = (g.userData.baseOpacity ?? 0.5) * clamped;
+      });
+    }
+    if (isAtmo) {
+      scene.fog.color.setHex(0x02040a).lerp(new THREE.Color(currentTheme.bg), clamped);
+      scene.background.copy(scene.fog.color);
+    }
   }
 
-  // Show a painted backdrop immediately on initial menu load and preload all 13 assets
+  // Show a painted backdrop immediately on initial menu load and preload all 18 assets
   setSector(1, 0);
   const preloadAllPromise = Promise.all(SECTOR_THEMES.map((t) => loadBackdropTexture(t.image)));
 
@@ -504,6 +694,8 @@ export function buildSpaceEnvironment(scene, renderer = null) {
       const img = SECTOR_THEMES[activeThemeIdx].image;
       return resolvedTextures.has(img) && backdropDome.material.uniforms.uHasMap.value > 0.5;
     },
+    isAtmosphere: () => Boolean(currentTheme.atmosphere),
+    getStarBaseOpacity: () => (currentTheme.atmosphere ? (currentTheme.starOpacity ?? 0.15) : 0.92),
     getLoadedBackdropCount: () => resolvedTextures.size,
     getThemeCount: () => SECTOR_THEMES.length,
     getBackdropYaw: () => currentBackdropYaw,

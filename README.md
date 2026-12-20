@@ -18,7 +18,7 @@ A browser-playable 3D Star Wars space combat game built with **HTML5**, **Three.
       <a href="https://accessallow.github.io/star-wars-starfighter/">
         <img src="./assets/gameplay.gif" width="100%" alt="T-65 X-Wing Orbital Dogfight" />
       </a>
-      <br /><sub><b>Orbital Dogfight &amp; Quad Lasers</b> — Sculpted T-65 X-Wing engaging Vader's Black Squadron over Geonosis Ringed Sector</sub>
+      <br /><sub><b>Orbital &amp; Atmospheric Dogfight</b> — Sculpted T-65 X-Wing engaging Imperial wings over Bespin Cloud City Sunset</sub>
     </td>
     <td width="50%" align="center">
       <a href="https://accessallow.github.io/star-wars-starfighter/">
@@ -49,10 +49,10 @@ A browser-playable 3D Star Wars space combat game built with **HTML5**, **Three.
 
 - **T-65 X-Wing Flight, Visuals & Camera Modes**: Sculpted T-65 X-Wing with weathered hull textures, swept S-foils, framed glass canopy, R2 astromech, rear reactor bulkhead, stepped thruster nozzles with additive plasma plumes, and KX9 wingtip cannons. Supports full 360° aiming and steering with **Auto-Stabilization (`B`)**, **Mouse Pointer Lock (`F`)**, **Chase / Cockpit Camera (`C`)**, and **Fullscreen (`G`)**.
 - **Quad Continuous Lasers & Targeting**: Continuous quad wingtip blaster beams with **Auto-Targeting (`T`)**, **Focus Lock (`Z`)**, and target cycling (`Tab`).
-- **Stackable Laser Boost Overcharge**: Drops as a glowing blue-white twin-gyro crystal spire with an audio chime. Overcharges lasers to 3× damage with blue-white plasma explosions, outlines the X-Wing in an electric blue glow, and displays a draining battery timer HUD (persists across hyperspace warps; stacks `+3s` up to `10s` max).
+- **Stackable Laser Boost Overcharge**: Drops as a glowing blue-white twin-gyro crystal spire with an audio chime. Overcharges lasers to 3× damage with widened lock/hit tolerance, shatters small meteoroids cleanly without blocking targets behind them, sparks heavier blue-white plasma explosions with snappier overcharged blaster audio, outlines the X-Wing in an electric blue glow, and displays a draining battery timer HUD (persists across hyperspace warps; stacks `+3s` up to `10s` max).
 - **Proton Torpedoes & Meteoroid Physics**: Auto-recharging locking proton torpedoes (`RMB` / `X` / `R`) destroy small meteoroids on impact and deflect large ones; continuous laser fire also pushes and tumbles meteoroids off course.
 - **Jedi Blast Wave (`J`)**: Completing every 5 stages grants 1 charge (accumulating up to `3`). Launches a bright Patronus sky-blue front-hemisphere Force shockwave that radiates outward on the Tactical Scanner, induces 1 second of randomized electrical malfunctions across enemy ships before detonating them, shatters small meteoroids, and jumps to hyperspace 1 second after clearing the sector.
-- **13 Painted Planetary Sectors & Open-Stars Hyperspace Jumps**: Preloaded 16:9 skybox vistas (*Kessel Maelstrom*, *Endor Binary Orbit*, *Geonosis Ringed Sector*, *Exegol Storm Nebula*, *Kuat Orbital Shipyard*, *Tatooine Binary Suns*, *Kamino Tempest Orbit*, *Coruscant Core Orbit*, *Dathomir Blood Nebula*, *Unknown Regions Ice Belt*, *Peridia Shattered World*, *Mon Cala Reef Orbit*, and *Umbara Shadow Sector*) shuffle randomly without back-to-back repeats. Between waves, your X-Wing turns toward open stars before jumping through hyperspace and drops straight into the next Imperial ambush.
+- **18 Painted Sectors (13 Deep Space + 5 Atmospheric Skies)**: Preloaded 16:9 vistas spanning **13 orbital worlds** (*Kessel Maelstrom*, *Endor Binary Orbit*, *Geonosis Ringed Sector*, *Exegol Storm Nebula*, *Kuat Orbital Shipyard*, *Tatooine Binary Suns*, *Kamino Tempest Orbit*, *Coruscant Core Orbit*, *Dathomir Blood Nebula*, *Unknown Regions Ice Belt*, *Peridia Shattered World*, *Mon Cala Reef Orbit*, and *Umbara Shadow Sector*) plus **5 atmospheric planetary dogfights** (*Bespin — Cloud City Sunset*, *Coruscant — Upper Skyways Dusk*, *Scarif — Shield Gate Sky*, *Hoth — Polar Aurora Sky*, and *Mustafar — Volcanic Spire Sky* featuring red stars and distant crimson galaxies). Seamless 360° sky gradients and deep-space fills blend around the frame; between waves, your X-Wing aligns toward open stars or climbs through the upper atmosphere (`BREAKING ATMOSPHERE`) before jumping straight into the next sector's dogfight.
 - **Tactical HUD, Graphic Controls & Stage Scaling**: Real-time `X` / `Y` / `Z` coordinate rulers along viewport edges, top heading compass (`HDG`), tactical 3D scanner radar, offscreen target arrows, visual control cards on the launch screen, and stage-scaled weapon power against agile flanking/evasive Imperial squadrons.
 - **Dynamic Soundtrack & Web Audio SFX**: Synthesized X-wing laser pulses, TIE screeches, torpedo launches, multi-layered explosions, hyperspace boom, and background music playback (`assets/star_wars_theme.mp3` or custom uploaded audio).
 
@@ -92,7 +92,7 @@ star-wars-starfighter/
 ├── vendor/
 │   └── three/          # Self-contained ES module build for static hosting
 ├── assets/
-│   ├── backgrounds/    # 13 painted 16:9 sector backdrop textures
+│   ├── backgrounds/    # 18 painted 16:9 space & atmospheric backdrop textures
 │   ├── gameplay.gif
 │   ├── hyperspace_jump.gif
 │   ├── jedi_blast.gif

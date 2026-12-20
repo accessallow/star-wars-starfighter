@@ -1773,8 +1773,8 @@ export function createDistantStar(colorHex = '#fff5cc', size = 420) {
 }
 
 /**
- * Creates a seamless 360-degree sky-dome projecting a 16:9 painted space vista
- * into the forward panorama while feathering smoothly into deep-space background.
+ * Creates a seamless 360-degree sky-dome projecting a 16:9 painted vista across
+ * the forward viewport while blending into either deep space or matching 360° FBM clouds.
  */
 export function createBackdropDome(radius = 9000) {
   const geo = new THREE.SphereGeometry(radius, 64, 48);
@@ -1783,8 +1783,19 @@ export function createBackdropDome(radius = 9000) {
       uMap: { value: null },
       uHasMap: { value: 0.0 },
       uBgColor: { value: new THREE.Color(0x02040a) },
-      uBrightness: { value: 0.82 },
-      uFade: { value: 1.0 }
+      uBrightness: { value: 0.84 },
+      uFade: { value: 1.0 },
+      uAtmosphere: { value: 0.0 },
+      uAtmoTop: { value: new THREE.Color(0x121d46) },
+      uAtmoMid: { value: new THREE.Color(0x4d3458) },
+      uLeftHoriz: { value: new THREE.Color(0xa66448) },
+      uRightHoriz: { value: new THREE.Color(0x664564) },
+      uAtmoGround: { value: new THREE.Color(0x3e2444) },
+      uCloudLight: { value: new THREE.Color(0xdba07a) },
+      uCloudDark: { value: new THREE.Color(0x3c2544) },
+      uCloudDensity: { value: 0.55 },
+      uAuroraTint: { value: new THREE.Color(0x38cfa0) },
+      uAuroraStrength: { value: 0.0 }
     },
     vertexShader: `
       varying vec3 vLocalDir;
@@ -1799,22 +1810,93 @@ export function createBackdropDome(radius = 9000) {
       uniform vec3 uBgColor;
       uniform float uBrightness;
       uniform float uFade;
+      uniform float uAtmosphere;
+      uniform vec3 uAtmoTop;
+      uniform vec3 uAtmoMid;
+      uniform vec3 uLeftHoriz;
+      uniform vec3 uRightHoriz;
+      uniform vec3 uAtmoGround;
+      uniform vec3 uCloudLight;
+      uniform vec3 uCloudDark;
+      uniform float uCloudDensity;
+      uniform vec3 uAuroraTint;
+      uniform float uAuroraStrength;
       varying vec3 vLocalDir;
+
+      vec4 permute(vec4 x) { return mod(((x * 34.0) + 1.0) * x, 289.0); }
+      vec4 taylorInvSqrt(vec4 r) { return 1.79284291400159 - 0.85373472095314 * r; }
+
+      float snoise(vec3 v) {
+        const vec2 C = vec2(1.0 / 6.0, 1.0 / 3.0);
+        const vec4 D = vec4(0.0, 0.5, 1.0, 2.0);
+        vec3 i = floor(v + dot(v, C.yyy));
+        vec3 x0 = v - i + dot(i, C.xxx);
+        vec3 g = step(x0.yzx, x0.xyz);
+        vec3 l = 1.0 - g;
+        vec3 i1 = min(g.xyz, l.zxy);
+        vec3 i2 = max(g.xyz, l.zxy);
+        vec3 x1 = x0 - i1 + C.xxx;
+        vec3 x2 = x0 - i2 + C.yyy;
+        vec3 x3 = x0 - D.yyy;
+        i = mod(i, 289.0);
+        vec4 p = permute(permute(permute(
+                  i.z + vec4(0.0, i1.z, i2.z, 1.0))
+                + i.y + vec4(0.0, i1.y, i2.y, 1.0))
+                + i.x + vec4(0.0, i1.x, i2.x, 1.0));
+        float n_ = 0.142857142857;
+        vec3 ns = n_ * D.wyz - D.xzx;
+        vec4 j = p - 49.0 * floor(p * ns.z * ns.z);
+        vec4 x_ = floor(j * ns.z);
+        vec4 y_ = floor(j - 7.0 * x_);
+        vec4 x = x_ * ns.x + ns.yyyy;
+        vec4 y = y_ * ns.x + ns.yyyy;
+        vec4 h = 1.0 - abs(x) - abs(y);
+        vec4 b0 = vec4(x.xy, y.xy);
+        vec4 b1 = vec4(x.zw, y.zw);
+        vec4 s0 = floor(b0) * 2.0 + 1.0;
+        vec4 s1 = floor(b1) * 2.0 + 1.0;
+        vec4 sh = -step(h, vec4(0.0));
+        vec4 a0 = b0.xzyw + s0.xzyw * sh.xxyy;
+        vec4 a1 = b1.xzyw + s1.xzyw * sh.zzww;
+        vec3 p0 = vec3(a0.xy, h.x);
+        vec3 p1 = vec3(a0.zw, h.y);
+        vec3 p2 = vec3(a1.xy, h.z);
+        vec3 p3 = vec3(a1.zw, h.w);
+        vec4 norm = taylorInvSqrt(vec4(dot(p0, p0), dot(p1, p1), dot(p2, p2), dot(p3, p3)));
+        p0 *= norm.x;
+        p1 *= norm.y;
+        p2 *= norm.z;
+        p3 *= norm.w;
+        vec4 m = max(0.6 - vec4(dot(x0, x0), dot(x1, x1), dot(x2, x2), dot(x3, x3)), 0.0);
+        m = m * m;
+        return 42.0 * dot(m * m, vec4(dot(p0, x0), dot(p1, x1), dot(p2, x2), dot(p3, x3)));
+      }
+
+      float fbm(vec3 p) {
+        float val = 0.0;
+        float amp = 0.5;
+        for (int i = 0; i < 4; i++) {
+          val += amp * snoise(p);
+          p *= 2.06;
+          amp *= 0.5;
+        }
+        return val;
+      }
 
       void main() {
         vec3 dir = normalize(vLocalDir);
         float az = atan(dir.x, -dir.z);
         float el = asin(clamp(dir.y, -1.0, 1.0));
 
-        // 16:9 panoramic window matched closely to cruise camera FOV (~104 deg horizontal x ~59 deg vertical)
-        float spanAz = 1.82;
+        // Match cruise horizontal FOV (~104 deg) so full painting spans edge-to-edge without cropping hero shapes
+        float spanAz = 1.84;
         float spanEl = spanAz * (9.0 / 16.0);
-        float elShift = 0.0;
 
-        vec2 uv = vec2(0.5 + az / spanAz, 0.5 + (el - elShift) / spanEl);
+        vec2 uv = vec2(0.5 + az / spanAz, 0.5 + el / spanEl);
 
-        float maskU = smoothstep(0.0, 0.06, uv.x) * (1.0 - smoothstep(0.94, 1.0, uv.x));
-        float maskV = smoothstep(0.0, 0.06, uv.y) * (1.0 - smoothstep(0.94, 1.0, uv.y));
+        float edgeW = mix(0.06, 0.17, uAtmosphere);
+        float maskU = smoothstep(0.0, edgeW, uv.x) * (1.0 - smoothstep(1.0 - edgeW, 1.0, uv.x));
+        float maskV = smoothstep(0.0, edgeW, uv.y) * (1.0 - smoothstep(1.0 - edgeW, 1.0, uv.y));
         float mask = maskU * maskV;
 
         vec3 texCol = vec3(0.0);
@@ -1823,7 +1905,41 @@ export function createBackdropDome(radius = 9000) {
           texCol = texture2D(uMap, safeUv).rgb * uBrightness;
         }
 
-        vec3 finalCol = mix(uBgColor, max(uBgColor, texCol), mask * uFade);
+        vec3 finalCol;
+        if (uAtmosphere > 0.5) {
+          // Pure 360-degree palette-matched sky gradient (no stretched border pixels)
+          float sideT = 0.5 + 0.5 * sin(az);
+          vec3 horizCol = mix(uLeftHoriz, uRightHoriz, sideT);
+          vec3 skyCol = horizCol;
+          skyCol = mix(skyCol, uAtmoGround, smoothstep(0.02, -0.58, dir.y));
+          skyCol = mix(skyCol, uAtmoMid, smoothstep(-0.02, 0.34, dir.y));
+          skyCol = mix(skyCol, uAtmoTop, smoothstep(0.28, 0.78, dir.y));
+          skyCol *= uBrightness;
+
+          // Light, airy high-altitude cloud wisps so open sky feels calm and less dense
+          float outAz = smoothstep(0.62, 1.55, abs(az));
+          float outEl = smoothstep(0.35, 0.92, abs(el));
+          float outZone = max(outAz, outEl);
+          vec3 cCoord = vec3(dir.x * 1.15, dir.y * 2.2, dir.z * 1.15);
+          float softN = fbm(cCoord + 0.45 * fbm(cCoord * 0.65 + vec3(2.3, 1.4, 4.7)));
+          float horizBand = smoothstep(0.50, 0.0, abs(dir.y + 0.05));
+          float cloudWisp = smoothstep(0.42, 0.88, softN * 0.5 + 0.5) * horizBand * outZone;
+          vec3 subtleCloud = mix(uCloudDark, uCloudLight, 0.52) * uBrightness;
+          skyCol = mix(skyCol, subtleCloud, cloudWisp * uCloudDensity * 0.14);
+
+          if (uAuroraStrength > 0.01) {
+            float band = smoothstep(0.04, 0.22, dir.y) * (1.0 - smoothstep(0.30, 0.56, dir.y));
+            float rays = smoothstep(0.08, 0.68, fbm(vec3(dir.x * 4.5, dir.y * 1.2, dir.z * 4.5)));
+            skyCol += uAuroraTint * (band * rays * uAuroraStrength * outZone * 0.75 * uBrightness);
+          }
+
+          vec3 blendedSky = mix(skyCol, texCol, mask);
+          vec3 spaceVoid = vec3(0.006, 0.012, 0.028);
+          finalCol = mix(spaceVoid, blendedSky, uFade);
+        } else {
+          finalCol = mix(uBgColor, max(uBgColor, texCol), mask * uFade);
+        }
+
         gl_FragColor = vec4(finalCol, 1.0);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>

@@ -263,7 +263,7 @@ export class SoundEngine {
     });
   }
 
-  playXWingLaser() {
+  playXWingLaser(boosted = false) {
     if (!this._ensureReady()) return;
     const now = this.ctx.currentTime;
 
@@ -273,10 +273,10 @@ export class SoundEngine {
       click.buffer = this.noiseBuffer;
       const clickBp = this.ctx.createBiquadFilter();
       clickBp.type = 'bandpass';
-      clickBp.frequency.value = 2700;
-      clickBp.Q.value = 3.2;
+      clickBp.frequency.value = boosted ? 3400 : 2700;
+      clickBp.Q.value = boosted ? 3.8 : 3.2;
       const clickGain = this.ctx.createGain();
-      clickGain.gain.setValueAtTime(0.32, now);
+      clickGain.gain.setValueAtTime(boosted ? 0.38 : 0.32, now);
       clickGain.gain.exponentialRampToValueAtTime(0.001, now + 0.025);
       click.connect(clickBp);
       clickBp.connect(clickGain);
@@ -292,20 +292,20 @@ export class SoundEngine {
     const gain = this.ctx.createGain();
 
     osc.type = 'sawtooth';
-    osc.frequency.setValueAtTime(1320, now);
-    osc.frequency.exponentialRampToValueAtTime(118, now + 0.19);
+    osc.frequency.setValueAtTime(boosted ? 1720 : 1320, now);
+    osc.frequency.exponentialRampToValueAtTime(boosted ? 155 : 118, now + (boosted ? 0.16 : 0.19));
 
     sub.type = 'triangle';
-    sub.frequency.setValueAtTime(840, now);
-    sub.frequency.exponentialRampToValueAtTime(92, now + 0.17);
+    sub.frequency.setValueAtTime(boosted ? 1080 : 840, now);
+    sub.frequency.exponentialRampToValueAtTime(boosted ? 115 : 92, now + (boosted ? 0.15 : 0.17));
 
     filter.type = 'bandpass';
-    filter.Q.value = 4.0;
-    filter.frequency.setValueAtTime(1850, now);
-    filter.frequency.exponentialRampToValueAtTime(240, now + 0.19);
+    filter.Q.value = boosted ? 4.8 : 4.0;
+    filter.frequency.setValueAtTime(boosted ? 2450 : 1850, now);
+    filter.frequency.exponentialRampToValueAtTime(boosted ? 310 : 240, now + (boosted ? 0.16 : 0.19));
 
-    gain.gain.setValueAtTime(0.45, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.2);
+    gain.gain.setValueAtTime(boosted ? 0.5 : 0.45, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + (boosted ? 0.17 : 0.2));
 
     osc.connect(filter);
     sub.connect(filter);

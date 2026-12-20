@@ -282,6 +282,7 @@ export class StarfighterGame {
     this.warpFlashInDone = false;
     this.warpFlashOutDone = false;
     this.warpTargetYaw = 0;
+    this.warpTargetPitch = 0;
     this.awaitingNextWave = false;
     this.postWarpDelay = 0;
     this.currentSectorName = this.env.getCurrentSectorName();
@@ -1137,7 +1138,9 @@ export class StarfighterGame {
     this.warpEnemiesSpawned = false;
     this.warpFlashInDone = false;
     this.warpFlashOutDone = false;
-    this.warpTargetYaw = this._pickOpenSpaceWarpYaw();
+    const inAtmo = typeof this.env.isAtmosphere === 'function' && this.env.isAtmosphere();
+    this.warpTargetYaw = inAtmo ? this.yaw : this._pickOpenSpaceWarpYaw();
+    this.warpTargetPitch = inAtmo ? 0.54 : 0;
     this.lockedTarget = null;
     this.lockProgress = 0;
 
@@ -1158,7 +1161,11 @@ export class StarfighterGame {
     this.enemyMissiles.length = 0;
 
     this.sound.setMusicIntensity(0.42);
-    this.hud.showWaveBanner('ALIGNING JUMP VECTOR', 'CLEARING PLANETARY MASS — TURNING TO OPEN STARS');
+    if (inAtmo) {
+      this.hud.showWaveBanner('BREAKING ATMOSPHERE', 'CLIMBING TO UPPER SKY — PREPARING HYPERSPACE');
+    } else {
+      this.hud.showWaveBanner('ALIGNING JUMP VECTOR', 'CLEARING PLANETARY MASS — TURNING TO OPEN STARS');
+    }
   }
 
   _igniteHyperspace() {
@@ -1177,9 +1184,10 @@ export class StarfighterGame {
     this.env.deepSpaceGroup.scale.set(1, 1, 1);
     this.env.deepSpaceGroup.visible = true;
     if (this.env.setWarpFade) this.env.setWarpFade(1.0);
+    const starBaseOpacity = typeof this.env.getStarBaseOpacity === 'function' ? this.env.getStarBaseOpacity() : 0.92;
     this.env.stars.scale.set(1, 1, 1);
-    this.env.stars.material.opacity = 0.92;
-    this.env.stars.visible = true;
+    this.env.stars.material.opacity = starBaseOpacity;
+    this.env.stars.visible = starBaseOpacity > 0.01;
     for (const ast of this.env.asteroids) {
       ast.mesh.scale.set(1, 1, 1);
       ast.mesh.visible = !ast.destroyed;
@@ -1199,9 +1207,10 @@ export class StarfighterGame {
 
     // Keep distant starfield & galaxies at skybox distance (never scale Points close to camera!)
     // Camera FOV widening/narrowing naturally creates the squeeze-out & squeeze-in perspective
+    const starBaseOpacity = typeof this.env.getStarBaseOpacity === 'function' ? this.env.getStarBaseOpacity() : 0.92;
     this.env.stars.scale.set(1, 1, 1);
-    this.env.stars.material.opacity = 0.92 * Math.min(1, scale * 1.4);
-    this.env.stars.visible = visible;
+    this.env.stars.material.opacity = starBaseOpacity * Math.min(1, scale * 1.4);
+    this.env.stars.visible = visible && starBaseOpacity > 0.01;
     this.env.deepSpaceGroup.scale.set(1, 1, 1);
     this.env.deepSpaceGroup.visible = visible;
     if (this.env.setWarpFade) this.env.setWarpFade(Math.min(1, scale * 1.35));
@@ -1264,7 +1273,7 @@ export class StarfighterGame {
       const maxStep = 4.6 * dt;
       const step = Math.abs(yawDiff) <= maxStep ? yawDiff : Math.sign(yawDiff) * maxStep;
       this.yaw += step;
-      this.pitch = THREE.MathUtils.lerp(this.pitch, 0, Math.min(1, dt * 7));
+      this.pitch = THREE.MathUtils.lerp(this.pitch, this.warpTargetPitch, Math.min(1, dt * 5.2));
       this.roll = THREE.MathUtils.lerp(this.roll, 0, Math.min(1, dt * 7));
       this.visualBank = THREE.MathUtils.lerp(
         this.visualBank,
@@ -1288,7 +1297,7 @@ export class StarfighterGame {
       }
       this.sound.updateEngine(0.8, false, true);
 
-      if ((Math.abs(yawDiff) < 0.12 && Math.abs(this.pitch) < 0.08) || this.warpAlignElapsed >= 1.15) {
+      if ((Math.abs(yawDiff) < 0.12 && Math.abs(this.pitch - this.warpTargetPitch) < 0.09) || this.warpAlignElapsed >= 1.2) {
         this._igniteHyperspace();
       }
       return;
@@ -1310,7 +1319,11 @@ export class StarfighterGame {
     const warpCurve = Math.sin(progress * Math.PI);
 
     this.yaw += yawDiff * Math.min(1, dt * 5.5);
-    this.pitch = THREE.MathUtils.lerp(this.pitch, 0, Math.min(1, dt * 5));
+    if (!this.warpRelocated) {
+      this.pitch = THREE.MathUtils.lerp(this.pitch, this.warpTargetPitch, Math.min(1, dt * 5));
+    } else {
+      this.pitch = THREE.MathUtils.lerp(this.pitch, 0, Math.min(1, dt * 5));
+    }
     this.roll = THREE.MathUtils.lerp(this.roll, 0, Math.min(1, dt * 5));
     this.visualBank = THREE.MathUtils.lerp(this.visualBank, THREE.MathUtils.clamp(yawDiff * 0.25, -0.25, 0.25), Math.min(1, dt * 6));
     this.playerRoot.rotation.set(this.pitch, this.yaw, this.roll, 'YXZ');
@@ -1690,12 +1703,13 @@ export class StarfighterGame {
     const rayOrigin = this.playerRoot.position;
     const rayDir = this._tmpVec.copy(this._forward);
 
+    const aimDotMin = boosted ? 0.94 : 0.965;
     if (this.autoAim && this.lockedTarget) {
       const toEnemy = this._tmpVec2.copy(this.lockedTarget.mesh.position).sub(rayOrigin);
       const dist = toEnemy.length();
       if (dist > 5 && dist < 750) {
         toEnemy.divideScalar(dist);
-        if (this._forward.dot(toEnemy) > 0.965) {
+        if (this._forward.dot(toEnemy) > aimDotMin) {
           rayDir.copy(toEnemy);
         }
       }
@@ -1703,13 +1717,14 @@ export class StarfighterGame {
 
     // Find closest enemy or asteroid along the continuous ray
     const maxRange = 750;
+    const enemyHitPad = boosted ? 4.0 : 2.0;
     let closestDist = maxRange;
     let hitEnemyIdx = -1;
     let hitAsteroid = null;
 
     for (let i = 0; i < this.enemies.length; i++) {
       const e = this.enemies[i];
-      const t = this._raySphereIntersect(rayOrigin, rayDir, e.mesh.position, e.hitRadius + 2.0);
+      const t = this._raySphereIntersect(rayOrigin, rayDir, e.mesh.position, e.hitRadius + enemyHitPad);
       if (t >= 0 && t < closestDist) {
         closestDist = t;
         hitEnemyIdx = i;
@@ -1719,8 +1734,18 @@ export class StarfighterGame {
 
     for (const ast of this.env.asteroids) {
       if (ast.destroyed) continue;
-      const t = this._raySphereIntersect(rayOrigin, rayDir, ast.mesh.position, ast.radius);
+      const t = this._raySphereIntersect(rayOrigin, rayDir, ast.mesh.position, ast.radius + (boosted ? 1.2 : 0));
       if (t >= 0 && t < closestDist) {
+        // Overcharged lasers punch straight through small asteroids, vaporizing them on contact
+        if (boosted && ast.radius <= SMALL_ASTEROID_MAX_RADIUS) {
+          ast.destroyed = true;
+          ast.mesh.visible = false;
+          this._spawnExplosion(ast.mesh.position, Math.max(0.7, ast.radius * 0.12), true);
+          this._spawnImpactSparks(ast.mesh.position, 0x80ecff, 12, 0.5, 48);
+          this.sound.playExplosion(0.65);
+          this.cameraShake = Math.max(this.cameraShake, 0.22);
+          continue;
+        }
         closestDist = t;
         hitEnemyIdx = -1;
         hitAsteroid = ast;
@@ -1733,7 +1758,7 @@ export class StarfighterGame {
     const muzzles = this.playerModel.userData.muzzleOffsets;
     const startPos = new THREE.Vector3();
     const beamVec = new THREE.Vector3();
-    const pulse = (0.85 + Math.random() * 0.35) * (boosted ? 1.38 : 1.0);
+    const pulse = (0.85 + Math.random() * 0.35) * (boosted ? 1.85 : 1.0);
 
     for (let i = 0; i < 4; i++) {
       const muzzle = muzzles[i];
@@ -1756,11 +1781,11 @@ export class StarfighterGame {
       const enemy = this.enemies[hitEnemyIdx];
       this.beamHitFlare.visible = true;
       this.beamHitFlare.position.copy(beamEnd);
-      this.beamHitFlare.scale.setScalar(0.9 + Math.random() * 0.6);
+      this.beamHitFlare.scale.setScalar((0.9 + Math.random() * 0.6) * (boosted ? 1.7 : 1.0));
 
       if (this.beamSparkTimer <= 0) {
-        this.beamSparkTimer = 0.05;
-        this._spawnImpactSparks(beamEnd, boosted ? 0x80ecff : 0xff5533, 3, 0.25, 28);
+        this.beamSparkTimer = boosted ? 0.035 : 0.05;
+        this._spawnImpactSparks(beamEnd, boosted ? 0x80ecff : 0xff5533, boosted ? 6 : 3, boosted ? 0.35 : 0.25, boosted ? 38 : 28);
       }
 
       const weaponScale = this._getWeaponDamageScale();
@@ -1773,10 +1798,10 @@ export class StarfighterGame {
       this._deflectAsteroid(hitAsteroid, rayDir, (boosted ? 88 : 44) * dt, beamEnd);
       this.beamHitFlare.visible = true;
       this.beamHitFlare.position.copy(beamEnd);
-      this.beamHitFlare.scale.setScalar(0.6 + Math.random() * 0.4);
+      this.beamHitFlare.scale.setScalar((0.6 + Math.random() * 0.4) * (boosted ? 1.5 : 1.0));
       if (this.beamSparkTimer <= 0) {
-        this.beamSparkTimer = 0.06;
-        this._spawnImpactSparks(beamEnd, boosted ? 0x77ebff : 0xffaa44, 2, 0.22, 24);
+        this.beamSparkTimer = boosted ? 0.04 : 0.06;
+        this._spawnImpactSparks(beamEnd, boosted ? 0x77ebff : 0xffaa44, boosted ? 4 : 2, 0.26, 28);
       }
     } else {
       this.beamHitFlare.visible = false;
@@ -1785,8 +1810,8 @@ export class StarfighterGame {
     // Pulsed blaster audio synced with continuous beam
     this.beamSoundTimer -= dt;
     if (this.beamSoundTimer <= 0) {
-      this.beamSoundTimer = 0.11;
-      this.sound.playXWingLaser();
+      this.beamSoundTimer = boosted ? 0.075 : 0.11;
+      this.sound.playXWingLaser(boosted);
     }
   }
 
