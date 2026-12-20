@@ -1,0 +1,343 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>STAR WARS: World Simulator — Stage & Shader Sandbox</title>
+  <link rel="stylesheet" href="./styles.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "./vendor/three/three.module.js"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="game-container">
+    <canvas id="game-canvas"></canvas>
+
+    <!-- Damage / Boost / Hyperdrive Screen Vignette -->
+    <div id="screen-fx"></div>
+
+    <!-- Edge Coordinates, Game HUD, Reticle & Target Brackets -->
+    <div id="hud" class="sim-docked">
+      <canvas id="coord-canvas"></canvas>
+      <!-- Top Bar: Mission, Wave, Score -->
+      <div class="hud-top">
+        <div class="hud-panel hud-score-panel">
+          <div class="hud-label">SCORE</div>
+          <div id="hud-score" class="hud-value">000000</div>
+          <div class="hud-sub">KILLS: <span id="hud-kills">0</span> &nbsp;|&nbsp; HIGH: <span id="hud-highscore">0</span></div>
+        </div>
+
+        <div class="hud-panel hud-wave-panel">
+          <div class="hud-label">REBEL ALLIANCE // RED SQUADRON</div>
+          <div id="hud-wave" class="hud-value-sm">WAVE 1 — TIE PATROL</div>
+          <div class="hud-sub">HOSTILES REMAINING: <span id="hud-enemies">0</span></div>
+        </div>
+
+        <div class="hud-panel hud-controls-mini">
+          <button id="btn-mouselock" class="hud-btn" title="Lock Mouse for 360° Flight (F)">MOUSE LOCK</button>
+          <button id="btn-autoaim" class="hud-btn active" title="Toggle Auto-Targeting (T)">AUTO-TARGET: ON</button>
+          <button id="btn-autostab" class="hud-btn active" title="Toggle Auto-Stabilization (B)">AUTO-STAB: ON</button>
+          <button id="btn-fullscreen" class="hud-btn" title="Toggle Fullscreen (G)">FULLSCREEN</button>
+          <button id="btn-music" class="hud-btn active" title="Toggle Music (N)">MUSIC: ON</button>
+          <button id="btn-mute" class="hud-btn" title="Toggle Audio (M)">AUDIO: ON</button>
+          <button id="btn-camera" class="hud-btn" title="Switch View (C)">CAM: CHASE</button>
+          <button id="btn-pause" class="hud-btn" title="Pause (P)">PAUSE</button>
+        </div>
+      </div>
+
+      <!-- Wave Announcement Banner -->
+      <div id="wave-banner" class="hidden">
+        <div class="wave-banner-sub">INCOMING IMPERIAL SQUADRON</div>
+        <div id="wave-banner-title" class="wave-banner-title">WAVE 1</div>
+      </div>
+
+      <!-- 3D Projected Target Brackets & Offscreen Arrows -->
+      <div id="target-indicators"></div>
+
+      <!-- Center Targeting Computer Reticle -->
+      <div id="reticle">
+        <div class="reticle-ring"></div>
+        <div class="reticle-crosshair-h"></div>
+        <div class="reticle-crosshair-v"></div>
+        <div id="missile-warning" class="missile-warning hidden">MISSILE INCOMING</div>
+        <div id="torpedo-lock-box" class="torpedo-lock hidden">
+          <span id="torpedo-lock-text">LOCKING...</span>
+        </div>
+        <div id="laser-battery-wrap" class="laser-battery-wrap hidden" aria-label="Laser boost battery">
+          <div class="battery-body">
+            <div id="laser-battery-fill" class="battery-fill" style="width: 100%"></div>
+            <span class="battery-bolt">&#9889;</span>
+          </div>
+          <div class="battery-cap"></div>
+        </div>
+      </div>
+
+      <!-- Bottom HUD: Ship Systems & Tactical Radar -->
+      <div class="hud-bottom">
+        <!-- Left: Shields & Hull -->
+        <div class="hud-panel hud-vitals">
+          <div class="bar-row">
+            <span class="bar-label cyan">SHIELDS</span>
+            <div class="bar-track">
+              <div id="bar-shield" class="bar-fill cyan" style="width: 100%"></div>
+            </div>
+            <span id="val-shield" class="bar-num">100%</span>
+          </div>
+          <div class="bar-row">
+            <span class="bar-label amber">HULL</span>
+            <div class="bar-track">
+              <div id="bar-hull" class="bar-fill amber" style="width: 100%"></div>
+            </div>
+            <span id="val-hull" class="bar-num">100%</span>
+          </div>
+          <div class="bar-row">
+            <span class="bar-label green">LASERS</span>
+            <div class="bar-track">
+              <div id="bar-laser" class="bar-fill green" style="width: 100%"></div>
+            </div>
+            <span id="val-laser" class="bar-num">100%</span>
+          </div>
+        </div>
+
+        <!-- Center: Tactical 3D Radar -->
+        <div class="hud-radar-wrap">
+          <canvas id="radar-canvas" width="156" height="156"></canvas>
+          <div class="radar-label">TACTICAL SCANNER</div>
+        </div>
+
+        <!-- Right: Speed, Boost & Torpedoes -->
+        <div class="hud-panel hud-weapons">
+          <div class="bar-row">
+            <span class="bar-label orange">BOOST</span>
+            <div class="bar-track">
+              <div id="bar-boost" class="bar-fill orange" style="width: 100%"></div>
+            </div>
+            <span id="val-speed" class="bar-num">120 KT</span>
+          </div>
+          <div class="torpedo-row">
+            <span class="bar-label magenta">PROTON TORPEDOES</span>
+            <div id="torpedo-pips" class="torpedo-pips"></div>
+          </div>
+          <div class="jedi-row">
+            <span class="bar-label skyblue">JEDI BLAST WAVE</span>
+            <div class="jedi-status">
+              <div id="jedi-pips" class="jedi-pips"></div>
+              <span id="jedi-key-hint" class="jedi-key ready">[J]</span>
+            </div>
+          </div>
+          <div class="hud-hint">
+            MOUSE / ARROWS: Aim &amp; Turn &bull; A/D: Turn Left/Right &bull; W/S: Throttle &bull; SHIFT: Boost &bull; Z: Focus Target &bull; TAB: Next Target &bull; LMB/SPACE: Lasers &bull; RMB/X: Torpedo &bull; J: Jedi Blast Wave
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- World Simulator Studio Overlay -->
+    <div id="sim-ui">
+      <div id="sim-topbar">
+        <div class="sim-brand"><span class="sim-dot"></span> WORLD SIMULATOR</div>
+
+        <div class="sim-group" title="Switch stage world ([ / ])">
+          <button id="sim-prev-world" class="sim-btn" title="Previous world ([)">&lt;</button>
+          <select id="sim-world-select" class="sim-select" aria-label="Select world"></select>
+          <button id="sim-next-world" class="sim-btn" title="Next world (])">&gt;</button>
+        </div>
+
+        <div class="sim-group" title="Rendering strategy (1 / 2 / 3)">
+          <button class="sim-btn active" data-sim-mode="0">1. 16:9 Feather</button>
+          <button class="sim-btn" data-sim-mode="1">2. 360° Pano</button>
+          <button class="sim-btn" data-sim-mode="2">3. Procedural</button>
+        </div>
+
+        <div class="sim-group" title="Quick seam & camera angles">
+          <button class="sim-btn" data-sim-snap="front">0°</button>
+          <button class="sim-btn" data-sim-snap="left">-40°</button>
+          <button class="sim-btn" data-sim-snap="right">+40°</button>
+          <button class="sim-btn" data-sim-snap="rear">180°</button>
+          <button class="sim-btn" data-sim-snap="zenith">Up</button>
+          <button class="sim-btn" data-sim-snap="nadir">Down</button>
+          <button id="sim-turntable" class="sim-btn">Turntable</button>
+          <button id="sim-cam-mode" class="sim-btn">CAM: CHASE</button>
+        </div>
+
+        <div class="sim-group">
+          <button id="sim-hud-btn" class="sim-btn active" title="Toggle Game HUD Panels (U)">GAME HUD</button>
+          <button id="sim-toggle-panels" class="sim-btn">HIDE PANELS</button>
+          <button id="sim-toggle-ui" class="sim-btn" title="Hide entire UI (H)">UI [H]</button>
+          <button id="sim-music-btn" class="sim-btn" title="Toggle Music (N)">MUSIC</button>
+          <button id="sim-audio-btn" class="sim-btn active" title="Toggle SFX (M)">AUDIO</button>
+          <button id="sim-dpr-btn" class="sim-btn" title="Switch Resolution / Thermal Saver (1x Eco vs 1.5x HD)">RES: HD</button>
+        </div>
+
+        <div id="sim-telemetry" class="sim-telemetry">-- FPS</div>
+      </div>
+
+      <!-- Left & Right Studio Workbenches -->
+      <div class="sim-workspace">
+      <div class="sim-panel left">
+        <div class="sim-section">
+          <div class="sim-section-title">
+            <span>Warp-In / Warp-Out Lab</span>
+            <span id="sim-warp-status" class="sim-badge">IDLE</span>
+          </div>
+          <div class="sim-row">
+            <label for="sim-warp-dest">Dest World</label>
+            <select id="sim-warp-dest" class="sim-select" style="max-width: 155px"></select>
+          </div>
+          <div class="sim-btn-grid">
+            <button id="sim-warp-cycle" class="sim-btn gold">Warp Cycle</button>
+            <button id="sim-warp-out" class="sim-btn">Warp-Out Only</button>
+            <button id="sim-warp-in" class="sim-btn">Warp-In Drop</button>
+            <button id="sim-warp-pause" class="sim-btn">Pause</button>
+          </div>
+          <div class="sim-row">
+            <label for="sim-warp-scrub">Scrub</label>
+            <input id="sim-warp-scrub" type="range" min="0" max="100" value="0" />
+          </div>
+        </div>
+
+        <div class="sim-section">
+          <div class="sim-section-title"><span>Player Flight Patterns</span></div>
+          <div class="sim-row">
+            <label for="sim-flight-pattern">Pattern</label>
+            <select id="sim-flight-pattern" class="sim-select" style="max-width: 165px">
+              <option value="manual">Manual (Mouse/Keys)</option>
+              <option value="cruise">Level Cruise</option>
+              <option value="s_turn">S-Turn Banking</option>
+              <option value="barrel">Barrel Roll Sweep</option>
+              <option value="climb">Climb-to-Orbit</option>
+              <option value="dive">Diving Loop</option>
+            </select>
+          </div>
+          <div class="sim-btn-grid">
+            <button id="sim-boost-toggle" class="sim-btn">Afterburner</button>
+            <button id="sim-reset-pose" class="sim-btn">Reset Pose</button>
+          </div>
+          <div class="sim-hint">Drag canvas to steer/orbit. Arrows, A/D, W/S throttle, Scroll zoom in Orbit cam.</div>
+        </div>
+
+        <div class="sim-section">
+          <div class="sim-section-title"><span>Enemy Run Simulator</span></div>
+          <div class="sim-btn-grid">
+            <button class="sim-btn" data-sim-squad="patrol">Patrol (5)</button>
+            <button class="sim-btn" data-sim-squad="pincer">Pincer Wing</button>
+            <button class="sim-btn" data-sim-squad="bomber">Bomber Group</button>
+            <button class="sim-btn" data-sim-squad="vader">Vader Armada</button>
+          </div>
+          <button id="sim-clear-enemies" class="sim-btn">Clear Hostiles</button>
+          <div class="sim-row">
+            <label for="sim-enemy-move">Animate AI Paths</label>
+            <input id="sim-enemy-move" type="checkbox" checked />
+          </div>
+          <div class="sim-row">
+            <label for="sim-enemy-fire">Demo TIE Fire</label>
+            <input id="sim-enemy-fire" type="checkbox" />
+          </div>
+        </div>
+
+        <div class="sim-section">
+          <div class="sim-section-title"><span>VFX &amp; Weapon Sandbox</span></div>
+          <div class="sim-btn-grid">
+            <button id="sim-laser-btn" class="sim-btn">Quad Lasers</button>
+            <button id="sim-laser-boost" class="sim-btn">Laser Boost 3×</button>
+            <button id="sim-torpedo-btn" class="sim-btn">Torpedo [X]</button>
+            <button id="sim-jedi-btn" class="sim-btn">Jedi Blast [J]</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Right Workbench: Custom Backdrop & Live Shader Parameters -->
+      <div class="sim-panel right">
+        <div class="sim-section">
+          <div class="sim-section-title"><span>Custom World Backdrop</span></div>
+          <div id="sim-dropzone" class="sim-dropzone">Drop .JPG / .PNG here or click to load</div>
+          <input id="sim-backdrop-file" type="file" accept="image/*" class="hidden" />
+          <button id="sim-save-preset" class="sim-btn gold">+ Save As Custom Preset</button>
+        </div>
+
+        <div class="sim-section">
+          <div class="sim-section-title"><span>Dome &amp; Space Parameters</span></div>
+          <div class="sim-row">
+            <label for="sim-atmo-check">Atmospheric Sky Mode</label>
+            <input id="sim-atmo-check" type="checkbox" />
+          </div>
+          <div class="sim-row">
+            <label for="sim-galaxies-check">Show Galaxies</label>
+            <input id="sim-galaxies-check" type="checkbox" />
+          </div>
+          <div class="sim-row">
+            <label for="sim-brightness">Brightness</label>
+            <input id="sim-brightness" type="range" min="0.3" max="1.4" step="0.02" value="0.84" />
+            <span id="sim-brightness-val" class="sim-val">0.84</span>
+          </div>
+          <div class="sim-row">
+            <label for="sim-span-az">Span FOV</label>
+            <input id="sim-span-az" type="range" min="1.2" max="3.0" step="0.02" value="1.84" />
+            <span id="sim-span-az-val" class="sim-val">1.84</span>
+          </div>
+          <div class="sim-row">
+            <label for="sim-edge-w">Edge Feather</label>
+            <input id="sim-edge-w" type="range" min="0.02" max="0.35" step="0.01" value="0.17" />
+            <span id="sim-edge-w-val" class="sim-val">0.17</span>
+          </div>
+          <div class="sim-row">
+            <label for="sim-exposure">Exposure</label>
+            <input id="sim-exposure" type="range" min="0.6" max="1.8" step="0.02" value="1.15" />
+            <span id="sim-exposure-val" class="sim-val">1.15</span>
+          </div>
+          <div class="sim-row">
+            <label for="sim-fog">Fog Density</label>
+            <input id="sim-fog" type="range" min="0" max="45" step="1" value="18" />
+            <span id="sim-fog-val" class="sim-val">0.00018</span>
+          </div>
+          <div class="sim-row">
+            <label for="sim-stars">Star Opacity</label>
+            <input id="sim-stars" type="range" min="0" max="1" step="0.02" value="0.92" />
+            <span id="sim-stars-val" class="sim-val">0.92</span>
+          </div>
+          <div class="sim-row">
+            <label for="sim-nebula">Nebula</label>
+            <input id="sim-nebula" type="range" min="0" max="0.5" step="0.01" value="0.16" />
+            <span id="sim-nebula-val" class="sim-val">0.16</span>
+          </div>
+          <div class="sim-row">
+            <label for="sim-clouds">Cloud Wisps</label>
+            <input id="sim-clouds" type="range" min="0" max="1" step="0.02" value="0.3" />
+            <span id="sim-clouds-val" class="sim-val">0.30</span>
+          </div>
+          <div class="sim-row">
+            <label for="sim-aurora">Aurora</label>
+            <input id="sim-aurora" type="range" min="0" max="1" step="0.02" value="0" />
+            <span id="sim-aurora-val" class="sim-val">0.00</span>
+          </div>
+        </div>
+
+        <div class="sim-section">
+          <div class="sim-section-title"><span>Sky &amp; Lighting Palette</span></div>
+          <div class="sim-color-grid">
+            <div class="sim-row"><label>Top</label><input id="sim-col-top" type="color" /></div>
+            <div class="sim-row"><label>Mid</label><input id="sim-col-mid" type="color" /></div>
+            <div class="sim-row"><label>Left H</label><input id="sim-col-lhoriz" type="color" /></div>
+            <div class="sim-row"><label>Right H</label><input id="sim-col-rhoriz" type="color" /></div>
+            <div class="sim-row"><label>Ground</label><input id="sim-col-ground" type="color" /></div>
+            <div class="sim-row"><label>Stars</label><input id="sim-col-startint" type="color" /></div>
+            <div class="sim-row"><label>Sun</label><input id="sim-col-sun" type="color" /></div>
+            <div class="sim-row"><label>Rim</label><input id="sim-col-rim" type="color" /></div>
+          </div>
+          <div class="sim-btn-grid">
+            <button id="sim-reset-theme" class="sim-btn">Reset Theme</button>
+            <button id="sim-copy-json" class="sim-btn gold">Copy Theme JS</button>
+          </div>
+        </div>
+      </div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="./src/sim-main.js"></script>
+</body>
+</html>
