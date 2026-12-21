@@ -162,10 +162,12 @@
           <button class="sim-btn" data-sim-snap="nadir">Down</button>
           <button id="sim-turntable" class="sim-btn">Turntable</button>
           <button id="sim-cam-mode" class="sim-btn">CAM: CHASE</button>
+          <button id="sim-xwing-btn" class="sim-btn active" title="Show / Hide X-Wing (V)">X-WING</button>
         </div>
 
         <div class="sim-group">
           <button id="sim-hud-btn" class="sim-btn active" title="Toggle Game HUD Panels (U)">GAME HUD</button>
+          <button id="sim-assets-btn" class="sim-btn" title="Toggle Bottom Asset Dock">ASSETS</button>
           <button id="sim-toggle-panels" class="sim-btn">HIDE PANELS</button>
           <button id="sim-toggle-ui" class="sim-btn" title="Hide entire UI (H)">UI [H]</button>
           <button id="sim-music-btn" class="sim-btn" title="Toggle Music (N)">MUSIC</button>
@@ -250,8 +252,14 @@
         </div>
       </div>
 
-      <!-- Right Workbench: Custom Backdrop & Live Shader Parameters -->
+      <!-- Right Workbench: Tabbed Sky & Lighting + World Builder -->
       <div class="sim-panel right">
+        <div class="wb-tabs">
+          <button type="button" class="sim-btn active" data-sim-tab="sky">Sky &amp; Dome</button>
+          <button type="button" class="sim-btn" data-sim-tab="builder">World Builder <span id="wb-layer-count" class="sim-badge">0</span></button>
+        </div>
+
+        <div id="sim-tab-sky" class="wb-tab-body">
         <div class="sim-section">
           <div class="sim-section-title"><span>Custom World Backdrop</span></div>
           <div id="sim-dropzone" class="sim-dropzone">Drop .JPG / .PNG here or click to load</div>
@@ -333,7 +341,114 @@
             <button id="sim-copy-json" class="sim-btn gold">Copy Theme JS</button>
           </div>
         </div>
+        </div>
+
+        <div id="sim-tab-builder" class="wb-tab-body hidden">
+          <div class="sim-section">
+            <div class="sim-section-title"><span>World Authoring</span></div>
+            <div class="sim-row">
+              <label for="wb-world-name">Name</label>
+              <input id="wb-world-name" class="wb-text-input" type="text" value="Custom Nebula Sector" />
+            </div>
+            <div class="sim-btn-grid">
+              <button id="wb-blank-space" type="button" class="sim-btn">Blank Space</button>
+              <button id="wb-blank-atmo" type="button" class="sim-btn">Blank Atmo</button>
+              <button id="wb-undo-btn" type="button" class="sim-btn" title="Undo (Ctrl+Z)">Undo</button>
+              <button id="wb-redo-btn" type="button" class="sim-btn" title="Redo (Ctrl+Y)">Redo</button>
+              <button id="wb-import-btn" type="button" class="sim-btn">Import JSON</button>
+              <button id="wb-export-btn" type="button" class="sim-btn gold">Export World</button>
+            </div>
+            <input id="wb-import-file" type="file" accept=".json,application/json" class="hidden" />
+          </div>
+
+          <div class="sim-section">
+            <div class="sim-section-title"><span>Layers</span>
+              <button id="wb-clear-layers" type="button" class="wb-mini-btn danger" title="Clear all layers">Clear</button>
+            </div>
+            <div id="wb-layers-list" class="wb-layers-list"></div>
+            <div class="sim-hint">Drag layer on 3D sky • Scroll to resize • Ctrl+D dup • Del remove</div>
+          </div>
+
+          <div class="sim-section">
+            <div class="sim-section-title"><span>Selected Layer</span></div>
+            <div id="wb-inspector-empty" class="sim-hint">Select a layer in list or click one on the 3D sky.</div>
+            <div id="wb-inspector" class="wb-inspector hidden">
+              <div class="sim-row">
+                <label for="wb-l-name">Label</label>
+                <input id="wb-l-name" class="wb-text-input" type="text" />
+              </div>
+              <div class="sim-btn-grid">
+                <div class="sim-row">
+                  <label for="wb-l-role">Role</label>
+                  <select id="wb-l-role" class="sim-select" style="max-width: 74px">
+                    <option value="sprite">Sprite</option>
+                    <option value="backdrop">Backdrop</option>
+                  </select>
+                </div>
+                <div class="sim-row">
+                  <label for="wb-l-blend">Blend</label>
+                  <select id="wb-l-blend" class="sim-select" style="max-width: 74px">
+                    <option value="normal">Normal</option>
+                    <option value="additive">Additive</option>
+                  </select>
+                </div>
+              </div>
+              <div class="sim-btn-grid">
+                <div class="sim-row">
+                  <label for="wb-l-depth">Depth</label>
+                  <select id="wb-l-depth" class="sim-select" style="max-width: 80px">
+                    <option value="7800">Sky 7800</option>
+                    <option value="6800">Far 6800</option>
+                    <option value="6400">Deep 6400</option>
+                    <option value="4600">Mid 4600</option>
+                  </select>
+                </div>
+                <div class="sim-row">
+                  <label for="wb-l-tint">Tint</label>
+                  <input id="wb-l-tint" type="color" value="#ffffff" />
+                </div>
+              </div>
+              <div class="sim-row"><label for="wb-l-yaw">Yaw</label><input id="wb-l-yaw" type="range" min="-180" max="180" step="0.5" /><span id="wb-l-yaw-val" class="sim-val">0°</span></div>
+              <div class="sim-row"><label for="wb-l-pitch">Pitch</label><input id="wb-l-pitch" type="range" min="-85" max="85" step="0.5" /><span id="wb-l-pitch-val" class="sim-val">0°</span></div>
+              <div class="sim-row"><label for="wb-l-size">Size</label><input id="wb-l-size" type="range" min="2" max="145" step="0.5" /><span id="wb-l-size-val" class="sim-val">22°</span></div>
+              <div class="sim-row"><label for="wb-l-roll">Roll</label><input id="wb-l-roll" type="range" min="-180" max="180" step="1" /><span id="wb-l-roll-val" class="sim-val">0°</span></div>
+              <div class="sim-row"><label for="wb-l-opacity">Opacity</label><input id="wb-l-opacity" type="range" min="0.05" max="1" step="0.02" /><span id="wb-l-opacity-val" class="sim-val">1.00</span></div>
+              <div class="sim-row"><label for="wb-l-feather">Feather</label><input id="wb-l-feather" type="range" min="0" max="0.45" step="0.01" /><span id="wb-l-feather-val" class="sim-val">0.00</span></div>
+              <div class="sim-row"><label for="wb-l-spin">Spin</label><input id="wb-l-spin" type="range" min="-30" max="30" step="0.5" /><span id="wb-l-spin-val" class="sim-val">0°/s</span></div>
+              <div class="sim-btn-grid">
+                <div class="sim-row"><label for="wb-l-flipx">Flip H</label><input id="wb-l-flipx" type="checkbox" /></div>
+                <div class="sim-row"><label for="wb-l-flipy">Flip V</label><input id="wb-l-flipy" type="checkbox" /></div>
+              </div>
+              <div class="sim-btn-grid">
+                <button id="wb-l-center" type="button" class="sim-btn">Center View</button>
+                <button id="wb-l-dup" type="button" class="sim-btn">Duplicate</button>
+                <button id="wb-l-del" type="button" class="sim-btn wb-danger-btn" style="grid-column: span 2">Delete Layer</button>
+              </div>
+            </div>
+          </div>
+        </div>
       </div>
+      </div>
+
+      <!-- Bottom-Center Expandable Asset Dock (toggles ON/OFF cleanly over Bottom HUD) -->
+      <div id="wb-asset-dock" class="wb-asset-dock hidden">
+        <div class="wb-dock-header">
+          <div class="wb-dock-title">
+            <span>ASSETS &amp; STAMPS</span>
+            <span id="wb-asset-count" class="sim-badge">19</span>
+          </div>
+          <div class="wb-dock-actions">
+            <span class="wb-dock-hint">Place as:</span>
+            <div class="wb-role-pills">
+              <button type="button" class="sim-btn active" data-wb-role="sprite">Sprite</button>
+              <button type="button" class="sim-btn" data-wb-role="backdrop">Backdrop</button>
+            </div>
+            <div id="wb-dropzone" class="sim-dropzone wb-dock-drop">+ Drop / Upload PNG &middot; JPG &middot; GIF</div>
+            <input id="wb-file-input" type="file" accept="image/*" multiple class="hidden" />
+            <button id="wb-dock-close" type="button" class="sim-btn" title="Hide Asset Dock to view Bottom HUD">Hide Dock &times;</button>
+          </div>
+        </div>
+        <div id="wb-asset-tray" class="wb-asset-tray wide"></div>
       </div>
     </div>
   </div>

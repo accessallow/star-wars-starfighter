@@ -3,6 +3,7 @@ import { SoundEngine } from './audio.js';
 import { buildSpaceEnvironment } from './environment.js';
 import { HudManager } from './hud.js';
 import { createTieShip, createXWing } from './models.js';
+import { WorldBuilder } from './world-builder.js';
 import {
   createVfxResources,
   createTorpedoMesh,
@@ -47,6 +48,23 @@ export class WorldSimulator {
     this._initSimulatorState();
     this._initInput();
     this._bindSimulatorUI();
+    this.worldBuilder = new WorldBuilder({
+      env: this.env,
+      camera: this.camera,
+      collectSkySnapshot: () => ({
+        ...this._collectOverridesFromUI(),
+        renderMode: Number(this.env.backdropDome.material.uniforms.uRenderMode?.value || 0),
+        exposure: this.renderer.toneMappingExposure,
+        bg: `#${this.scene.background.getHexString()}`
+      }),
+      applySkySnapshot: (sky) => {
+        if (sky.renderMode !== undefined) this._setRenderMode(sky.renderMode);
+        if (sky.exposure !== undefined) this.renderer.toneMappingExposure = sky.exposure;
+        this.env.applyLiveOverrides(sky);
+        this._syncControlsFromEnv();
+      },
+      onLayoutChange: () => this._syncHudLayout()
+    });
 
     this.env.setSectorByIndex(0, 0, this.playerRoot.position, 1);
     this._syncControlsFromEnv();
@@ -319,9 +337,32 @@ export class WorldSimulator {
 
     window.addEventListener('keydown', (e) => {
       if (e.target && ['INPUT', 'SELECT', 'TEXTAREA'].includes(e.target.tagName)) return;
+      if (this.worldBuilder?.isBuilderTabActive()) {
+        if ((e.ctrlKey || e.metaKey) && e.code === 'KeyD') {
+          e.preventDefault();
+          this.worldBuilder.duplicateSelected();
+          return;
+        }
+        if ((e.ctrlKey || e.metaKey) && e.code === 'KeyZ' && !e.shiftKey) {
+          e.preventDefault();
+          this.worldBuilder.undo();
+          return;
+        }
+        if ((e.ctrlKey || e.metaKey) && (e.code === 'KeyY' || (e.code === 'KeyZ' && e.shiftKey))) {
+          e.preventDefault();
+          this.worldBuilder.redo();
+          return;
+        }
+        if (e.code === 'Delete' || e.code === 'Backspace') {
+          e.preventDefault();
+          this.worldBuilder.deleteSelected();
+          return;
+        }
+      }
       this._ensureAudioStarted();
       this.keys.add(e.code);
       if (e.code === 'KeyC') this._cycleCameraMode();
+      if (e.code === 'KeyV') this._toggleXWing();
       if (e.code === 'KeyH') this._toggleAllUI();
       if (e.code === 'KeyU') this._toggleGameHud();
       if (e.code === 'KeyM') this._toggleAudio();
@@ -339,16 +380,25 @@ export class WorldSimulator {
       this.keys.delete(e.code);
     });
 
-    this.canvas.addEventListener('mousedown', () => {
+    this.canvas.addEventListener('mousedown', (e) => {
       this._ensureAudioStarted();
+      if (this.worldBuilder?.handlePointerDown(e)) {
+        this._draggingBuilderLayer = true;
+        return;
+      }
       this.mouseDragging = true;
     });
     this.uiEl = document.getElementById('sim-ui');
     this.uiEl?.addEventListener('pointerdown', () => this._ensureAudioStarted(), { once: true });
     window.addEventListener('mouseup', () => {
+      if (this._draggingBuilderLayer) {
+        this._draggingBuilderLayer = false;
+        this.worldBuilder?.handlePointerUp();
+      }
       this.mouseDragging = false;
     });
     window.addEventListener('mousemove', (e) => {
+      if (this._draggingBuilderLayer && this.worldBuilder?.handlePointerMove(e)) return;
       if (!this.mouseDragging) return;
       if (this.cameraMode === 'orbit') {
         this.orbitYawOffset -= e.movementX * 0.006;
@@ -362,6 +412,7 @@ export class WorldSimulator {
     this.canvas.addEventListener(
       'wheel',
       (e) => {
+        if (this.worldBuilder?.handleWheel(e)) return;
         if (this.cameraMode === 'orbit') {
           this.orbitDist = THREE.MathUtils.clamp(this.orbitDist + e.deltaY * 0.025, 8, 90);
         }
@@ -413,6 +464,8 @@ export class WorldSimulator {
       this._syncHudLayout();
     });
     this.gameHudVisible = true;
+    this.xwingVisible = true;
+    document.getElementById('sim-xwing-btn')?.addEventListener('click', () => this._toggleXWing());
     document.getElementById('sim-hud-btn').addEventListener('click', () => this._toggleGameHud());
     document.getElementById('sim-toggle-ui').addEventListener('click', () => this._toggleAllUI());
     const musicBtn = document.getElementById('sim-music-btn');
@@ -785,10 +838,20 @@ export class WorldSimulator {
     this.visualBank = 0;
   }
 
+  _syncPlayerModelVisibility() {
+    this.playerModel.visible = this.xwingVisible && this.cameraMode !== 'cockpit';
+  }
+
+  _toggleXWing() {
+    this.xwingVisible = !this.xwingVisible;
+    this._syncPlayerModelVisibility();
+    document.getElementById('sim-xwing-btn')?.classList.toggle('active', this.xwingVisible);
+  }
+
   _cycleCameraMode() {
     const order = ['chase', 'cockpit', 'orbit'];
     this.cameraMode = order[(order.indexOf(this.cameraMode) + 1) % order.length];
-    this.playerModel.visible = this.cameraMode !== 'cockpit';
+    this._syncPlayerModelVisibility();
     document.getElementById('sim-cam-mode').textContent = `CAM: ${this.cameraMode.toUpperCase()}`;
     this._syncMiniHudButtons();
   }
@@ -814,12 +877,14 @@ export class WorldSimulator {
 
     if (docked && this.gameHudVisible) {
       const hudTopH = this.hud.hudEl.querySelector('.hud-top')?.offsetHeight || 90;
+      const dockEl = document.getElementById('wb-asset-dock');
+      const dockOpen = dockEl && !dockEl.classList.contains('hidden');
       const vitalsH = this.hud.hudEl.querySelector('.hud-vitals')?.offsetHeight || 82;
       const weaponsH = this.hud.hudEl.querySelector('.hud-weapons')?.offsetHeight || 130;
-      const sideBottomH = Math.max(vitalsH, weaponsH);
+      const sideBottomClear = dockOpen ? 6 : Math.max(vitalsH, weaponsH) + 34;
       const topGap = hudTopH + 10;
       this.uiEl.style.setProperty('--sim-panel-top-gap', `${topGap}px`);
-      this.uiEl.style.setProperty('--sim-panel-max-h', `calc(100% - ${topGap + sideBottomH + 34}px)`);
+      this.uiEl.style.setProperty('--sim-panel-max-h', `calc(100% - ${topGap + sideBottomClear}px)`);
     } else {
       this.uiEl.style.removeProperty('--sim-panel-top-gap');
       this.uiEl.style.removeProperty('--sim-panel-max-h');
@@ -858,6 +923,12 @@ export class WorldSimulator {
   _toggleAllUI() {
     this.uiEl.classList.toggle('hidden-all');
     this._syncHudLayout();
+    if (this.worldBuilder?._selectionFrame) {
+      this.worldBuilder._updateSelectionFrame();
+      if (this.uiEl.classList.contains('hidden-all')) {
+        this.worldBuilder._selectionFrame.visible = false;
+      }
+    }
   }
 
   _ensureAudioStarted() {
@@ -1108,7 +1179,9 @@ export class WorldSimulator {
     this.env.stars.material.opacity = starBase * Math.min(1, scale * 1.4);
     this.env.stars.visible = visible && starBase > 0.01;
     this.env.deepSpaceGroup.visible = visible;
-    this.env.setWarpFade(Math.min(1, scale * 1.35));
+    const fade = Math.min(1, scale * 1.35);
+    this.env.setWarpFade(fade);
+    this.worldBuilder?.setFade(fade);
     for (const ast of this.env.asteroids) {
       ast.mesh.visible = visible && !ast.destroyed;
       ast.mesh.scale.setScalar(Math.max(0.001, scale));
@@ -1832,6 +1905,7 @@ export class WorldSimulator {
     }
     this._updateEnemies(dt);
     this._updateWeaponsAndVfx(dt);
+    this.worldBuilder?.update(dt);
     updateParticlesAndExplosions(this.scene, this.particles, this.explosions, dt);
     this._updateCamera(dt);
 
