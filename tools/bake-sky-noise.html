@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Bake sky noise textures</title>
+  <script type="importmap">{ "imports": { "three": "../vendor/three/three.module.min.js" } }</script>
+  <style>body { font: 14px system-ui, sans-serif; background: #111; color: #ddd; padding: 20px; } a { color: #7cf; display: block; margin: 6px 0; } img { max-width: 512px; image-rendering: pixelated; border: 1px solid #333; }</style>
+</head>
+<body>
+  <h1>Sky noise bake</h1>
+  <p>
+    Renders the direction-only noise fields used by the nebula dome and the atmospheric sky into
+    equirectangular PNGs. The game samples them at run time instead of compiling and running these
+    noise shaders on the player's GPU. Serve the repo (<code>python server.py</code>), open
+    <code>/tools/bake-sky-noise.html</code>, save both files into <code>assets/sky/</code>, then shrink
+    them losslessly with <code>node tools/optimize-png.mjs assets/sky/*.png</code>.
+  </p>
+  <div id="out">Rendering...</div>
+  <script type="module">
+    import * as THREE from 'three';
+
+    // Simplex noise + FBM, as formerly compiled at run time in src/models.js.
+    const SIMPLEX_FBM_GLSL = `
+      vec4 permute(vec4 x) { return mod(((x * 34.0) + 1.0) * x, 289.0); }
+      vec4 taylorInvSqrt(vec4 r) { return 1.79284291400159 - 0.85373472095314 * r; }
+
+      float snoise(vec3 v) {
+        const vec2 C = vec2(1.0 / 6.0, 1.0 / 3.0);
+        const vec4 D = vec4(0.0, 0.5, 1.0, 2.0);
+        vec3 i  = floor(v + dot(v, C.yyy));
+        vec3 x0 = v - i + dot(i, C.xxx);
+        vec3 g = step(x0.yzx, x0.xyz);
+        vec3 l = 1.0 - g;
+        vec3 i1 = min(g.xyz, l.zxy);
+        vec3 i2 = max(g.xyz, l.zxy);
+        vec3 x1 = x0 - i1 + C.xxx;
+        vec3 x2 = x0 - i2 + C.yyy;
+        vec3 x3 = x0 - D.yyy;
+        i = mod(i, 289.0);
+        vec4 p = permute(permute(permute(
+                  i.z + vec4(0.0, i1.z, i2.z, 1.0))
+                + i.y + vec4(0.0, i1.y, i2.y, 1.0))
+                + i.x + vec4(0.0, i1.x, i2.x, 1.0));
+        float n_ = 0.142857142857;
+        vec3  ns = n_ * D.wyz - D.xzx;
+        vec4 j = p - 49.0 * floor(p * ns.z * ns.z);
+        vec4 x_ = floor(j * ns.z);
+        vec4 y_ = floor(j - 7.0 * x_);
+        vec4 x = x_ * ns.x + ns.yyyy;
+        vec4 y = y_ * ns.x + ns.yyyy;
+        vec4 h = 1.0 - abs(x) - abs(y);
+        vec4 b0 = vec4(x.xy, y.xy);
+        vec4 b1 = vec4(x.zw, y.zw);
+        vec4 s0 = floor(b0) * 2.0 + 1.0;
+        vec4 s1 = floor(b1) * 2.0 + 1.0;
+        vec4 sh = -step(h, vec4(0.0));
+        vec4 a0 = b0.xzyw + s0.xzyw * sh.xxyy;
+        vec4 a1 = b1.xzyw + s1.xzyw * sh.zzww;
+        vec3 p0 = vec3(a0.xy, h.x);
+        vec3 p1 = vec3(a0.zw, h.y);
+        vec3 p2 = vec3(a1.xy, h.z);
+        vec3 p3 = vec3(a1.zw, h.w);
+        vec4 norm = taylorInvSqrt(vec4(dot(p0, p0), dot(p1, p1), dot(p2, p2), dot(p3, p3)));
+        p0 *= norm.x;
+        p1 *= norm.y;
+        p2 *= norm.z;
+        p3 *= norm.w;
+        vec4 m = max(0.6 - vec4(dot(x0, x0), dot(x1, x1), dot(x2, x2), dot(x3, x3)), 0.0);
+        m = m * m;
+        return 42.0 * dot(m * m, vec4(dot(p0, x0), dot(p1, x1), dot(p2, x2), dot(p3, x3)));
+      }
+
+      float fbm(vec3 p) {
+        float val = 0.0;
+        float amp = 0.5;
+        for (int i = 0; i < 4; i++) {
+          val += amp * snoise(p);
+          p *= 2.05;
+          amp *= 0.5;
+        }
+        return val;
+      }
+    `;
+
+    // nebula-noise.png  R: colour A->B blend  G: colour C weight (x0.65 in the dome)  B: cloud opacity
+    const NEBULA_FIELDS = `
+      ${SIMPLEX_FBM_GLSL}
+      varying vec2 vUv;
+      void main() {
+        float az = (vUv.x - 0.5) * 6.28318530718;
+        float el = (vUv.y - 0.5) * 3.14159265359;
+        float cEl = cos(el);
+        vec3 p = vec3(cEl * sin(az), sin(el), -cEl * cos(az));
+        vec3 q = vec3(
+          fbm(p * 1.6),
+          fbm(p * 1.6 + vec3(5.2, 1.3, 2.8)),
+          fbm(p * 1.6 + vec3(1.7, 9.2, 4.1))
+        );
+        float d = fbm(p * 2.1 + 1.8 * q);
+        float cloud = pow(smoothstep(0.05, 0.72, d * 0.5 + 0.5), 2.2);
+        gl_FragColor = vec4(smoothstep(-0.3, 0.45, q.x), smoothstep(0.0, 0.6, q.y), cloud, 1.0);
+      }
+    `;
+
+    // atmo-noise.png  R: horizon cloud wisps  G: aurora rays
+    const ATMO_FIELDS = `
+      ${SIMPLEX_FBM_GLSL}
+      varying vec2 vUv;
+      void main() {
+        float az = (vUv.x - 0.5) * 6.28318530718;
+        float el = (vUv.y - 0.5) * 3.14159265359;
+        float cEl = cos(el);
+        vec3 dir = vec3(cEl * sin(az), sin(el), -cEl * cos(az));
+        vec3 cCoord = vec3(dir.x * 1.15, dir.y * 2.2, dir.z * 1.15);
+        float softN = fbm(cCoord + 0.45 * fbm(cCoord * 0.65 + vec3(2.3, 1.4, 4.7)));
+        float wisp = smoothstep(0.42, 0.88, softN * 0.5 + 0.5);
+        float rays = smoothstep(0.08, 0.68, fbm(vec3(dir.x * 4.5, dir.y * 1.2, dir.z * 4.5)));
+        // Zero outside the bands the sky actually uses (clouds |y + 0.05| < 0.5, aurora 0.04 < y < 0.56),
+        // with a few texels of margin, so the PNG compresses well without changing what is drawn.
+        wisp *= step(-0.6, dir.y) * step(dir.y, 0.5);
+        rays *= step(0.0, dir.y) * step(dir.y, 0.6);
+        gl_FragColor = vec4(wisp, rays, 0.0, 1.0);
+      }
+    `;
+
+    const renderer = new THREE.WebGLRenderer({ canvas: document.createElement('canvas') });
+    renderer.toneMapping = THREE.NoToneMapping;
+    const cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+    const scene = new THREE.Scene();
+    const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2));
+    scene.add(quad);
+
+    // Colour weights only matter where the nebula is visible: zero them wherever this texel and all
+    // its neighbours have zero opacity (keeps bilinear filtering exact, shrinks the PNG).
+    function maskInvisibleNebula(px, w, h) {
+      const keep = new Uint8Array(w * h);
+      for (let y = 0; y < h; y++) {
+        for (let x = 0; x < w; x++) {
+          if (px[(y * w + x) * 4 + 2] === 0) continue;
+          for (let dy = -1; dy <= 1; dy++) {
+            const yy = y + dy;
+            if (yy < 0 || yy >= h) continue;
+            for (let dx = -1; dx <= 1; dx++) keep[yy * w + ((x + dx + w) % w)] = 1; // wraps horizontally
+          }
+        }
+      }
+      for (let i = 0; i < w * h; i++) if (!keep[i]) px[i * 4] = px[i * 4 + 1] = 0;
+    }
+
+    function bake(fragmentShader, w, h, postProcess) {
+      quad.material = new THREE.ShaderMaterial({
+        vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
+        fragmentShader,
+        depthTest: false,
+        depthWrite: false
+      });
+      const rt = new THREE.WebGLRenderTarget(w, h, { depthBuffer: false, generateMipmaps: false });
+      renderer.setRenderTarget(rt);
+      renderer.render(scene, cam);
+      const px = new Uint8Array(w * h * 4);
+      renderer.readRenderTargetPixels(rt, 0, 0, w, h, px);
+      renderer.setRenderTarget(null);
+      if (postProcess) postProcess(px, w, h);
+      // readPixels rows run bottom-up; PNG rows top-down (loaded with flipY, as the game does)
+      const canvas = document.createElement('canvas');
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext('2d');
+      const img = ctx.createImageData(w, h);
+      for (let y = 0; y < h; y++) img.data.set(px.subarray((h - 1 - y) * w * 4, (h - y) * w * 4), y * w * 4);
+      for (let i = 3; i < img.data.length; i += 4) img.data[i] = 255;
+      ctx.putImageData(img, 0, 0);
+      return canvas.toDataURL('image/png');
+    }
+
+    // Same resolutions as the former run-time bakes.
+    const results = {
+      'nebula-noise.png': bake(NEBULA_FIELDS, 512, 256, maskInvisibleNebula),
+      'atmo-noise.png': bake(ATMO_FIELDS, 1024, 512)
+    };
+    window.skyNoise = results;
+    const out = document.getElementById('out');
+    out.textContent = '';
+    for (const [name, url] of Object.entries(results)) {
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = name;
+      a.textContent = `Download ${name}`;
+      const img = document.createElement('img');
+      img.src = url;
+      out.append(a, img);
+    }
+  </script>
+</body>
+</html>

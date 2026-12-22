@@ -93,6 +93,12 @@ body {
   padding: 36px 68px;
 }
 
+/* Menu-time warm-up of the HUD (see HudManager.prewarm): painted once under the start screen at
+   ~zero opacity and kept there, so the LAUNCH click only has to change its opacity. */
+#hud.hud-standby {
+  opacity: 0.01;
+}
+
 #coord-canvas {
   position: fixed;
   inset: 0;
@@ -490,7 +496,11 @@ body {
 
 .bar-fill {
   height: 100%;
-  transition: width 0.08s linear;
+  /* Driven by transform: scaleX() rather than width: shields/laser/boost change every frame, and a
+     width transition re-ran layout for the whole HUD each frame; a transform animates on the compositor. */
+  transform-origin: left center;
+  transition: transform 0.08s linear;
+  will-change: transform;
 }
 
 .bar-fill.cyan { background: linear-gradient(90deg, #0ea5e9, var(--sw-cyan)); }
@@ -1527,4 +1537,150 @@ kbd {
 
 .wb-inspector input[type="range"] {
   width: 94px;
+}
+
+/* ------------------------------------------------------------------
+   Low-end quality tier (body.low-fx): drop effects that force expensive
+   full-screen repaints or per-frame filter work on weak GPUs.
+   ------------------------------------------------------------------ */
+body.low-fx .overlay {
+  /* backdrop blur over a live WebGL canvas is re-computed every frame */
+  backdrop-filter: none;
+  background: radial-gradient(circle at center, rgba(6, 14, 30, 0.86), rgba(1, 3, 8, 0.96));
+}
+
+body.low-fx #screen-fx {
+  /* animating a 100px+ inset box-shadow repaints the whole viewport each transition frame */
+  transition: none;
+}
+
+body.low-fx .laser-battery-wrap,
+body.low-fx .offscreen-arrow {
+  filter: none;
+}
+
+body.low-fx .btn-primary,
+body.low-fx .btn-secondary {
+  transition: none;
+}
+
+/* Cockpit-view instrument overlay (src/cockpit.js): behind the HUD panels, above the 3D view */
+#cockpit {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  will-change: transform;
+}
+
+#cockpit svg {
+  position: absolute;
+  left: 0;
+  width: 100%;
+}
+
+#cockpit .cp-canopy {
+  top: 0;
+  height: 100%;
+}
+
+#cockpit .cp-dash {
+  bottom: 0;
+  height: 33.4%;
+}
+
+#cockpit .cp-gauge-label {
+  font: 700 9px Consolas, monospace;
+  letter-spacing: 0.12em;
+  text-anchor: middle;
+}
+
+#cockpit .cp-led {
+  opacity: 0.9;
+}
+
+#cockpit .cp-blink {
+  animation: cp-blink 1.3s steps(1) infinite;
+}
+
+#cockpit .cp-blink-slow {
+  animation: cp-blink 3.1s steps(1) infinite;
+}
+
+@keyframes cp-blink {
+  50% {
+    opacity: 0.15;
+  }
+}
+
+#cockpit .cp-blink-fast {
+  animation: cp-blink 0.7s steps(1) infinite;
+}
+
+/* Instrument screens: animated in a few discrete steps per second (cheap repaints) */
+#cockpit .cp-scroll {
+  animation: cp-scroll 2.4s steps(16) infinite;
+}
+
+#cockpit .cp-flicker {
+  animation: cp-flicker 1.9s steps(1) infinite;
+}
+
+@keyframes cp-scroll {
+  to {
+    transform: translateX(-46px);
+  }
+}
+
+@keyframes cp-flicker {
+  30% {
+    opacity: 0.45;
+  }
+  60% {
+    opacity: 0.95;
+  }
+  80% {
+    opacity: 0.6;
+  }
+}
+
+#cockpit .cp-crt-text {
+  font: 700 7.5px Consolas, monospace;
+  fill: #5dff9a;
+  letter-spacing: 0.06em;
+}
+
+#cockpit .cp-label {
+  font: 700 7px Consolas, monospace;
+  fill: #8a96a8;
+  letter-spacing: 0.14em;
+  text-anchor: middle;
+}
+
+#cockpit .cp-lamp-text {
+  font: 800 6.5px Consolas, monospace;
+  fill: #0a0d12;
+  letter-spacing: 0.08em;
+  text-anchor: middle;
+}
+
+#cockpit .cp-digits {
+  font: 700 11px Consolas, monospace;
+  fill: #ffb020;
+  letter-spacing: 0.18em;
+  text-anchor: middle;
+}
+
+/* On narrow screens the HUD panels cover the dashboard gauges: leave just the panel and canopy */
+@media (max-aspect-ratio: 3/2) {
+  #cockpit .cp-gauge {
+    display: none;
+  }
+}
+
+/* Ultra-wide: the edge-anchored HUD panels move outward over these dashboard meters */
+@media (min-aspect-ratio: 2/1) {
+  #cockpit .cp-std-only {
+    display: none;
+  }
 }

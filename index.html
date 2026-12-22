@@ -2,13 +2,19 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
+  <link rel="icon" href="data:," />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>STAR WARS: Rogue Starfighter — 3D Space Combat</title>
   <link rel="stylesheet" href="./styles.css" />
+  <link rel="modulepreload" href="./vendor/three/three.module.min.js" />
+  <link rel="modulepreload" href="./src/game.js" />
+  <link rel="modulepreload" href="./src/models.js" />
+  <link rel="modulepreload" href="./src/environment.js" />
+  <link rel="modulepreload" href="./src/cockpit.js" />
   <script type="importmap">
     {
       "imports": {
-        "three": "./vendor/three/three.module.js"
+        "three": "./vendor/three/three.module.min.js"
       }
     }
   </script>
@@ -315,6 +321,7 @@
         <div class="menu-actions">
           <button id="btn-start" class="btn-primary">LAUNCH X-WING</button>
           <button id="btn-custom-music" class="btn-secondary" title="Load your own Star Wars theme MP3/OGG/WAV">LOAD THEME MP3</button>
+          <button id="btn-quality" class="btn-secondary" title="Graphics quality (AUTO detects low-end devices). Press ` in flight for the performance overlay.">QUALITY: AUTO</button>
           <input id="music-file-input" type="file" accept="audio/*" class="hidden" />
         </div>
       </div>

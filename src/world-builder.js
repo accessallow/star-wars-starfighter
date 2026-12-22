@@ -151,7 +151,7 @@ export class WorldBuilder {
 
   _createSelectionFrame() {
     const pts = [];
-    for (let i = 0; i <= 16; i++) pts.push(new THREE.Vector3());
+    for (let i = 0; i < 12; i++) pts.push(new THREE.Vector3()); // exactly the 12 corner/tick points drawn
     const geo = new THREE.BufferGeometry().setFromPoints(pts);
     const mat = new THREE.LineBasicMaterial({
       color: 0x3ee6ff,
@@ -182,11 +182,9 @@ export class WorldBuilder {
       [halfW * 0.33, halfH], [-halfW * 0.33, halfH], [-halfW, halfH],
       [-halfW, halfH * 0.33], [-halfW, -halfH * 0.33]
     ];
-    // Resize line loop attribute cleanly if fixed 12 pts
-    if (pos.count !== corners.length) {
-      this._selectionFrame.geometry.setFromPoints(corners.map(() => new THREE.Vector3()));
-    }
-    const attr = this._selectionFrame.geometry.attributes.position;
+    // The frame geometry is created with exactly 12 points (it used to have 17, which re-allocated
+    // 12 Vector3s every frame and left 5 stray vertices at the origin in the line loop)
+    const attr = pos;
     for (let i = 0; i < corners.length; i++) {
       const [az, el] = corners[i];
       const cEl = Math.cos(el);
@@ -574,6 +572,12 @@ export class WorldBuilder {
           let timer = null;
           const stepGif = async () => {
             if (disposed) return;
+            // Only decode + re-upload frames while a visible layer actually shows this GIF
+            const inUse = this.layers.some((l) => l.assetId === assetId && l.visible);
+            if (!inUse) {
+              timer = setTimeout(stepGif, 250);
+              return;
+            }
             if (!document.hidden) {
               try {
                 frameIdx = (frameIdx + 1) % track.frameCount;
@@ -853,7 +857,21 @@ export class WorldBuilder {
     return true;
   }
 
+  /** Debounced: wheel/drag/slider edits fire this many times per second; serialise at most every 300 ms. */
   _saveAutosave() {
+    if (!this._autosaveFlushBound) {
+      this._autosaveFlushBound = () => this._flushAutosave();
+      window.addEventListener('pagehide', this._autosaveFlushBound);
+    }
+    this._autosavePending = true;
+    clearTimeout(this._autosaveTimer);
+    this._autosaveTimer = setTimeout(this._autosaveFlushBound, 300);
+  }
+
+  _flushAutosave() {
+    clearTimeout(this._autosaveTimer);
+    if (!this._autosavePending) return;
+    this._autosavePending = false;
     try {
       localStorage.setItem(AUTOSAVE_STORAGE_KEY, JSON.stringify(this._snapshotState()));
     } catch {

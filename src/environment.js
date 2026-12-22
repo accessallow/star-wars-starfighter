@@ -1,14 +1,22 @@
 import * as THREE from 'three';
-import {
-  createDeathStar,
-  createStarDestroyer,
-  createAsteroid,
-  createPlanet,
-  createSpiralGalaxy,
-  createNebulaDome,
-  createBackdropDome,
-  createSkyBaker
-} from './models.js';
+import { createSpiralGalaxy, createNebulaDome, createBackdropDome } from './models.js';
+
+const ASTEROID_SHAPE_RADII = [6, 9.5, 13, 16.5];
+
+/** Jagged low-poly asteroid shape normalised to unit radius (same noise as the original per-rock mesh). */
+function createUnitAsteroidGeometry(shapeRadius) {
+  const geo = new THREE.IcosahedronGeometry(shapeRadius, 1);
+  const pos = geo.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    const vx = pos.getX(i);
+    const vy = pos.getY(i);
+    const vz = pos.getZ(i);
+    const noise = 0.78 + Math.sin(vx * 0.7 + vy * 1.1) * 0.16 + Math.cos(vz * 0.9) * 0.14;
+    pos.setXYZ(i, (vx * noise) / shapeRadius, (vy * noise) / shapeRadius, (vz * noise) / shapeRadius);
+  }
+  geo.computeVertexNormals();
+  return geo;
+}
 
 export const SECTOR_THEMES = [
   {
@@ -302,10 +310,46 @@ export const SECTOR_THEMES = [
 ];
 
 /**
+ * Loads a pre-baked sky noise texture: raw data, so no colour-space conversion, no mipmaps,
+ * equirectangular (wraps horizontally). Resolves to null if it cannot be loaded.
+ */
+function loadSkyNoiseTexture(path) {
+  const configure = (tex) => {
+    tex.colorSpace = THREE.NoColorSpace;
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.ClampToEdgeWrapping;
+    tex.minFilter = THREE.LinearFilter;
+    tex.magFilter = THREE.LinearFilter;
+    tex.generateMipmaps = false;
+    tex.needsUpdate = true;
+    return tex;
+  };
+  const viaImage = () =>
+    new Promise((resolve) => {
+      new THREE.TextureLoader().load(path, (tex) => resolve(configure(tex)), undefined, () => resolve(null));
+    });
+  if (typeof createImageBitmap !== 'function') return viaImage();
+  return fetch(path)
+    .then((res) => {
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return res.blob();
+    })
+    .then((blob) => createImageBitmap(blob, { imageOrientation: 'flipY', colorSpaceConversion: 'none', premultiplyAlpha: 'none' }))
+    .then((bitmap) => {
+      const tex = new THREE.Texture(bitmap);
+      tex.flipY = false; // already flipped by createImageBitmap
+      return configure(tex);
+    })
+    .catch(viaImage);
+}
+
+/**
  * Sets up the Star Wars orbital battlefield with 13 painted panoramic sectors,
  * deep-space galaxies, 360-degree nebulae, distant stars, and asteroids.
  */
-export function buildSpaceEnvironment(scene, renderer = null) {
+export function buildSpaceEnvironment(scene, renderer = null, options = {}) {
+  const starCount = options.starCount ?? 4200;
+  const preloadAllInBackground = options.preloadAllBackdrops ?? true;
   scene.background = new THREE.Color(0x02040a);
   scene.fog = new THREE.FogExp2(0x02040a, 0.00018);
 
@@ -323,7 +367,7 @@ export function buildSpaceEnvironment(scene, renderer = null) {
 
   // Starfield (multi-color stars + dense tilted galactic Milky Way band)
   const starGeo = new THREE.BufferGeometry();
-  const starCount = 4200;
+  const bandCount = Math.round(starCount * (1300 / 4200));
   const positions = new Float32Array(starCount * 3);
   const colors = new Float32Array(starCount * 3);
 
@@ -339,7 +383,7 @@ export function buildSpaceEnvironment(scene, renderer = null) {
     const r = 1850 + Math.random() * 2100;
     const theta = Math.random() * Math.PI * 2;
     let phi;
-    if (i < 1300) {
+    if (i < bandCount) {
       // Concentrated galactic plane band tilted across the sky
       const bandTilt = (Math.random() - 0.5) * 0.28;
       phi = Math.PI / 2 + bandTilt + Math.sin(theta) * 0.42;
@@ -375,16 +419,27 @@ export function buildSpaceEnvironment(scene, renderer = null) {
   // Deep-space container centered on camera: painted backdrop dome + 360 nebula + flank galaxies
   const deepSpaceGroup = new THREE.Group();
 
-  const backdropDome = createBackdropDome(9000);
-  deepSpaceGroup.add(backdropDome);
-
-  // Seamless 360-degree domain-warped FBM nebula sky-dome (baked once per stage for zero per-frame noise cost)
+  // Seamless 360-degree nebula. Not added to the scene: the backdrop dome draws it in its own pass
+  // (one full-screen pass instead of two). Its uniforms, rotation and intensity still control it.
   const nebulaDome = createNebulaDome(8200);
   nebulaDome.material.uniforms.uIntensity.value = 0.16;
-  nebulaDome.renderOrder = -15;
-  deepSpaceGroup.add(nebulaDome);
 
-  const skyBaker = createSkyBaker(renderer, backdropDome, nebulaDome);
+  const backdropDome = createBackdropDome(9000, nebulaDome);
+  deepSpaceGroup.add(backdropDome);
+
+  // The sky domes' FBM noise is pre-baked into two small textures (tools/bake-sky-noise.html) instead
+  // of being compiled into and evaluated by shaders on the player's GPU. Until they arrive the nebula
+  // is hidden and atmospheric skies show their plain colour gradient.
+  loadSkyNoiseTexture('./assets/sky/nebula-noise.png').then((tex) => {
+    if (!tex) return;
+    nebulaDome.material.uniforms.uNoise.value = tex;
+    nebulaDome.material.uniforms.uHasNoise.value = 1.0;
+  });
+  loadSkyNoiseTexture('./assets/sky/atmo-noise.png').then((tex) => {
+    if (!tex) return;
+    backdropDome.material.uniforms.uAtmoNoise.value = tex;
+    backdropDome.material.uniforms.uHasAtmoNoise.value = 1.0;
+  });
 
   const galaxies = [
     { core: '#ffe8b8', arm: '#66b8ff', size: 280, pos: [-6800, 2200, 4200], rot: [0.55, 0.3, 0.2] },
@@ -425,29 +480,36 @@ export function buildSpaceEnvironment(scene, renderer = null) {
 
   scene.add(deepSpaceGroup);
 
-  // Kept hidden for API compatibility with warp scaling helpers
+  // Empty placeholders kept for API compatibility with warp scaling helpers.
+  // (The Death Star, Star Destroyers and procedural planet were always hidden, but cost
+  //  2048x1024 canvas painting + geometry at every page load. They are no longer built.)
   const deathStarGroup = new THREE.Group();
   deathStarGroup.visible = false;
-  const deathStar = createDeathStar();
-  deathStarGroup.add(deathStar);
-  const isd1 = createStarDestroyer();
-  const isd2 = createStarDestroyer();
-  deathStarGroup.add(isd1, isd2);
   scene.add(deathStarGroup);
+  const planets = {};
 
-  const planets = {
-    gas_giant: createPlanet('gas_giant', 500)
-  };
-  Object.values(planets).forEach((p) => {
-    p.visible = false;
-    scene.add(p);
+  // Asteroid field around combat arena.
+  // Rendered as 4 InstancedMeshes (one per rock shape) with ONE shared material instead of
+  // 42 meshes/materials. `ast.mesh` is a lightweight transform proxy (position/rotation/scale/
+  // visible) whose matrix is copied into the instanced buffer right before each render.
+  const asteroidMaterial = new THREE.MeshStandardMaterial({
+    color: 0x5c5752,
+    roughness: 0.92,
+    metalness: 0.08,
+    flatShading: true
   });
-
-  // Asteroid field around combat arena
+  const ASTEROID_COUNT = 42;
+  const shapeBuckets = ASTEROID_SHAPE_RADII.map((r) => ({ geo: createUnitAsteroidGeometry(r), members: [] }));
   const asteroids = [];
-  for (let i = 0; i < 42; i++) {
+  for (let i = 0; i < ASTEROID_COUNT; i++) {
     const radius = 5 + Math.random() * 13;
-    const mesh = createAsteroid(radius);
+    let shape = 0;
+    for (let k = 1; k < ASTEROID_SHAPE_RADII.length; k++) {
+      if (Math.abs(ASTEROID_SHAPE_RADII[k] - radius) < Math.abs(ASTEROID_SHAPE_RADII[shape] - radius)) shape = k;
+    }
+    const mesh = new THREE.Object3D();
+    mesh.userData.baseRadius = radius;
+    mesh.material = asteroidMaterial;
 
     const dist = 180 + Math.random() * 480;
     const angle = Math.random() * Math.PI * 2;
@@ -456,7 +518,7 @@ export function buildSpaceEnvironment(scene, renderer = null) {
     mesh.position.set(Math.cos(angle) * dist, y, Math.sin(angle) * dist);
     mesh.rotation.set(Math.random() * Math.PI, Math.random() * Math.PI, 0);
 
-    scene.add(mesh);
+    shapeBuckets[shape].members.push(mesh);
     asteroids.push({
       mesh,
       radius: radius * 0.92,
@@ -470,11 +532,44 @@ export function buildSpaceEnvironment(scene, renderer = null) {
     });
   }
 
+  const asteroidInstances = shapeBuckets.map((bucket) => {
+    const inst = new THREE.InstancedMesh(bucket.geo, asteroidMaterial, Math.max(1, bucket.members.length));
+    inst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    inst.count = bucket.members.length;
+    inst.frustumCulled = false;
+    scene.add(inst);
+    return { inst, members: bucket.members };
+  });
+  const _astScale = new THREE.Vector3();
+  const _astMatrix = new THREE.Matrix4();
+  const _zeroMatrix = new THREE.Matrix4().makeScale(0, 0, 0);
+  function syncAsteroids() {
+    for (const { inst, members } of asteroidInstances) {
+      for (let k = 0; k < members.length; k++) {
+        const proxy = members[k];
+        if (proxy.visible) {
+          _astScale.copy(proxy.scale).multiplyScalar(proxy.userData.baseRadius);
+          _astMatrix.compose(proxy.position, proxy.quaternion, _astScale);
+          inst.setMatrixAt(k, _astMatrix);
+        } else {
+          inst.setMatrixAt(k, _zeroMatrix);
+        }
+      }
+      inst.instanceMatrix.needsUpdate = true;
+    }
+  }
+  // Copy proxy transforms into the instance buffers right before every render of this scene
+  // (runs before the renderer uploads geometry, so there is no frame of latency).
+  const prevSceneBeforeRender = scene.onBeforeRender;
+  scene.onBeforeRender = function (...args) {
+    syncAsteroids();
+    return prevSceneBeforeRender.apply(this, args);
+  };
+
   // Texture cache + random non-repeating shuffle-bag across all 13 backgrounds
   const texLoader = new THREE.TextureLoader();
   const texCache = new Map();
   const resolvedTextures = new Map();
-  let settledCount = 0;
   let remainingPool = [];
   let lastThemeIdx = -1;
   let activeThemeIdx = 0;
@@ -484,32 +579,68 @@ export function buildSpaceEnvironment(scene, renderer = null) {
   let currentBackdropYaw = 0;
   let starOpacityOverride = null;
 
-  function loadBackdropTexture(imagePath) {
-    if (texCache.has(imagePath)) return texCache.get(imagePath);
-    const promise = new Promise((resolve) => {
+  // Textures that currently hold GPU memory. Only the active backdrop and the queued next one
+  // are kept resident (~5.4 MB each); everything else is released (~97 MB when all 18 were resident).
+  const gpuResident = new Set();
+  // Decoded backdrops kept in RAM (~4 MB each as ImageBitmaps), least recently used evicted first.
+  // Current + queued + two recent ones, so flipping between sectors in the simulator stays instant.
+  const MAX_DECODED_BACKDROPS = 4;
+
+  function configureBackdropTexture(tex) {
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.wrapS = THREE.ClampToEdgeWrapping;
+    tex.wrapT = THREE.ClampToEdgeWrapping;
+    tex.minFilter = THREE.LinearMipmapLinearFilter;
+    tex.magFilter = THREE.LinearFilter;
+    tex.needsUpdate = true;
+    return tex;
+  }
+
+  // Preferred path: fetch + createImageBitmap decodes AND flips the JPEG off the main thread, so the
+  // GPU upload is a straight copy. Uploading an <img> with three.js's default flipY made Chrome redo
+  // that work synchronously: ~30 ms on an Iris Xe, on the first frame of play and at every jump.
+  async function loadBackdropBitmap(imagePath) {
+    const res = await fetch(imagePath);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const bitmap = await createImageBitmap(await res.blob(), { imageOrientation: 'flipY' });
+    const tex = new THREE.Texture(bitmap);
+    tex.flipY = false; // already flipped by createImageBitmap
+    return configureBackdropTexture(tex);
+  }
+
+  // Fallback for browsers without createImageBitmap options (older Safari).
+  function loadBackdropImage(imagePath) {
+    return new Promise((resolve, reject) => {
       texLoader.load(
         imagePath,
         (tex) => {
-          tex.colorSpace = THREE.SRGBColorSpace;
-          tex.wrapS = THREE.ClampToEdgeWrapping;
-          tex.wrapT = THREE.ClampToEdgeWrapping;
-          tex.minFilter = THREE.LinearMipmapLinearFilter;
-          tex.magFilter = THREE.LinearFilter;
-          tex.needsUpdate = true;
-          if (renderer && typeof renderer.initTexture === 'function') {
-            renderer.initTexture(tex);
-          }
-          resolvedTextures.set(imagePath, tex);
-          settledCount += 1;
-          resolve(tex);
+          configureBackdropTexture(tex);
+          const img = tex.image;
+          const done = () => resolve(tex);
+          if (img && typeof img.decode === 'function') img.decode().then(done, done);
+          else done();
         },
         undefined,
-        () => {
-          settledCount += 1;
-          resolve(null);
-        }
+        reject
       );
     });
+  }
+
+  function loadBackdropTexture(imagePath) {
+    if (texCache.has(imagePath)) return texCache.get(imagePath);
+    const viaBitmap = typeof createImageBitmap === 'function'
+      ? loadBackdropBitmap(imagePath).catch(() => loadBackdropImage(imagePath))
+      : loadBackdropImage(imagePath);
+    const promise = viaBitmap.then(
+      (tex) => {
+        resolvedTextures.set(imagePath, tex);
+        return tex;
+      },
+      () => {
+        texCache.delete(imagePath); // allow a retry later
+        return null;
+      }
+    );
     texCache.set(imagePath, promise);
     return promise;
   }
@@ -539,6 +670,59 @@ export function buildSpaceEnvironment(scene, renderer = null) {
   queuedThemeIdx = drawRandomThemeIdx();
   loadBackdropTexture(SECTOR_THEMES[queuedThemeIdx].image);
 
+  /**
+   * Release GPU copies of backdrops that are neither displayed nor queued next, and forget the
+   * least recently used decoded images beyond MAX_DECODED_BACKDROPS (they are re-fetched from the
+   * HTTP cache and re-decoded off-thread if that sector comes up again).
+   */
+  function trimBackdropGpu() {
+    const current = backdropDome.material.uniforms.uMap.value;
+    const queuedPath = queuedThemeIdx >= 0 ? SECTOR_THEMES[queuedThemeIdx].image : null;
+    for (const [path, tex] of resolvedTextures) {
+      if (tex === current || path === queuedPath) continue;
+      if (gpuResident.has(tex)) {
+        tex.dispose(); // GPU memory only; the decoded image stays cached for a later re-upload
+        gpuResident.delete(tex);
+      }
+    }
+    if (current) gpuResident.add(current);
+
+    let excess = resolvedTextures.size - MAX_DECODED_BACKDROPS;
+    for (const [path, tex] of resolvedTextures) {
+      if (excess <= 0) break;
+      if (tex === current || path === queuedPath) continue;
+      tex.dispose();
+      if (tex.image && typeof tex.image.close === 'function') tex.image.close();
+      resolvedTextures.delete(path);
+      texCache.delete(path);
+      excess -= 1;
+    }
+  }
+
+  /** Mark a decoded backdrop as most recently used (Map order is the LRU order). */
+  function touchBackdrop(path) {
+    const tex = resolvedTextures.get(path);
+    if (tex) {
+      resolvedTextures.delete(path);
+      resolvedTextures.set(path, tex);
+    }
+    return tex;
+  }
+
+  /**
+   * Uploads the queued next sector's backdrop to the GPU now (call at a calm moment,
+   * e.g. when the hyperspace jump starts) so the sector swap itself never stalls.
+   */
+  function prepareQueuedBackdrop() {
+    if (queuedThemeIdx < 0) return;
+    const path = SECTOR_THEMES[queuedThemeIdx].image;
+    const tex = resolvedTextures.get(path);
+    if (tex && renderer && typeof renderer.initTexture === 'function' && !gpuResident.has(tex)) {
+      renderer.initTexture(tex);
+      gpuResident.add(tex);
+    }
+  }
+
   function applyTheme(theme, shipYaw = 0, shipPos = new THREE.Vector3(0, 0, 120), waveNum = 1) {
     currentTheme = theme;
     starOpacityOverride = null;
@@ -565,7 +749,6 @@ export function buildSpaceEnvironment(scene, renderer = null) {
       bdUniforms.uCloudDensity.value = theme.cloudDensity ?? 0.55;
       bdUniforms.uAuroraTint.value.setHex(theme.auroraTint ?? 0x38cfa0);
       bdUniforms.uAuroraStrength.value = theme.auroraStrength ?? 0.0;
-      skyBaker.bakeAtmo();
     }
     currentBackdropYaw = shipYaw;
     backdropDome.rotation.set(0, shipYaw, 0);
@@ -577,7 +760,6 @@ export function buildSpaceEnvironment(scene, renderer = null) {
     const nebInt = isAtmo ? 0.0 : 0.16;
     nebUniforms.uIntensity.value = nebInt;
     nebulaDome.visible = nebInt > 0.001;
-    if (nebulaDome.visible) skyBaker.bakeNebula();
     nebulaDome.rotation.y = shipYaw + Math.PI;
 
     galaxyMeshes.forEach((g) => {
@@ -595,16 +777,20 @@ export function buildSpaceEnvironment(scene, renderer = null) {
 
     const token = ++activeLoadToken;
     if (resolvedTextures.has(theme.image)) {
-      bdUniforms.uMap.value = resolvedTextures.get(theme.image);
+      bdUniforms.uMap.value = touchBackdrop(theme.image);
       bdUniforms.uHasMap.value = 1.0;
+      trimBackdropGpu();
     } else {
       bdUniforms.uHasMap.value = 0.0;
       loadBackdropTexture(theme.image).then((tex) => {
         if (token !== activeLoadToken || !tex) return;
         bdUniforms.uMap.value = tex;
         bdUniforms.uHasMap.value = 1.0;
+        trimBackdropGpu();
       });
     }
+
+    asteroidMaterial.color.setHex(theme.asteroidColor);
 
     // Hide space asteroids inside atmospheric sky fights; scatter outside forward corridor in space stages
     const driftSpeed = waveNum <= 2 ? 0 : Math.min(14, (waveNum - 2) * 3.0);
@@ -619,7 +805,6 @@ export function buildSpaceEnvironment(scene, renderer = null) {
       }
       ast.destroyed = false;
       ast.mesh.visible = true;
-      ast.mesh.material.color.setHex(theme.asteroidColor);
       if (driftSpeed > 0) {
         ast.vel
           .set(Math.random() - 0.5, (Math.random() - 0.5) * 0.5, Math.random() - 0.5)
@@ -664,6 +849,7 @@ export function buildSpaceEnvironment(scene, renderer = null) {
     return applyTheme(theme, shipYaw, shipPos, waveNum);
   }
 
+  const _fadeColor = new THREE.Color();
   function setWarpFade(alpha) {
     const clamped = Math.max(0, Math.min(1, alpha));
     const isAtmo = Boolean(currentTheme.atmosphere);
@@ -677,7 +863,8 @@ export function buildSpaceEnvironment(scene, renderer = null) {
       });
     }
     if (isAtmo) {
-      scene.fog.color.setHex(0x02040a).lerp(new THREE.Color(currentTheme.bg), clamped);
+      _fadeColor.setHex(currentTheme.bg);
+      scene.fog.color.setHex(0x02040a).lerp(_fadeColor, clamped);
       scene.background.copy(scene.fog.color);
     }
   }
@@ -717,10 +904,12 @@ export function buildSpaceEnvironment(scene, renderer = null) {
     if (o.renderMode !== undefined && bdUniforms.uRenderMode) {
       bdUniforms.uRenderMode.value = o.renderMode;
       if (bdUniforms.uMap.value) {
-        bdUniforms.uMap.value.wrapS = o.renderMode > 0.5 && o.renderMode < 1.5
-          ? THREE.RepeatWrapping
-          : THREE.ClampToEdgeWrapping;
-        bdUniforms.uMap.value.needsUpdate = true;
+        const wrap = o.renderMode > 0.5 && o.renderMode < 1.5 ? THREE.RepeatWrapping : THREE.ClampToEdgeWrapping;
+        // Only re-upload (5+ MB + mipmaps) when the wrap mode actually changes
+        if (bdUniforms.uMap.value.wrapS !== wrap) {
+          bdUniforms.uMap.value.wrapS = wrap;
+          bdUniforms.uMap.value.needsUpdate = true;
+        }
       }
     }
     if (o.spanAz !== undefined && bdUniforms.uSpanAz) bdUniforms.uSpanAz.value = o.spanAz;
@@ -749,28 +938,9 @@ export function buildSpaceEnvironment(scene, renderer = null) {
     if (o.cloudDensity !== undefined) bdUniforms.uCloudDensity.value = o.cloudDensity;
     if (o.auroraTint !== undefined) bdUniforms.uAuroraTint.value.set(o.auroraTint);
     if (o.auroraStrength !== undefined) bdUniforms.uAuroraStrength.value = o.auroraStrength;
-    if (
-      bdUniforms.uAtmosphere.value > 0.5 &&
-      (o.atmosphere !== undefined ||
-        o.atmoTop !== undefined ||
-        o.atmoMid !== undefined ||
-        o.leftHoriz !== undefined ||
-        o.rightHoriz !== undefined ||
-        o.atmoGround !== undefined ||
-        o.cloudLight !== undefined ||
-        o.cloudDark !== undefined ||
-        o.cloudDensity !== undefined ||
-        o.auroraTint !== undefined ||
-        o.auroraStrength !== undefined)
-    ) {
-      skyBaker.bakeAtmo();
-    }
     if (o.nebulaIntensity !== undefined) {
       nebulaDome.material.uniforms.uIntensity.value = o.nebulaIntensity;
       nebulaDome.visible = o.nebulaIntensity > 0.001;
-      if (nebulaDome.visible && nebulaDome.material.uniforms.uHasBakedNebula.value < 0.5) {
-        skyBaker.bakeNebula();
-      }
     }
     if (o.starOpacity !== undefined) {
       starOpacityOverride = o.starOpacity;
@@ -793,9 +963,27 @@ export function buildSpaceEnvironment(scene, renderer = null) {
     }
   }
 
-  // Show a painted backdrop immediately on initial menu load and preload all 18 assets
+  // Show a painted backdrop immediately on initial menu load. Other sectors are fetched lazily
+  // (the queued next sector is always loaded one sector ahead); on capable devices the rest are
+  // downloaded in idle time into the HTTP cache only (no decode, no GPU upload, no RAM held).
   setSector(1, 0);
-  const preloadAllPromise = Promise.all(SECTOR_THEMES.map((t) => loadBackdropTexture(t.image)));
+  // The sector LAUNCH will show is the one queued now: upload it while the menu is idle,
+  // not on the first frame of play.
+  loadBackdropTexture(SECTOR_THEMES[queuedThemeIdx].image).then(() => setTimeout(prepareQueuedBackdrop, 0));
+  let preloadAllPromise = null;
+  const preloadAll = () => {
+    if (!preloadAllPromise) {
+      preloadAllPromise = SECTOR_THEMES.reduce(
+        (chain, t) => chain.then(() => fetch(t.image).then((r) => r.blob()).catch(() => null)),
+        Promise.resolve()
+      );
+    }
+    return preloadAllPromise;
+  };
+  if (preloadAllInBackground) {
+    const idle = window.requestIdleCallback || ((cb) => setTimeout(cb, 1));
+    setTimeout(() => idle(() => preloadAll()), 5000);
+  }
 
   return {
     stars,
@@ -804,11 +992,14 @@ export function buildSpaceEnvironment(scene, renderer = null) {
     nebulaDome,
     galaxyMeshes,
     mustafarGalaxyGroup,
-    deathStar,
+    deathStar: null,
     deathStarGroup,
-    starDestroyers: [isd1, isd2],
+    starDestroyers: [],
     planets,
     asteroids,
+    asteroidMaterial,
+    syncAsteroids,
+    prepareQueuedBackdrop,
     sun,
     rimLight,
     ambient,
@@ -819,8 +1010,7 @@ export function buildSpaceEnvironment(scene, renderer = null) {
     setCustomBackdropUrl,
     applyLiveOverrides,
     setWarpFade,
-    preloadAllBackdrops: () => preloadAllPromise,
-    areAllBackdropsReady: () => settledCount >= SECTOR_THEMES.length,
+    preloadAllBackdrops: () => preloadAll(),
     isCurrentBackdropReady: () => {
       const img = SECTOR_THEMES[activeThemeIdx].image;
       return resolvedTextures.has(img) && backdropDome.material.uniforms.uHasMap.value > 0.5;

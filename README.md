@@ -51,7 +51,12 @@ A browser-playable 3D Star Wars space combat game built with **HTML5**, **Three.
 - **Quad Continuous Lasers & Targeting**: Continuous quad wingtip blaster beams with **Auto-Targeting (`T`)**, **Focus Lock (`Z`)**, and target cycling (`Tab`).
 - **Stackable Laser Boost Overcharge**: Drops as a glowing blue-white twin-gyro crystal spire with an audio chime. Overcharges lasers to 3× damage with widened lock/hit tolerance, shatters small meteoroids cleanly without blocking targets behind them, sparks heavier blue-white plasma explosions with snappier overcharged blaster audio, outlines the X-Wing in an electric blue glow, and displays a draining battery timer HUD (persists across hyperspace warps; stacks `+3s` up to `10s` max).
 - **Proton Torpedoes & Meteoroid Physics**: Auto-recharging locking proton torpedoes (`RMB` / `X` / `R`) destroy small meteoroids on impact and deflect large ones; continuous laser fire also pushes and tumbles meteoroids off course.
-- **Jedi Blast Wave (`J`)**: Completing every 5 stages grants 1 charge (accumulating up to `3`). Launches a bright Patronus sky-blue front-hemisphere Force shockwave that radiates outward on the Tactical Scanner, induces 1 second of randomized electrical malfunctions across enemy ships before detonating them, shatters small meteoroids, and jumps to hyperspace 1 second after clearing the sector.
+- **Jedi Blast Wave (`J`)**: Completing every 5 stages grants 1 charge (accumulating up to `3`). Launches a bright Patronus sky-blue front-hemisphere Force shockwave that radiates outward on the Tactical Scanner, induces 1 second of randomized electrical malfunctions across enemy ships before detonating them, shatters small meteoroids, and jumps to hyperspace 1 second after clearing the sector. Launching it dissolves every enemy bolt and missile in flight, enemies cannot fire again until the next wave, and the X-Wing is invulnerable until that wave begins.
+- **Deflector Shields**: While shields are up, shots that reach the X-Wing flare on a shield bubble at the point of impact, with a ripple spreading across it, instead of striking the hull.
+- **Cockpit Instruments**: In cockpit view (`C`), a canopy frame and an instrument panel surround the view: live velocity, thrust, laser-power and deflector gauges, indicator lights and switches, with the shield/weapons readouts and tactical scanner set into the dashboard. The frame jolts when you take hits.
+- **Explosions**: Layered blasts with a white-hot flash, a turbulent fireball cooling from yellow through orange to deep red, billowing smoke that lingers, motion-streaked sparks, embers, tumbling debris and a shockwave ring; bombers and Vader's TIE ripple with secondary detonations. Their sound (`assets/audio/explosion.wav`: a crack, a churning distorted roar, a deep rumble, chained secondary bursts, debris crackle and a reverb tail) is varied slightly in pitch each time, played deeper for bigger ships, placed left/right and muffled by distance.
+- **Fair Fights**: Only TIEs on your screen can hit you. Ships out of view still fire now and then, but those bolts are near misses that streak past and can't do damage.
+- **Weapons Fire**: TIE blaster bolts glow with a white-hot core and fade along their tail, with a muzzle flash when fired, and hits throw glowing streak sparks; proton torpedoes burn with a pulsing core, a rotating starburst corona and a ribbon trail.
 - **18 Painted Sectors (13 Deep Space + 5 Atmospheric Skies)**: Preloaded 16:9 vistas spanning **13 orbital worlds** (*Kessel Maelstrom*, *Endor Binary Orbit*, *Geonosis Ringed Sector*, *Exegol Storm Nebula*, *Kuat Orbital Shipyard*, *Tatooine Binary Suns*, *Kamino Tempest Orbit*, *Coruscant Core Orbit*, *Dathomir Blood Nebula*, *Unknown Regions Ice Belt*, *Peridia Shattered World*, *Mon Cala Reef Orbit*, and *Umbara Shadow Sector*) plus **5 atmospheric planetary dogfights** (*Bespin — Cloud City Sunset*, *Coruscant — Upper Skyways Dusk*, *Scarif — Shield Gate Sky*, *Hoth — Polar Aurora Sky*, and *Mustafar — Volcanic Spire Sky* featuring red stars and distant crimson galaxies). Seamless 360° sky gradients and deep-space fills blend around the frame; between waves, your X-Wing aligns toward open stars or climbs through the upper atmosphere (`BREAKING ATMOSPHERE`) before jumping straight into the next sector's dogfight.
 - **Tactical HUD, Graphic Controls & Stage Scaling**: Real-time `X` / `Y` / `Z` coordinate rulers along viewport edges, top heading compass (`HDG`), tactical 3D scanner radar, offscreen target arrows, visual control cards on the launch screen, and stage-scaled weapon power against agile flanking/evasive Imperial squadrons.
 - **Dynamic Soundtrack & Web Audio SFX**: Synthesized X-wing laser pulses, TIE screeches, torpedo launches, multi-layered explosions, hyperspace boom, and background music playback (`assets/star_wars_theme.mp3` or custom uploaded audio).
@@ -81,6 +86,30 @@ A browser-playable 3D Star Wars space combat game built with **HTML5**, **Three.
 
 ---
 
+## Performance & Low-End Devices
+
+The game picks a **graphics quality tier** automatically (`HIGH` / `MEDIUM` / `LOW`) from the GPU, CPU cores and memory, and keeps adjusting the render resolution if frames stay slow (changes are applied at calm moments such as a hyperspace jump).
+
+- **Change it:** the `QUALITY` button on the launch screen (saved in the browser), or add `?quality=low|medium|high` to the URL.
+- **Performance overlay:** press **`` ` ``** (backquote) in flight, or open the page with `?perf`, to see FPS, frame time, draw calls, triangles, GPU memory objects, particles and the current pixel ratio.
+- **LOW** turns off MSAA and dynamic point lights, caps the pixel ratio at 1.0, halves particle counts, throttles the radar and menu redraws, and removes CSS blur and drop shadows.
+
+Under the hood:
+- Lights are a fixed budget, created once, so shaders never recompile mid-fight.
+- Every shader is compiled on the menu screen.
+- Explosions, sparks and debris are pooled and instanced.
+- Ships share merged geometry, and asteroids are instanced.
+- Only the current and next sector backdrops are kept on the GPU, and at most four stay decoded in memory.
+- Backdrops are decoded and flipped off the main thread (`createImageBitmap`), so uploading one is a straight copy.
+- The HUD, music and first sector backdrop are prepared while the menu is idle, so pressing LAUNCH doesn't stall.
+- The GPU name is remembered between visits, so the quality tier is picked without opening a second WebGL context.
+- The sky's procedural noise (nebula clouds, atmospheric cloud wisps and aurora rays) only depends on direction, so it is pre-baked into two small textures in `assets/sky/` instead of being compiled and evaluated on the player's GPU, and the nebula is drawn in the same full-screen pass as the backdrop. To regenerate the textures, open `tools/bake-sky-noise.html` through the dev server, then run `node tools/optimize-png.mjs assets/sky/*.png`.
+- The HUD status bars animate with compositor transforms, not widths, so they no longer re-run page layout every frame.
+
+`vendor/three/three.module.min.js` is a minified single-file build of the vendored three.js. Rebuild it with `npm install && npm run build:three` after updating three.js.
+
+---
+
 ## Project Structure
 
 ```text
@@ -89,8 +118,10 @@ star-wars-starfighter/
 ├── styles.css          # HUD, reticle, battery indicator, and menu styling
 ├── server.py           # Local no-cache Python HTTP dev server
 ├── package.json        # Three.js dependency metadata
+├── tools/
+│   └── build-three.mjs # Builds the minified single-file three.js bundle
 ├── vendor/
-│   └── three/          # Self-contained ES module build for static hosting
+│   └── three/          # Self-contained ES module build for static hosting (+ minified bundle)
 ├── assets/
 │   ├── backgrounds/    # 18 painted 16:9 space & atmospheric backdrop textures
 │   ├── gameplay.gif
@@ -104,6 +135,9 @@ star-wars-starfighter/
     ├── models.js       # Procedural 3D X-Wing, TIEs, planets, galaxies, power-ups
     ├── environment.js  # Space skybox, planetary sectors, asteroid fields
     ├── hud.js          # Tactical radar, target brackets, X/Y/Z coordinate rulers
+    ├── cockpit.js      # Cockpit-view canopy frame and instrument panel (SVG)
+    ├── fx.js           # Pooled/instanced VFX (particles, debris, explosions), light pool, mesh merging
+    ├── quality.js      # Quality tiers, low-end detection, adaptive resolution
     └── audio.js        # Web Audio API sound effects & soundtrack playback
 ```
 

@@ -2,6 +2,9 @@
  * Procedural Web Audio synthesizer for Star Wars starfighter sound effects.
  * Works completely offline with zero external audio assets.
  */
+const MAX_EXPLOSION_VOICES = 6;
+const MAX_TIE_LASER_VOICES = 8;
+
 export class SoundEngine {
   constructor() {
     this.ctx = null;
@@ -23,6 +26,29 @@ export class SoundEngine {
     this.noiseBuffer = null;
   }
 
+  /**
+   * Creates the AudioContext + graph ahead of the first user gesture (it starts suspended and is
+   * resumed by init() on the LAUNCH click), so the slow audio-device open happens during the menu.
+   */
+  prepare() {
+    if (this.ctx) return;
+    try {
+      this._building = true;
+      this.init();
+    } catch {
+      // ignore: init() will retry on the user gesture
+    } finally {
+      this._building = false;
+    }
+    // Point the music element at the first track now, so loading the file and setting up the decoder
+    // happen during the menu instead of in the first frames after LAUNCH. startMusic() sees the same
+    // URL and only has to call play().
+    if (!this.currentTrackUrl) {
+      this.currentTrackUrl = this._pickTrackForWave(1);
+      this.musicAudio.src = this.currentTrackUrl;
+    }
+  }
+
   init() {
     if (this.ctx) {
       if (this.ctx.state !== 'running') {
@@ -35,7 +61,7 @@ export class SoundEngine {
     if (!AudioCtx) return;
 
     this.ctx = new AudioCtx();
-    if (this.ctx.state === 'suspended') {
+    if (this.ctx.state === 'suspended' && !this._building) {
       this.ctx.resume().catch(() => {});
     }
 
@@ -53,6 +79,7 @@ export class SoundEngine {
     compressor.connect(this.ctx.destination);
 
     this.noiseBuffer = this._createNoiseBuffer(1.5);
+    this._loadExplosionSound();
     this._setupSpringReverb();
     this._setupEngineHum();
     this._checkLocalStarWarsTheme();
@@ -221,12 +248,28 @@ export class SoundEngine {
     }
     const now = this.ctx.currentTime;
     if (this.muted || !active) {
-      this.engineGain.gain.setTargetAtTime(0, now, 0.08);
+      if (this._engineLastGain !== 0) {
+        this.engineGain.gain.setTargetAtTime(0, now, 0.08);
+        this._engineLastGain = 0;
+        this._engineLastFreq = undefined;
+      }
       return;
     }
     const clampedRatio = Math.max(0, Math.min(1.5, speedRatio));
     const baseFreq = 64 + clampedRatio * 34 + (isBoosting ? 28 : 0);
     const targetGain = 0.012 + clampedRatio * 0.012 + (isBoosting ? 0.022 : 0);
+    // Only schedule new automation when the target actually moved (was 3 events every frame)
+    if (
+      this._engineLastFreq !== undefined &&
+      Math.abs(baseFreq - this._engineLastFreq) < 0.25 &&
+      Math.abs(targetGain - this._engineLastGain) < 0.0002 &&
+      now - this._engineLastTime < 0.5
+    ) {
+      return;
+    }
+    this._engineLastFreq = baseFreq;
+    this._engineLastGain = targetGain;
+    this._engineLastTime = now;
     this.engineOsc1.frequency.setTargetAtTime(baseFreq, now, 0.08);
     this.engineOsc2.frequency.setTargetAtTime(baseFreq * 1.49, now, 0.08);
     this.engineGain.gain.setTargetAtTime(targetGain, now, 0.08);
@@ -322,6 +365,10 @@ export class SoundEngine {
   playTieLaser() {
     if (!this._ensureReady()) return;
     const now = this.ctx.currentTime;
+    // Cap overlapping TIE blaster voices (a full armada firing bursts can stack dozens)
+    this._tieLaserEnds = (this._tieLaserEnds || []).filter((t) => t > now);
+    if (this._tieLaserEnds.length >= MAX_TIE_LASER_VOICES) return;
+    this._tieLaserEnds.push(now + 0.27);
 
     // Classic TIE Fighter twin-ion laser: nasal high-Q bandpass sweep + detuned sawtooth pair
     const osc1 = this.ctx.createOscillator();
@@ -430,84 +477,235 @@ export class SoundEngine {
     osc.stop(now + (locked ? 0.17 : 0.09));
   }
 
-  playExplosion(scale = 1) {
-    if (!this._ensureReady() || !this.noiseBuffer) return;
-    const now = this.ctx.currentTime;
-    const duration = Math.min(1.65, 0.95 + scale * 0.35);
+  /**
+   * Loads the chosen explosion recording (assets/audio/explosion.wav, made with the generator below).
+   * Falls back to generating variants if the file cannot be loaded.
+   */
+  _loadExplosionSound() {
+    if (this._explosionLoad) return;
+    this._explosionLoad = fetch('./assets/audio/explosion.wav')
+      .then((res) => {
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        return res.arrayBuffer();
+      })
+      .then((data) => new Promise((resolve, reject) => this.ctx.decodeAudioData(data, resolve, reject)))
+      .then((buffer) => {
+        this._explosionBank = [buffer];
+      })
+      .catch(() => this._renderExplosionBank());
+  }
 
-    // Subtle soft-clipping waveshaper for cinematic analog Star Wars grit
-    const shaper = this.ctx.createWaveShaper();
-    const curve = new Float32Array(256);
-    for (let i = 0; i < 256; i++) {
-      const x = (i * 2) / 256 - 1;
-      curve[i] = Math.tanh(x * 1.8);
+  /**
+   * Generates explosion sounds (OfflineAudioContext: off the main thread, once).
+   * Each variant: a sharp broadband crack, a distorted noise roar whose brightness falls while its
+   * loudness churns irregularly (turbulence, not a clean percussive decay), a deep noise rumble (no
+   * pitched oscillator, which is what made the old blast sound like a drum), one or two chained
+   * secondary bursts, burning-debris crackle, and a reverb tail for size.
+   */
+  _renderExplosionBank() {
+    if (this._explosionBankPromise || typeof OfflineAudioContext === 'undefined') return;
+    const sr = this.ctx.sampleRate;
+    const renderOne = () => {
+      const dur = 3.2;
+      const off = new OfflineAudioContext(2, Math.ceil(sr * dur), sr);
+      const rand = (lo, hi) => lo + Math.random() * (hi - lo);
+      const makeBuffer = (seconds, fill, channels = 1) => {
+        const buf = off.createBuffer(channels, Math.ceil(sr * seconds), sr);
+        for (let c = 0; c < channels; c++) fill(buf.getChannelData(c), c);
+        return buf;
+      };
+      const white = makeBuffer(dur, (d) => {
+        for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+      });
+      const brown = makeBuffer(dur, (d) => {
+        let last = 0;
+        for (let i = 0; i < d.length; i++) {
+          last = (last + 0.02 * (Math.random() * 2 - 1)) / 1.02;
+          d[i] = last * 3.5;
+        }
+      });
+      const crackle = makeBuffer(1.6, (d) => {
+        for (let g = 0; g < 90; g++) {
+          const start = Math.floor(Math.pow(Math.random(), 1.7) * (d.length - sr * 0.05));
+          const len = Math.floor(sr * (0.002 + Math.random() * 0.02));
+          const amp = (0.3 + Math.random() * 0.7) * (1 - start / d.length);
+          for (let i = 0; i < len && start + i < d.length; i++) d[start + i] += (Math.random() * 2 - 1) * amp * Math.exp((-6 * i) / len);
+        }
+      });
+      // Reverb impulse: decaying stereo noise, darkening over time
+      const ir = makeBuffer(1.9, (d) => {
+        let lp = 0;
+        for (let i = 0; i < d.length; i++) {
+          const t = i / sr;
+          const k = Math.min(0.9, 0.2 + t * 0.5);
+          lp = lp * k + (Math.random() * 2 - 1) * (1 - k);
+          d[i] = (t < 0.012 ? 0 : lp * 2.2) * Math.exp(-t / 0.5);
+        }
+      }, 2);
+
+      // Amplitude envelope with turbulence: attack, exponential decay, multiplied by a smoothed
+      // random walk so the roar churns and surges instead of fading like a struck drum.
+      const envCurve = (attack, tau, turbHz, depth, length) => {
+        const n = 600;
+        const knots = Array.from({ length: Math.ceil(length * turbHz) + 3 }, () => Math.random());
+        const c = new Float32Array(n);
+        for (let i = 0; i < n; i++) {
+          const t = (i / (n - 1)) * length;
+          const base = t < attack ? t / attack : Math.exp(-(t - attack) / tau);
+          const k = t * turbHz;
+          const i0 = Math.floor(k);
+          const f = k - i0;
+          const turb = knots[i0] * (1 - f) + knots[i0 + 1] * f;
+          c[i] = Math.max(0.00001, base * (1 - depth + depth * turb));
+        }
+        c[n - 1] = 0;
+        return c;
+      };
+      const shaperCurve = (drive) => {
+        const c = new Float32Array(1024);
+        for (let i = 0; i < c.length; i++) c[i] = Math.tanh(((i / (c.length - 1)) * 2 - 1) * drive);
+        return c;
+      };
+
+      const dry = off.createGain();
+      dry.gain.value = 1;
+      const verbSend = off.createGain();
+      verbSend.gain.value = 0.38;
+      const verb = off.createConvolver();
+      verb.buffer = ir;
+      dry.connect(off.destination);
+      verbSend.connect(verb).connect(off.destination);
+
+      const play = (buffer, offset, start, nodes, gainCurve, curveLen, level, send = true) => {
+        const src = off.createBufferSource();
+        src.buffer = buffer;
+        let tail = src;
+        for (const n of nodes) {
+          tail.connect(n);
+          tail = n;
+        }
+        const g = off.createGain();
+        g.gain.value = 0;
+        g.gain.setValueCurveAtTime(gainCurve.map((v) => v * level), start, curveLen);
+        tail.connect(g);
+        g.connect(dry);
+        if (send) g.connect(verbSend);
+        src.start(start, offset, curveLen + 0.05);
+      };
+      const lowpass = (from, to, start, time, q = 0.7) => {
+        const f = off.createBiquadFilter();
+        f.type = 'lowpass';
+        f.Q.value = q;
+        f.frequency.setValueAtTime(from, start);
+        f.frequency.exponentialRampToValueAtTime(to, start + time);
+        return f;
+      };
+      const highpass = (freq) => {
+        const f = off.createBiquadFilter();
+        f.type = 'highpass';
+        f.frequency.value = freq;
+        return f;
+      };
+      const shaper = (drive) => {
+        const w = off.createWaveShaper();
+        w.curve = shaperCurve(drive);
+        w.oversample = '2x';
+        return w;
+      };
+
+      // 1. Crack: broadband transient
+      play(white, rand(0, 1), 0, [highpass(rand(1200, 2000))], envCurve(0.001, 0.035, 60, 0.3, 0.2), 0.2, 0.75, false);
+      // 2. Roar: distorted noise, bright at first, darkening; churning loudness
+      play(white, rand(0, 1), 0.004, [lowpass(rand(5000, 7500), 240, 0.004, 1.5), shaper(2.6)], envCurve(0.006, rand(0.32, 0.42), rand(14, 22), 0.55, 2.2), 2.2, 0.85);
+      // 3. Rumble: deep noise swell rolling on after the roar
+      play(brown, rand(0, 0.6), 0.01, [lowpass(320, 90, 0.01, 2.4), shaper(1.6)], envCurve(0.05, rand(0.8, 1.05), rand(5, 9), 0.45, 3.0), 3.0, 1.25);
+      // 4. Chain reaction: one or two smaller bursts a moment later
+      const bursts = Math.random() < 0.6 ? 2 : 1;
+      for (let k = 0; k < bursts; k++) {
+        const t0 = rand(0.14, 0.5);
+        play(white, rand(0, 1.5), t0, [lowpass(rand(2500, 4000), 200, t0, 0.8), shaper(2.2)], envCurve(0.004, rand(0.14, 0.22), 20, 0.5, 1.0), 1.0, rand(0.3, 0.45));
+      }
+      // 5. Burning-debris crackle
+      play(crackle, 0, 0.05, [highpass(rand(1600, 2600))], envCurve(0.01, 0.6, 10, 0.3, 1.5), 1.5, 0.3);
+
+      return off.startRendering().then((buf) => {
+        // Normalise the peak so every variant sits at the same level
+        let peak = 0;
+        for (let c = 0; c < buf.numberOfChannels; c++) {
+          const d = buf.getChannelData(c);
+          for (let i = 0; i < d.length; i++) peak = Math.max(peak, Math.abs(d[i]));
+        }
+        if (peak > 0) {
+          const k = 0.9 / peak;
+          for (let c = 0; c < buf.numberOfChannels; c++) {
+            const d = buf.getChannelData(c);
+            for (let i = 0; i < d.length; i++) d[i] *= k;
+          }
+        }
+        return buf;
+      });
+    };
+    this._explosionBank = [];
+    // Render the variants one after another so the audio thread is never swamped
+    this._explosionBankPromise = [0, 1, 2, 3].reduce(
+      (chain) =>
+        chain.then(() =>
+          renderOne().then((buf) => {
+            this._explosionBank.push(buf);
+          })
+        ),
+      Promise.resolve()
+    ).catch(() => {});
+  }
+
+  /**
+   * Plays the explosion sound (see _loadExplosionSound), slightly varied in pitch each time: deeper and
+   * slower for bigger blasts, placed by `opts` pan (-1 left .. 1 right) and muffled by distance (world units). Big ships
+   * layer a second copy a moment later.
+   */
+  playExplosion(scale = 1, opts = {}) {
+    if (!this._ensureReady()) return;
+    this._loadExplosionSound();
+    const bank = this._explosionBank;
+    if (!bank || bank.length === 0) return; // still loading (only in the first moments after start-up)
+    const ctx = this.ctx;
+    const now = ctx.currentTime;
+    const s = Math.max(0.4, scale);
+
+    // Voice cap: a Jedi Blast can detonate a whole squadron in one frame
+    this._explosionEnds = (this._explosionEnds || []).filter((t) => t > now);
+    if (this._explosionEnds.length >= MAX_EXPLOSION_VOICES) return;
+    this._explosionEnds.push(now + 2.6);
+    const crowded = this._explosionEnds.length > 3;
+
+    const distance = Math.max(0, opts.distance || 0);
+    const out = ctx.createGain();
+    out.gain.value = (crowded ? 0.7 : 1) * Math.min(1.25, 0.6 + 0.35 * s) / (1 + distance / 320);
+    const muffle = ctx.createBiquadFilter();
+    muffle.type = 'lowpass';
+    muffle.frequency.value = Math.max(900, 18000 / (1 + distance / 140));
+    out.connect(muffle);
+    let tail = muffle;
+    if (typeof ctx.createStereoPanner === 'function' && opts.pan) {
+      const panner = ctx.createStereoPanner();
+      panner.pan.value = Math.max(-1, Math.min(1, opts.pan));
+      muffle.connect(panner);
+      tail = panner;
     }
-    shaper.curve = curve;
-    shaper.connect(this.masterGain);
+    tail.connect(this.masterGain);
 
-    // Layer 1: Ion energy crack transient (900Hz -> 40Hz)
-    const zapOsc = this.ctx.createOscillator();
-    const zapGain = this.ctx.createGain();
-    zapOsc.type = 'sawtooth';
-    zapOsc.frequency.setValueAtTime(920, now);
-    zapOsc.frequency.exponentialRampToValueAtTime(42, now + 0.14);
-    zapGain.gain.setValueAtTime(Math.min(0.45, 0.34 * scale), now);
-    zapGain.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
-    zapOsc.connect(zapGain);
-    zapGain.connect(shaper);
-    zapOsc.start(now);
-    zapOsc.stop(now + 0.16);
-
-    // Layer 2: Deep sub-bass structural thud (145Hz -> 26Hz)
-    const subOsc = this.ctx.createOscillator();
-    const subGain = this.ctx.createGain();
-    subOsc.type = 'sine';
-    subOsc.frequency.setValueAtTime(145, now);
-    subOsc.frequency.exponentialRampToValueAtTime(26, now + duration * 0.65);
-    subGain.gain.setValueAtTime(Math.min(0.75, 0.52 * scale), now);
-    subGain.gain.exponentialRampToValueAtTime(0.001, now + duration * 0.68);
-    subOsc.connect(subGain);
-    subGain.connect(shaper);
-    subOsc.start(now);
-    subOsc.stop(now + duration * 0.72);
-
-    // Layer 3: Combustion & expanding plasma roar (resonant lowpass sweep)
-    const noiseSrc = this.ctx.createBufferSource();
-    noiseSrc.buffer = this.noiseBuffer;
-    const noiseFilter = this.ctx.createBiquadFilter();
-    noiseFilter.type = 'lowpass';
-    noiseFilter.Q.value = 3.0;
-    noiseFilter.frequency.setValueAtTime(2600, now);
-    noiseFilter.frequency.exponentialRampToValueAtTime(130, now + duration * 0.85);
-
-    const noiseGain = this.ctx.createGain();
-    noiseGain.gain.setValueAtTime(Math.min(0.72, 0.48 * scale), now);
-    noiseGain.gain.exponentialRampToValueAtTime(0.001, now + duration);
-
-    noiseSrc.connect(noiseFilter);
-    noiseFilter.connect(noiseGain);
-    noiseGain.connect(shaper);
-    noiseSrc.start(now);
-    noiseSrc.stop(now + duration + 0.05);
-
-    // Layer 4: Metallic TIE hull & solar-array shrapnel pings
-    for (let i = 0; i < 4; i++) {
-      const mOsc = this.ctx.createOscillator();
-      const mGain = this.ctx.createGain();
-      const delay = i * 0.035;
-      const startFreq = 1200 + Math.random() * 3200;
-      mOsc.type = 'triangle';
-      mOsc.frequency.setValueAtTime(startFreq, now + delay);
-      mOsc.frequency.exponentialRampToValueAtTime(startFreq * 0.28, now + delay + 0.28);
-
-      mGain.gain.setValueAtTime(Math.min(0.16, 0.1 * scale), now + delay);
-      mGain.gain.exponentialRampToValueAtTime(0.001, now + delay + 0.29);
-      mOsc.connect(mGain);
-      mGain.connect(this.masterGain);
-      if (this.springBus) mGain.connect(this.springBus);
-      mOsc.start(now + delay);
-      mOsc.stop(now + delay + 0.31);
-    }
+    const voice = (when, level) => {
+      const src = ctx.createBufferSource();
+      src.buffer = bank[Math.floor(Math.random() * bank.length)];
+      // Bigger blasts play slower and deeper
+      src.playbackRate.value = Math.min(1.18, Math.max(0.78, 1.12 - 0.13 * s)) * (0.96 + Math.random() * 0.08);
+      const g = ctx.createGain();
+      g.gain.value = level;
+      src.connect(g).connect(out);
+      src.start(when);
+    };
+    voice(now, 1);
+    if (s >= 1.4 && !crowded) voice(now + 0.09 + Math.random() * 0.12, 0.55);
   }
 
   playPlayerHit(shielded = true) {
