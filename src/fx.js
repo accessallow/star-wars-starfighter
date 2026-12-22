@@ -43,7 +43,7 @@ const billboardVertex = /* glsl */ `
       vec2 v2 = (mat3(modelViewMatrix) * iVel).xy;
       float len = length(v2);
       vec2 d = len > 1e-4 ? v2 / len : vec2(0.0, 1.0);
-      vec2 side = vec2(-d.y, d.x);
+      vec2 side = vec2(d.y, -d.x); // (side, d) must be a rotation, not a mirror, or the quad is back-face culled
       mv.xy += side * position.x * iSize + d * position.y * iSize * (1.0 + len * uStretch);
     #else
       float c = cos(iRot);
@@ -173,6 +173,28 @@ export function createGlowTexture(size = 64, stops = [[0, 1], [0.18, 0.85], [0.4
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
+}
+
+/**
+ * Jagged hull shard for explosion debris (a flattened, skewed tetrahedron): reads as torn plating
+ * instead of the flat rectangular boxes, which looked like black squares tumbling past the camera.
+ */
+export function createShardGeometry() {
+  const geo = new THREE.TetrahedronGeometry(0.75);
+  geo.scale(1.55, 0.32, 1.15);
+  geo.rotateY(0.4);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+export function createShardMaterial() {
+  return new THREE.MeshStandardMaterial({
+    color: 0x6a7280,
+    roughness: 0.42,
+    metalness: 0.55,
+    emissive: 0x2a1206, // faint heat glow from the blast
+    flatShading: true
+  });
 }
 
 /**
@@ -776,7 +798,8 @@ export class CombatVfx {
     const glowTex = res.glowTex || createGlowTexture();
     this.glowTex = glowTex;
     this.batches = {
-      sparks: new BillboardBatch(scene, { capacity: Q.sparkCapacity, map: null, blending: THREE.NormalBlending, kind: PARTICLE_KIND.SPARK }),
+      // Impact sparks: soft glowing streaks stretched along their motion (were flat square quads)
+      sparks: new BillboardBatch(scene, { capacity: Q.sparkCapacity, map: glowTex, kind: PARTICLE_KIND.STREAK, drag: 0.55, stretch: 0.028, renderOrder: 4 }),
       // Smoke first (normal blending), then additive fire glowing through it
       smoke: new BillboardBatch(scene, { capacity: Q.puffCapacity, map: puffTex, occlusion: 1, kind: PARTICLE_KIND.SMOKE, drag: 0.42, colorRamp: 'smoke', renderOrder: 1 }),
       fireball: new BillboardBatch(scene, { capacity: Q.puffCapacity, map: puffTex, occlusion: 0.55, kind: PARTICLE_KIND.PUFF, drag: 0.3, colorRamp: 'fireball', renderOrder: 3 }),
@@ -956,10 +979,11 @@ export class CombatVfx {
   spawnImpactSparks(pos, color, count, duration = 0.4, speed = 35, size = 0.45) {
     if (count > 1 && this.fxScale < 1) count = Math.max(1, Math.round(count * this.fxScale));
     _color.setHex(color);
-    const r = _color.r;
-    const g = _color.g;
-    const b = _color.b;
-    const quad = size * 1.15; // billboard footprint of the old 1x1x1 spark cube
+    // Hot whitish core: blend the spark colour a quarter of the way to white
+    const r = _color.r * 0.75 + 0.25;
+    const g = _color.g * 0.75 + 0.25;
+    const b = _color.b * 0.75 + 0.25;
+    const quad = size * 2.4; // soft glow sprite: larger quad for the same visible core
     const sparks = this.batches.sparks;
     for (let i = 0; i < count; i++) {
       const vx = (Math.random() - 0.5) * 2;

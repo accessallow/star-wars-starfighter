@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { CombatVfx, LightPool } from './fx.js';
+import { CombatVfx, LightPool, createShardGeometry, createShardMaterial } from './fx.js';
 import { resolveQuality } from './quality.js';
 
 // One pooled CombatVfx system per scene (shared implementation with the game, see fx.js)
@@ -63,12 +63,8 @@ export function createVfxResources() {
       [1, 'rgba(120,0,180,0)']
     ]),
     expRingGeo: new THREE.RingGeometry(0.65, 1.35, 36),
-    expDebrisGeo: new THREE.BoxGeometry(1.15, 0.09, 0.85),
-    expDebrisMat: new THREE.MeshStandardMaterial({
-      color: 0x2f3644,
-      roughness: 0.45,
-      metalness: 0.72
-    }),
+    expDebrisGeo: createShardGeometry(),
+    expDebrisMat: createShardMaterial(),
     torpedoGeo: new THREE.SphereGeometry(0.65, 12, 12),
     torpedoMat: new THREE.MeshBasicMaterial({ color: 0xffbbff }),
     jediSphereGeo: new THREE.SphereGeometry(1, 64, 40)

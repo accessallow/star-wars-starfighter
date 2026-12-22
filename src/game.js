@@ -10,6 +10,8 @@ import {
   ShieldBubble,
   createLaserBoltGeometry,
   createLaserBoltMaterial,
+  createShardGeometry,
+  createShardMaterial,
   createNullLight,
   createStarburstTexture,
   createTorpedoRig
@@ -213,12 +215,8 @@ export class StarfighterGame {
       [1, 'rgba(0,140,255,0)']
     ]);
     this.expRingGeo = new THREE.RingGeometry(0.65, 1.35, 36);
-    this.expDebrisGeo = new THREE.BoxGeometry(1.15, 0.09, 0.85);
-    this.expDebrisMat = new THREE.MeshStandardMaterial({
-      color: 0x2f3644,
-      roughness: 0.45,
-      metalness: 0.72
-    });
+    this.expDebrisGeo = createShardGeometry();
+    this.expDebrisMat = createShardMaterial();
 
     // Pooled combat VFX: every spark / fire puff / ember / shrapnel piece / flash in the game is drawn
     // by a handful of instanced batches (one draw call each) instead of one Mesh + Material per particle.
@@ -461,6 +459,7 @@ export class StarfighterGame {
     this._tmpVec2 = new THREE.Vector3();
     this._tmpVec3 = new THREE.Vector3();
     this._sndVec = new THREE.Vector3();
+    this._screenVec = new THREE.Vector3();
     this._sndRight = new THREE.Vector3();
     this._tmpVec4 = new THREE.Vector3();
     this._tmpVec5 = new THREE.Vector3();
@@ -1001,6 +1000,12 @@ export class StarfighterGame {
   _releasePooled(pool, mesh) {
     mesh.visible = false;
     pool.push(mesh);
+  }
+
+  /** True when a world position is in front of the camera and inside the visible frame. */
+  _isOnScreen(pos) {
+    const p = this._screenVec.copy(pos).project(this.camera);
+    return p.z < 1 && Math.abs(p.x) <= 1 && Math.abs(p.y) <= 1;
   }
 
   /** Jedi wave: every enemy bolt and missile in flight fizzles out in a burst of Force-blue sparks. */
@@ -2872,6 +2877,11 @@ export class StarfighterGame {
 
   _fireEnemyLaser(enemy) {
     if (this.jediInvulnerable) return; // the Jedi wave owns the sky until the next wave
+    // Fair fights: only TIEs on the player's screen can land hits. Ships out of view still fire now and
+    // then, but those bolts are deliberate near misses that cannot do damage: you hear and see fire
+    // streaking past from behind, yet every hit comes from a ship you could see.
+    const onScreen = this._isOnScreen(enemy.mesh.position);
+    if (!onScreen && Math.random() < 0.5) return;
     const muzzles = enemy.mesh.userData.muzzleOffsets;
     const muzzle = muzzles[Math.floor(Math.random() * muzzles.length)];
     const startPos = new THREE.Vector3();
@@ -2891,6 +2901,11 @@ export class StarfighterGame {
     leadPos.y += (Math.random() - 0.5) * spread;
     leadPos.z += (Math.random() - 0.5) * spread;
 
+    if (!onScreen) {
+      // Aim 9-16 units wide of the ship (its hit radius is 3.6)
+      leadPos.add(this._tmpVec2.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize().multiplyScalar(9 + Math.random() * 7));
+    }
+
     if (this.lasers.length >= ENEMY_LASER_CAPACITY) return;
     const dir = leadPos.sub(startPos).normalize();
     const quat = new THREE.Quaternion().setFromUnitVectors(this._zNeg, dir);
@@ -2901,6 +2916,7 @@ export class StarfighterGame {
       quat,
       vel: dir.clone().multiplyScalar(lSpeed),
       isPlayer: false,
+      harmless: !onScreen,
       damage: enemy.damage * ENEMY_LASER_DAMAGE_SCALE,
       life: 2.2
     });
@@ -3008,7 +3024,7 @@ export class StarfighterGame {
             break;
           }
         }
-      } else if (!remove && !l.isPlayer) {
+      } else if (!remove && !l.isPlayer && !l.harmless) {
         // Check hit against player
         if (this._distSqPointToSegment(this.playerRoot.position, prevPos, l.pos) <= 3.6 * 3.6) {
           this._damagePlayer(l.damage, l.pos);
