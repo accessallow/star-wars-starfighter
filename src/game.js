@@ -894,7 +894,10 @@ export class StarfighterGame {
 
     this.mode = 'playing';
     this._lastTime = performance.now();
+    this._postDeathFx = 0;
+    this.playerModel.visible = this.cameraMode === 'chase';
     this.hud.setVisible(true);
+    this.cockpit.setVisible(this.cameraMode === 'cockpit');
     this._toggleOverlay('gameover-screen', false);
     this.hud.showWaveBanner(`RESUMING WAVE ${this.wave}`, 'SHIELDS RESTORED — STAY ON TARGET');
   }
@@ -933,7 +936,7 @@ export class StarfighterGame {
     this.beamHitFlare.visible = false;
     this.playerModel.userData.setLaserBoostGlow(false);
     if (this.playerModel.userData.setMuzzleGlow) this.playerModel.userData.setMuzzleGlow(0, false);
-    this.sound.playExplosion(1.6);
+    this._postDeathFx = 2.6;
     this.sound.updateEngine(0, false, false);
     this.sound.setMusicIntensity(0.32);
     if (document.pointerLockElement === this.canvas) {
@@ -1153,6 +1156,15 @@ export class StarfighterGame {
     const rawMs = this._lastRawTime ? now - this._lastRawTime : 16.7;
     this._lastRawTime = now;
     this._updatePerfOverlay(rawMs);
+    if (this.mode === 'gameover' && this._postDeathFx > 0) {
+      // Let the X-Wing's explosion and smoke finish behind the game-over screen
+      const fxDt = Math.min(0.05, (now - this._lastTime) / 1000);
+      this._lastTime = now;
+      this._postDeathFx -= fxDt;
+      this._updateParticles(fxDt);
+      this.renderer.render(this.scene, this.camera);
+      return;
+    }
     if (this.mode === 'paused' || this.mode === 'gameover') {
       if (!this._staticRendered) {
         this._staticRendered = true;
@@ -1204,8 +1216,10 @@ export class StarfighterGame {
       this._updateParticles(dt);
       this._updateCamera(dt);
     } else {
-      this._updatePlayer(dt);
-      this._updateTargeting(dt);
+      if (this.mode === 'playing') {
+        this._updatePlayer(dt);
+        this._updateTargeting(dt);
+      }
       this._updateEnemies(dt);
       this._updateLasers(dt);
       this._updateTorpedoes(dt);
@@ -1215,8 +1229,11 @@ export class StarfighterGame {
       this._updateParticles(dt);
       this._updateCamera(dt);
 
-      // Post-warp settle pause so new enemies clearly appear after warp is finished
-      if (this.awaitingNextWave) {
+      if (this.mode === 'dying') {
+        this._deathTimer -= dt;
+        if (this._deathTimer <= 0) this._gameOver();
+      } else if (this.awaitingNextWave) {
+        // Post-warp settle pause so new enemies clearly appear after warp is finished
         this.postWarpDelay -= dt;
         if (this.postWarpDelay <= 0) {
           this.awaitingNextWave = false;
@@ -3205,8 +3222,34 @@ export class StarfighterGame {
 
     if (this.hull <= 0) {
       this.hull = 0;
-      this._gameOver();
+      this._beginPlayerDeath();
     }
+  }
+
+  /**
+   * The X-Wing explodes: a big blast with secondary detonations and a hard shake, the ship disappears,
+   * controls stop while the world keeps running, and the game-over screen follows half a second later
+   * (the blast keeps playing behind it). Cockpit view pulls back to the chase camera to show the blast.
+   */
+  _beginPlayerDeath() {
+    if (this.mode !== 'playing') return;
+    this.mode = 'dying';
+    this._deathTimer = 0.5;
+    const pos = this.playerRoot.position;
+    this._spawnExplosion(pos, 2.4);
+    this._spawnImpactSparks(pos, 0xffc070, 26, 0.8, 70);
+    this.sound.playExplosion(2.0);
+    this.sound.updateEngine(0, false, false);
+    this.cameraShake = Math.max(this.cameraShake, 1.3);
+    this.playerModel.visible = false;
+    this.playerBeamsGroup.visible = false;
+    this.beamHitFlare.visible = false;
+    this.shieldFx.clear();
+    this.cockpit.setVisible(false);
+    if (this.cameraMode === 'cockpit') this._camOffsetValid = false; // jump straight to the chase view
+    this.keys.clear();
+    this.mouseDownLeft = false;
+    this.mouseDownRight = false;
   }
 
   _updatePowerups(dt) {
@@ -3330,7 +3373,7 @@ export class StarfighterGame {
       this.camera.updateProjectionMatrix();
     }
 
-    if (this.cameraMode === 'cockpit') {
+    if (this.cameraMode === 'cockpit' && this.mode !== 'dying') {
       const cockpitPos = this._camTargetPos
         .set(0, 0.72, -0.8)
         .applyQuaternion(this.playerRoot.quaternion)
@@ -3343,7 +3386,8 @@ export class StarfighterGame {
       // world position: the old `position.lerp(target, dt * 24)` made the camera's lag behind the ship
       // depend on each frame's dt, so any frame-time variation made the X-Wing visibly shake on screen.
       // The speed-based term reproduces the old "ship pulls ahead when boosting" feel deterministically.
-      const back = chaseBack + this.speed * 0.025;
+      // While the X-Wing explodes the camera pulls back to frame the blast
+      const back = chaseBack + this.speed * 0.025 + (this.mode === 'dying' ? 22 : 0);
       const desiredOffset = this._camTargetPos.set(0, 2.7, back).applyQuaternion(this.playerRoot.quaternion);
       if (!this._camOffsetValid) {
         this._camOffset.copy(desiredOffset);

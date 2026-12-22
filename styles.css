@@ -1613,9 +1613,74 @@ body.low-fx .btn-secondary {
   }
 }
 
+#cockpit .cp-blink-fast {
+  animation: cp-blink 0.7s steps(1) infinite;
+}
+
+/* Instrument screens: animated in a few discrete steps per second (cheap repaints) */
+#cockpit .cp-scroll {
+  animation: cp-scroll 2.4s steps(16) infinite;
+}
+
+#cockpit .cp-flicker {
+  animation: cp-flicker 1.9s steps(1) infinite;
+}
+
+@keyframes cp-scroll {
+  to {
+    transform: translateX(-46px);
+  }
+}
+
+@keyframes cp-flicker {
+  30% {
+    opacity: 0.45;
+  }
+  60% {
+    opacity: 0.95;
+  }
+  80% {
+    opacity: 0.6;
+  }
+}
+
+#cockpit .cp-crt-text {
+  font: 700 7.5px Consolas, monospace;
+  fill: #5dff9a;
+  letter-spacing: 0.06em;
+}
+
+#cockpit .cp-label {
+  font: 700 7px Consolas, monospace;
+  fill: #8a96a8;
+  letter-spacing: 0.14em;
+  text-anchor: middle;
+}
+
+#cockpit .cp-lamp-text {
+  font: 800 6.5px Consolas, monospace;
+  fill: #0a0d12;
+  letter-spacing: 0.08em;
+  text-anchor: middle;
+}
+
+#cockpit .cp-digits {
+  font: 700 11px Consolas, monospace;
+  fill: #ffb020;
+  letter-spacing: 0.18em;
+  text-anchor: middle;
+}
+
 /* On narrow screens the HUD panels cover the dashboard gauges: leave just the panel and canopy */
 @media (max-aspect-ratio: 3/2) {
   #cockpit .cp-gauge {
+    display: none;
+  }
+}
+
+/* Ultra-wide: the edge-anchored HUD panels move outward over these dashboard meters */
+@media (min-aspect-ratio: 2/1) {
+  #cockpit .cp-std-only {
     display: none;
   }
 }

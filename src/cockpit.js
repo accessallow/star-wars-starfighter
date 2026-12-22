@@ -46,14 +46,112 @@ function gaugeMarkup({ id, label, cx, cy, r, color }) {
     </g>`;
 }
 
-function ledRow(x0, y, count, colors) {
+function ledRow(x0, y, count, colors, step = 22, w = 12, h = 6) {
   let out = '';
   for (let i = 0; i < count; i++) {
     const c = colors[i % colors.length];
-    const blink = i % 4 === 1 ? ' cp-blink' : i % 7 === 3 ? ' cp-blink-slow' : '';
-    out += `<rect class="cp-led${blink}" x="${x0 + i * 22}" y="${y}" width="12" height="6" rx="1.5" fill="${c}" />`;
+    const blink = i % 4 === 1 ? ' cp-blink' : i % 7 === 3 ? ' cp-blink-slow' : i % 5 === 4 ? ' cp-blink-fast' : '';
+    out += `<rect class="cp-led${blink}" x="${x0 + i * step}" y="${y}" width="${w}" height="${h}" rx="1.5" fill="${c}" />`;
   }
   return out;
+}
+
+let _clipId = 0;
+
+/** Small CRT display: 'text' readouts, scrolling 'wave', 'bars' graph or targeting 'grid'. */
+function crt(x, y, w, h, kind, label) {
+  const id = `cpClip${_clipId++}`;
+  const green = '#5dff9a';
+  let body = '';
+  if (kind === 'text') {
+    const lines = ['NAV 0x3F  OK', 'ION  98.2 %', 'HYP  RDY 7', 'DFL  FWD+AFT'];
+    body = lines
+      .map((t, i) => `<text x="${x + 6}" y="${y + 13 + i * 10}" class="cp-crt-text">${t}</text>`)
+      .join('');
+    body += `<rect class="cp-blink-fast" x="${x + 6}" y="${y + h - 9}" width="6" height="2" fill="${green}" />`;
+  } else if (kind === 'wave') {
+    let d = '';
+    for (let i = 0; i <= 40; i++) {
+      const px = x + i * ((w * 2) / 40);
+      const py = y + h / 2 + Math.sin(i * 0.95) * h * 0.28 + Math.sin(i * 2.3) * h * 0.08;
+      d += `${i ? 'L' : 'M'}${px.toFixed(1)},${py.toFixed(1)} `;
+    }
+    body = `<g clip-path="url(#${id})"><path class="cp-scroll" d="${d}" fill="none" stroke="${green}" stroke-width="1.4" /></g>`;
+  } else if (kind === 'bars') {
+    const n = 9;
+    for (let i = 0; i < n; i++) {
+      const bh = (0.25 + ((i * 37) % 10) / 13) * (h - 12);
+      const cls = i % 3 === 1 ? ' class="cp-flicker"' : i % 4 === 2 ? ' class="cp-blink-slow"' : '';
+      body += `<rect${cls} x="${x + 6 + i * ((w - 12) / n)}" y="${y + h - 5 - bh}" width="${(w - 12) / n - 3}" height="${bh}" fill="${green}" opacity="0.85" />`;
+    }
+  } else {
+    const cx = x + w / 2;
+    const cy = y + h / 2;
+    body = `<g stroke="${green}" stroke-opacity="0.45" stroke-width="1">
+      <line x1="${x + 4}" y1="${cy}" x2="${x + w - 4}" y2="${cy}" /><line x1="${cx}" y1="${y + 4}" x2="${cx}" y2="${y + h - 4}" />
+      <rect x="${cx - w * 0.28}" y="${cy - h * 0.3}" width="${w * 0.56}" height="${h * 0.6}" fill="none" />
+      <rect x="${cx - w * 0.12}" y="${cy - h * 0.14}" width="${w * 0.24}" height="${h * 0.28}" fill="none" /></g>
+      <circle class="cp-blink" cx="${cx + w * 0.17}" cy="${cy - h * 0.1}" r="2.6" fill="#ff5a4a" />`;
+  }
+  return `
+    <defs><clipPath id="${id}"><rect x="${x}" y="${y}" width="${w}" height="${h}" /></clipPath></defs>
+    <rect x="${x - 3}" y="${y - 3}" width="${w + 6}" height="${h + 6}" rx="4" fill="#05070a" stroke="#3a434f" />
+    <rect x="${x}" y="${y}" width="${w}" height="${h}" rx="2" fill="#03140b" />
+    ${body}
+    <rect x="${x}" y="${y}" width="${w}" height="${h * 0.45}" rx="2" fill="#ffffff" opacity="0.04" />
+    ${label ? `<text x="${x + w / 2}" y="${y + h + 12}" class="cp-label">${label}</text>` : ''}`;
+}
+
+/** Labelled warning / status lamp. */
+function lamp(x, y, w, h, label, color, blink = '') {
+  return `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="2" fill="#0a0d12" stroke="#2c333d" />
+    <rect class="cp-lamp${blink ? ` ${blink}` : ''}" x="${x + 2}" y="${y + 2}" width="${w - 4}" height="${h - 4}" rx="1.5" fill="${color}" opacity="0.8" />
+    <text x="${x + w / 2}" y="${y + h / 2 + 3}" class="cp-lamp-text">${label}</text>`;
+}
+
+/** Rotary knob with a pointer. */
+function knob(x, y, r, angle) {
+  const a = (angle * Math.PI) / 180;
+  return `<circle cx="${x}" cy="${y}" r="${r + 3}" fill="#0a0d12" stroke="#2c333d" />
+    <circle cx="${x}" cy="${y}" r="${r}" fill="url(#cpBezel)" />
+    <line x1="${x}" y1="${y}" x2="${(x + Math.sin(a) * r * 0.85).toFixed(1)}" y2="${(y - Math.cos(a) * r * 0.85).toFixed(1)}" stroke="#e8eef6" stroke-width="2" stroke-linecap="round" />`;
+}
+
+/** Bank of small push buttons, some lit. */
+function buttons(x0, y0, cols, rows, colors) {
+  let out = '';
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const i = r * cols + c;
+      const lit = (i * 7) % 5 < 2;
+      const col = colors[i % colors.length];
+      const cls = lit && i % 6 === 0 ? ' class="cp-blink-slow"' : '';
+      out += `<rect x="${x0 + c * 20}" y="${y0 + r * 13}" width="15" height="9" rx="1.5" fill="#151a21" stroke="#323a45" />`;
+      if (lit) out += `<rect${cls} x="${x0 + c * 20 + 3}" y="${y0 + r * 13 + 2}" width="9" height="5" rx="1" fill="${col}" opacity="0.85" />`;
+    }
+  }
+  return out;
+}
+
+/** Segmented level meter (horizontal or vertical), lit up to `level` of `count` segments. */
+function meter(x, y, count, level, vertical = false) {
+  let out = '';
+  for (let i = 0; i < count; i++) {
+    const t = i / (count - 1);
+    const col = t > 0.8 ? '#ff4a3a' : t > 0.6 ? '#ffb020' : '#3cff7a';
+    const on = i < level;
+    const cls = on && i === level - 1 ? ' class="cp-blink-fast"' : '';
+    const rx = vertical ? x : x + i * 9;
+    const ry = vertical ? y - i * 9 : y;
+    out += `<rect${cls} x="${rx}" y="${ry}" width="${vertical ? 12 : 7}" height="${vertical ? 7 : 6}" rx="1" fill="${on ? col : '#1a2028'}" />`;
+  }
+  return out;
+}
+
+/** Amber digital readout. */
+function readout(x, y, w, text) {
+  return `<rect x="${x}" y="${y}" width="${w}" height="16" rx="2" fill="#120a02" stroke="#3a2a14" />
+    <text x="${x + w / 2}" y="${y + 12}" class="cp-digits">${text}</text>`;
 }
 
 function toggleRow(x0, y, count) {
@@ -103,11 +201,46 @@ const DASH_SVG = `
     <circle cx="452" cy="134" r="3" /><circle cx="688" cy="134" r="3" /><circle cx="912" cy="134" r="3" /><circle cx="1148" cy="134" r="3" />
     <circle cx="30" cy="62" r="3" /><circle cx="1570" cy="62" r="3" />
   </g>
-  <!-- Indicator lights and switches on the side consoles -->
-  <g>${ledRow(96, 66, 12, ['#ff4a3a', '#ffb020', '#3cff7a', '#3cff7a', '#4fc3ff'])}</g>
-  <g>${ledRow(1250, 66, 12, ['#4fc3ff', '#3cff7a', '#ffb020', '#3cff7a', '#ff4a3a'])}</g>
+  <!-- Left console -->
+  <g>${ledRow(20, 56, 5, ['#ff4a3a', '#ffb020', '#3cff7a', '#4fc3ff'], 20, 11, 5)}</g>
+  ${crt(22, 72, 112, 58, 'text', 'NAV COMP')}
+  ${crt(150, 84, 92, 46, 'wave', 'ION FLUX')}
+  ${lamp(20, 150, 70, 16, 'S-FOILS', '#ffb020')}
+  ${lamp(96, 150, 70, 16, 'R2 LINK', '#3cff7a')}
+  ${lamp(172, 150, 74, 16, 'MSTR CAUT', '#ff4a3a', 'cp-blink-slow')}
+  ${knob(272, 118, 11, -40)}
+  ${knob(312, 140, 10, 70)}
+  ${knob(358, 152, 9, 15)}
+  <g>${meter(254, 166, 10, 7)}</g>
+  <g class="cp-std-only">${meter(18, 292, 12, 9, true)}${meter(36, 292, 12, 6, true)}</g>
+  <g>${buttons(80, 270, 16, 2, ['#3cff7a', '#4fc3ff', '#ffb020', '#ff4a3a'])}</g>
+  <!-- Centre: switches above the gauges -->
   <g>${toggleRow(470, 136, 8)}</g>
   <g>${toggleRow(928, 136, 8)}</g>
+  <!-- Right console -->
+  <g>${ledRow(1484, 56, 5, ['#4fc3ff', '#3cff7a', '#ffb020', '#ff4a3a'], 20, 11, 5)}</g>
+  ${crt(1466, 72, 112, 58, 'bars', 'PWR DIST')}
+  ${crt(1358, 84, 92, 46, 'grid', 'TGT LOCK')}
+  ${knob(1328, 114, 10, 120)}
+  ${knob(1290, 124, 8, -70)}
+  ${lamp(1538, 140, 58, 15, 'SHLD FWD', '#4fc3ff')}
+  ${lamp(1538, 159, 58, 15, 'SHLD AFT', '#4fc3ff')}
+  ${lamp(1538, 178, 58, 15, 'HYPRDRV', '#3cff7a')}
+  ${lamp(1538, 197, 58, 15, 'INERTIAL', '#ffb020', 'cp-blink')}
+  ${lamp(1538, 216, 58, 15, 'COMM', '#3cff7a')}
+  ${readout(1538, 240, 58, '04 51')}
+  <g>${buttons(1200, 270, 16, 2, ['#ffb020', '#3cff7a', '#4fc3ff', '#ff4a3a'])}</g>
+  <!-- Outer wings, only visible on wide screens: kept high, clear of the edge-anchored HUD panels -->
+  ${lamp(-420, 46, 80, 15, 'FUEL CELL', '#3cff7a')}
+  ${lamp(-332, 46, 80, 15, 'COOLANT', '#4fc3ff')}
+  ${lamp(-244, 46, 80, 15, 'TORP ARM', '#ff4a3a', 'cp-blink')}
+  ${crt(-420, 70, 150, 46, 'wave', '')}
+  ${crt(-250, 70, 150, 46, 'text', '')}
+  ${lamp(1700, 46, 80, 15, 'THRUST VEC', '#ffb020')}
+  ${lamp(1788, 46, 80, 15, 'GRAV COMP', '#3cff7a')}
+  ${lamp(1876, 46, 80, 15, 'PROXIMITY', '#ff4a3a', 'cp-blink-slow')}
+  ${crt(1700, 70, 150, 46, 'bars', '')}
+  ${crt(1870, 70, 150, 46, 'grid', '')}
   ${GAUGES.map(gaugeMarkup).join('')}
 </svg>`;
 
@@ -140,7 +273,7 @@ const CANOPY_SVG = `
   </defs>
   <rect x="0" y="0" width="1600" height="900" fill="url(#cpVignette)" />
   <!-- Canopy glass glare -->
-  <polygon points="250,0 420,0 160,560 110,560" fill="url(#cpGlare)" />
+  <polygon points="250,0 420,0 190,560 150,560" fill="url(#cpGlare)" />
   <polygon points="1290,0 1350,0 1480,420 1450,420" fill="url(#cpGlare)" />
   <!-- Thin canopy ribs converging forward -->
   <g stroke="#0a0d12" stroke-opacity="0.32" stroke-width="2.5">
@@ -148,15 +281,17 @@ const CANOPY_SVG = `
     <line x1="1422" y1="600" x2="1080" y2="22" />
   </g>
   <!-- Side struts -->
-  <polygon points="0,0 92,0 196,610 150,680 0,700" fill="url(#cpStrutL)" />
-  <polygon points="1600,0 1508,0 1404,610 1450,680 1600,700" fill="url(#cpStrutR)" />
+  <polygon points="0,0 46,0 128,600 104,648 0,652" fill="url(#cpStrutL)" />
+  <polygon points="1600,0 1554,0 1472,600 1496,648 1600,652" fill="url(#cpStrutR)" />
   <g stroke="#7d8898" stroke-opacity="0.35" stroke-width="2" fill="none">
-    <polyline points="92,0 196,610" />
-    <polyline points="1508,0 1404,610" />
+    <polyline points="46,0 128,600" />
+    <polyline points="1554,0 1472,600" />
   </g>
   <!-- Top frame -->
   <path d="M0,0 H1600 V20 Q800,48 0,20 Z" fill="url(#cpTop)" />
   <path d="M0,20 Q800,48 1600,20" fill="none" stroke="#7d8898" stroke-opacity="0.35" stroke-width="2" />
+  <g>${ledRow(330, 6, 9, ['#3cff7a', '#4fc3ff', '#ffb020'], 18, 8, 4)}</g>
+  <g>${ledRow(1110, 6, 9, ['#ffb020', '#4fc3ff', '#3cff7a'], 18, 8, 4)}</g>
 </svg>`;
 
 export class CockpitOverlay {
