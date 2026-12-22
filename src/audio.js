@@ -79,7 +79,7 @@ export class SoundEngine {
     compressor.connect(this.ctx.destination);
 
     this.noiseBuffer = this._createNoiseBuffer(1.5);
-    this._renderExplosionBank();
+    this._loadExplosionSound();
     this._setupSpringReverb();
     this._setupEngineHum();
     this._checkLocalStarWarsTheme();
@@ -478,7 +478,25 @@ export class SoundEngine {
   }
 
   /**
-   * Pre-renders a small bank of explosion sounds (OfflineAudioContext: off the main thread, once).
+   * Loads the chosen explosion recording (assets/audio/explosion.wav, made with the generator below).
+   * Falls back to generating variants if the file cannot be loaded.
+   */
+  _loadExplosionSound() {
+    if (this._explosionLoad) return;
+    this._explosionLoad = fetch('./assets/audio/explosion.wav')
+      .then((res) => {
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        return res.arrayBuffer();
+      })
+      .then((data) => new Promise((resolve, reject) => this.ctx.decodeAudioData(data, resolve, reject)))
+      .then((buffer) => {
+        this._explosionBank = [buffer];
+      })
+      .catch(() => this._renderExplosionBank());
+  }
+
+  /**
+   * Generates explosion sounds (OfflineAudioContext: off the main thread, once).
    * Each variant: a sharp broadband crack, a distorted noise roar whose brightness falls while its
    * loudness churns irregularly (turbulence, not a clean percussive decay), a deep noise rumble (no
    * pitched oscillator, which is what made the old blast sound like a drum), one or two chained
@@ -641,15 +659,15 @@ export class SoundEngine {
   }
 
   /**
-   * Plays one of the pre-rendered explosions (see _renderExplosionBank): deeper and slower for bigger
-   * blasts, placed by `opts` pan (-1 left .. 1 right) and muffled by distance (world units). Big ships
-   * layer a second variant a moment later.
+   * Plays the explosion sound (see _loadExplosionSound), slightly varied in pitch each time: deeper and
+   * slower for bigger blasts, placed by `opts` pan (-1 left .. 1 right) and muffled by distance (world units). Big ships
+   * layer a second copy a moment later.
    */
   playExplosion(scale = 1, opts = {}) {
     if (!this._ensureReady()) return;
-    this._renderExplosionBank();
+    this._loadExplosionSound();
     const bank = this._explosionBank;
-    if (!bank || bank.length === 0) return; // still rendering (only in the first moments after start-up)
+    if (!bank || bank.length === 0) return; // still loading (only in the first moments after start-up)
     const ctx = this.ctx;
     const now = ctx.currentTime;
     const s = Math.max(0.4, scale);
