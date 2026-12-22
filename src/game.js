@@ -2,8 +2,18 @@ import * as THREE from 'three';
 import { SoundEngine } from './audio.js';
 import { buildSpaceEnvironment } from './environment.js';
 import { HudManager } from './hud.js';
+import { CockpitOverlay } from './cockpit.js';
 import { createPowerupMesh, createTieShip, createXWing } from './models.js';
-import { CombatVfx, LightPool, ShieldBubble, createNullLight } from './fx.js';
+import {
+  CombatVfx,
+  LightPool,
+  ShieldBubble,
+  createLaserBoltGeometry,
+  createLaserBoltMaterial,
+  createNullLight,
+  createStarburstTexture,
+  createTorpedoRig
+} from './fx.js';
 import { AdaptiveResolution, rememberGpuInfo, resolveQuality } from './quality.js';
 
 const ARENA_RADIUS = 1200;
@@ -78,6 +88,9 @@ export class StarfighterGame {
     document.body.classList.toggle('low-fx', this.quality.lowFxCss);
     this.sound = new SoundEngine();
     this.hud = new HudManager({ dpr: this.quality.hudDpr, fps: this.quality.hudFps });
+    // Canopy frame & instrument panel shown in cockpit view
+    this.cockpit = new CockpitOverlay(this.hud.hudEl);
+    this._cockpitValues = { speed: 0, thrust: 0, laser: 0, shield: 0, shake: 0 };
 
     // Three.js Renderer, Scene, Camera
     this.renderer = new THREE.WebGLRenderer({
@@ -187,24 +200,7 @@ export class StarfighterGame {
     }
     this.lightPool = new LightPool(this.scene, this.quality.explosionLights);
 
-    // Pre-build soft fire & spark sprite textures for realistic explosions
-    this.fireTex = this._createRadialTexture([
-      [0, 'rgba(255,255,240,1)'],
-      [0.28, 'rgba(255,190,65,0.92)'],
-      [0.62, 'rgba(255,75,15,0.52)'],
-      [1, 'rgba(40,12,6,0)']
-    ]);
-    this.sparkTex = this._createRadialTexture([
-      [0, 'rgba(255,255,255,1)'],
-      [0.45, 'rgba(255,190,70,0.85)'],
-      [1, 'rgba(255,90,0,0)']
-    ]);
-    this.blueFireTex = this._createRadialTexture([
-      [0, 'rgba(255,255,255,1)'],
-      [0.3, 'rgba(170,238,255,0.95)'],
-      [0.65, 'rgba(56,178,255,0.58)'],
-      [1, 'rgba(12,40,95,0)']
-    ]);
+    // Soft sprite textures (explosion fire/smoke/flash textures are generated inside CombatVfx)
     this.blueSparkTex = this._createRadialTexture([
       [0, 'rgba(255,255,255,1)'],
       [0.45, 'rgba(130,228,255,0.9)'],
@@ -216,7 +212,6 @@ export class StarfighterGame {
       [0.68, 'rgba(70,210,255,0.72)'],
       [1, 'rgba(0,140,255,0)']
     ]);
-    this.expFlashGeo = new THREE.SphereGeometry(2.8, 16, 12);
     this.expRingGeo = new THREE.RingGeometry(0.65, 1.35, 36);
     this.expDebrisGeo = new THREE.BoxGeometry(1.15, 0.09, 0.85);
     this.expDebrisMat = new THREE.MeshStandardMaterial({
@@ -230,11 +225,6 @@ export class StarfighterGame {
     this.vfx = new CombatVfx(
       this.scene,
       {
-        fireTex: this.fireTex,
-        blueFireTex: this.blueFireTex,
-        sparkTex: this.sparkTex,
-        blueSparkTex: this.blueSparkTex,
-        expFlashGeo: this.expFlashGeo,
         expRingGeo: this.expRingGeo,
         expDebrisGeo: this.expDebrisGeo,
         expDebrisMat: this.expDebrisMat
@@ -245,16 +235,10 @@ export class StarfighterGame {
     this.explosions = this.vfx.explosions;
 
     // Shared projectile geometries & materials
-    this.redLaserGeo = new THREE.CylinderGeometry(0.16, 0.16, 14, 6);
-    this.redLaserGeo.rotateX(Math.PI / 2);
-    this.redLaserMat = new THREE.MeshBasicMaterial({ color: 0xff4438 });
+    // TIE blaster bolts: glowing capsule with a white-hot core (see createLaserBoltMaterial)
+    this.greenLaserGeo = createLaserBoltGeometry(10.2, 0.42);
+    this.greenLaserMat = createLaserBoltMaterial(0x2bff4f, this.greenLaserGeo.userData.halfLength);
 
-    this.greenLaserGeo = new THREE.CylinderGeometry(0.16, 0.16, 11, 6);
-    this.greenLaserGeo.rotateX(Math.PI / 2);
-    this.greenLaserMat = new THREE.MeshBasicMaterial({ color: 0x33ff55 });
-
-    this.torpedoGeo = new THREE.SphereGeometry(0.6, 10, 10);
-    this.torpedoMat = new THREE.MeshBasicMaterial({ color: 0xff55ff });
 
     this.enemyMissileGeo = new THREE.ConeGeometry(0.45, 2.2, 8);
     this.enemyMissileGeo.rotateX(-Math.PI / 2);
@@ -267,7 +251,11 @@ export class StarfighterGame {
     this.enemyLaserMesh.count = 0;
     this.scene.add(this.enemyLaserMesh);
     this._laserMatrix = new THREE.Matrix4();
-    this._torpedoPool = [];
+    // Proton torpedo rigs (core, halo, corona, ribbon trail), pooled and created up front so their
+    // shaders compile with everything else at load
+    this._torpedoStarTex = createStarburstTexture();
+    this._torpedoRigs = [];
+    for (let i = 0; i < 4; i++) this._torpedoRigs.push(this._createTorpedoRig());
     this._missilePool = [];
 
     // Continuous 4-cannon laser beam system (stretches from wingtip cannons to target point)
@@ -472,6 +460,8 @@ export class StarfighterGame {
     this._tmpVec = new THREE.Vector3();
     this._tmpVec2 = new THREE.Vector3();
     this._tmpVec3 = new THREE.Vector3();
+    this._sndVec = new THREE.Vector3();
+    this._sndRight = new THREE.Vector3();
     this._tmpVec4 = new THREE.Vector3();
     this._tmpVec5 = new THREE.Vector3();
     this._tmpVec6 = new THREE.Vector3();
@@ -524,7 +514,6 @@ export class StarfighterGame {
     warm.position.set(0, -5000, 0);
     for (const v of ['fighter', 'interceptor', 'bomber', 'vader']) warm.add(createTieShip(v));
     for (const t of ['shield', 'torpedo', 'laser']) warm.add(createPowerupMesh(t));
-    warm.add(new THREE.Mesh(this.torpedoGeo, this.torpedoMat));
     warm.add(new THREE.Mesh(this.enemyMissileGeo, this.enemyMissileMat));
     warm.add(new THREE.Mesh(this.shieldFx.mesh.geometry, this.shieldFx.material));
     // EMP malfunction arc + spark sprite materials
@@ -761,6 +750,7 @@ export class StarfighterGame {
   toggleCamera() {
     this.cameraMode = this.cameraMode === 'chase' ? 'cockpit' : 'chase';
     this.playerModel.visible = this.cameraMode === 'chase';
+    this.cockpit.setVisible(this.cameraMode === 'cockpit');
     const btn = document.getElementById('btn-camera');
     if (btn) btn.textContent = `CAM: ${this.cameraMode.toUpperCase()}`;
   }
@@ -837,6 +827,7 @@ export class StarfighterGame {
     this._camOffsetValid = false;
     this.playerModel.rotation.set(0, 0, 0);
     this.playerModel.visible = this.cameraMode === 'chase';
+    this.cockpit.setVisible(this.cameraMode === 'cockpit');
     this.playerModel.userData.setLaserBoostGlow(false);
     if (this.playerModel.userData.setMuzzleGlow) this.playerModel.userData.setMuzzleGlow(0, false);
     this.currentSectorName = this.env.setSector(1, 0);
@@ -973,7 +964,7 @@ export class StarfighterGame {
       this.scene.remove(e.mesh);
     }
     this._clearLasers();
-    for (const t of this.torpedoesList) this._releasePooled(this._torpedoPool, t.mesh);
+    for (const t of this.torpedoesList) this._releaseTorpedoRig(t.rig);
     for (const m of this.enemyMissiles) this._releasePooled(this._missilePool, m.mesh);
     for (const pw of this.powerups) this.scene.remove(pw.mesh);
     this._endJediWaves();
@@ -1010,6 +1001,20 @@ export class StarfighterGame {
   _releasePooled(pool, mesh) {
     mesh.visible = false;
     pool.push(mesh);
+  }
+
+  /** Jedi wave: every enemy bolt and missile in flight fizzles out in a burst of Force-blue sparks. */
+  _dissolveEnemyProjectiles() {
+    let shown = 0;
+    for (const l of this.lasers) {
+      if (shown++ < 48) this._spawnImpactSparks(l.pos, 0xa8f4ff, 3, 0.35, 16);
+    }
+    this._clearLasers();
+    for (const m of this.enemyMissiles) {
+      this._spawnImpactSparks(m.mesh.position, 0xa8f4ff, 8, 0.45, 28);
+      this._releasePooled(this._missilePool, m.mesh);
+    }
+    this.enemyMissiles.length = 0;
   }
 
   _clearLasers() {
@@ -1280,6 +1285,15 @@ export class StarfighterGame {
     hs.camera = this.camera;
     hs.playerMesh = this.playerRoot;
     this.hud.update(dt, hs);
+    if (this.cockpit.visible) {
+      const cv = this._cockpitValues;
+      cv.speed = this.speed / this.boostSpeed;
+      cv.thrust = this.boostEnergy / 100;
+      cv.laser = this.laserEnergy / 100;
+      cv.shield = this.shield / this.maxShield;
+      cv.shake = this.cameraShake;
+      this.cockpit.update(dt, cv);
+    }
 
     // Keep skybox (stars, galaxies, nebulae, distant suns) centered on camera
     this.env.stars.position.copy(this.camera.position);
@@ -1384,7 +1398,7 @@ export class StarfighterGame {
 
     // Clear lingering projectiles so breather is safe
     this._clearLasers();
-    for (const t of this.torpedoesList) this._releasePooled(this._torpedoPool, t.mesh);
+    for (const t of this.torpedoesList) this._releaseTorpedoRig(t.rig);
     for (const m of this.enemyMissiles) this._releasePooled(this._missilePool, m.mesh);
     this.torpedoesList.length = 0;
     this.enemyMissiles.length = 0;
@@ -1965,7 +1979,7 @@ export class StarfighterGame {
           ast.mesh.visible = false;
           this._spawnExplosion(ast.mesh.position, Math.max(0.7, ast.radius * 0.12), true);
           this._spawnImpactSparks(ast.mesh.position, 0x80ecff, 12, 0.5, 48);
-          this.sound.playExplosion(0.65);
+          this._playExplosionAt(ast.mesh.position, 0.65);
           this.cameraShake = Math.max(this.cameraShake, 0.22);
           continue;
         }
@@ -2119,6 +2133,15 @@ export class StarfighterGame {
     return Math.min(1.64, 1 + tier * 0.08);
   }
 
+  _createTorpedoRig() {
+    return createTorpedoRig(this.scene, { glowTex: this.vfx.glowTex, starTex: this._torpedoStarTex });
+  }
+
+  _releaseTorpedoRig(rig) {
+    rig.stop();
+    this._torpedoRigs.push(rig);
+  }
+
   fireTorpedo() {
     if (this.torpedoes <= 0 || this.torpedoCooldown > 0) return;
     this.torpedoes--;
@@ -2128,14 +2151,17 @@ export class StarfighterGame {
       .applyQuaternion(this.playerRoot.quaternion)
       .add(this.playerRoot.position);
 
-    const mesh = this._acquirePooled(this._torpedoPool, this.torpedoGeo, this.torpedoMat);
-    mesh.position.copy(startPos);
+    const rig = this._torpedoRigs.pop() || this._createTorpedoRig();
+    rig.start(startPos);
+    const mesh = rig.group;
+    this.vfx.spawnFlash(startPos, 0xff6bff, 7, 0.14);
 
     const dir = new THREE.Vector3(0, 0, -1).applyQuaternion(this.playerRoot.quaternion);
     const target = this.lockProgress >= 0.6 ? this.lockedTarget : null;
 
     this.torpedoesList.push({
       mesh,
+      rig,
       vel: dir.multiplyScalar(175),
       target,
       life: 4.5,
@@ -2316,6 +2342,7 @@ export class StarfighterGame {
     this.jediBlastPendingWarp = true;
     this.jediPostBlastDelay = 1.0;
     this.jediInvulnerable = true;
+    this._dissolveEnemyProjectiles();
     this.hud.flashJediBlast();
     this.sound.playJediBlast();
     this.cameraShake = Math.max(this.cameraShake, 0.48);
@@ -2844,6 +2871,7 @@ export class StarfighterGame {
   }
 
   _fireEnemyLaser(enemy) {
+    if (this.jediInvulnerable) return; // the Jedi wave owns the sky until the next wave
     const muzzles = enemy.mesh.userData.muzzleOffsets;
     const muzzle = muzzles[Math.floor(Math.random() * muzzles.length)];
     const startPos = new THREE.Vector3();
@@ -2867,6 +2895,7 @@ export class StarfighterGame {
     const dir = leadPos.sub(startPos).normalize();
     const quat = new THREE.Quaternion().setFromUnitVectors(this._zNeg, dir);
 
+    this.vfx.spawnFlash(startPos, 0x5cff7a, 4.2, 0.09);
     this.lasers.push({
       pos: startPos,
       quat,
@@ -2880,6 +2909,7 @@ export class StarfighterGame {
   }
 
   _fireEnemyMissile(enemy) {
+    if (this.jediInvulnerable) return; // the Jedi wave owns the sky until the next wave
     const startPos = enemy.mesh.position;
     const mesh = this._acquirePooled(this._missilePool, this.enemyMissileGeo, this.enemyMissileMat);
     mesh.position.copy(startPos);
@@ -3023,11 +3053,12 @@ export class StarfighterGame {
       prevPos.copy(t.mesh.position);
       t.mesh.position.addScaledVector(t.vel, dt);
 
-      // Exhaust trail emitted at a fixed rate (was "75% of frames", i.e. frame-rate dependent)
-      t.trailAcc += dt * 45 * this.quality.fxScale;
+      t.rig.update(dt, this.camera.position);
+      // A few crackling sparks shed from the corona (fixed rate, frame-rate independent)
+      t.trailAcc += dt * 16 * this.quality.fxScale;
       while (t.trailAcc >= 1) {
         t.trailAcc -= 1;
-        this._spawnImpactSparks(t.mesh.position, 0xff66ff, 1, 0.35);
+        this._spawnImpactSparks(t.mesh.position, 0xff8cff, 1, 0.3, 14, 0.35);
       }
 
       let hit = t.life <= 0;
@@ -3037,7 +3068,7 @@ export class StarfighterGame {
           e.hp -= t.damage;
           hit = true;
           this._spawnExplosion(t.mesh.position, 1.3);
-          this.sound.playExplosion(1.1);
+          this._playExplosionAt(t.mesh.position, 1.1);
           if (e.hp <= 0) {
             this._destroyEnemy(j);
           }
@@ -3057,14 +3088,14 @@ export class StarfighterGame {
               ast.mesh.visible = false;
               this._spawnExplosion(ast.mesh.position, Math.max(0.75, ast.radius * 0.12));
               this._spawnImpactSparks(ast.mesh.position, 0xffaa66, 16, 0.65, 58);
-              this.sound.playExplosion(1.0);
+              this._playExplosionAt(ast.mesh.position, 1.0);
               this.cameraShake = Math.max(this.cameraShake, 0.38);
             } else {
               const torpDir = this._tmpVec.copy(t.vel).normalize();
               this._deflectAsteroid(ast, torpDir, 44, t.mesh.position);
               this._spawnExplosion(t.mesh.position, 1.0);
               this._spawnImpactSparks(t.mesh.position, 0xffaa66, 10, 0.45, 42);
-              this.sound.playExplosion(0.85);
+              this._playExplosionAt(t.mesh.position, 0.85);
               this.cameraShake = Math.max(this.cameraShake, 0.3);
             }
             break;
@@ -3073,7 +3104,7 @@ export class StarfighterGame {
       }
 
       if (hit) {
-        this._releasePooled(this._torpedoPool, t.mesh);
+        this._releaseTorpedoRig(t.rig);
         this.torpedoesList.splice(i, 1);
       }
     }
@@ -3092,7 +3123,7 @@ export class StarfighterGame {
 
     const scale = e.variant === 'vader' ? 2.2 : e.variant === 'bomber' ? 1.5 : 1.0;
     this._spawnExplosion(pos, scale, blueBlast);
-    this.sound.playExplosion(scale);
+    this._playExplosionAt(pos, scale);
     this.cameraShake = Math.max(this.cameraShake, 0.55 * scale);
 
     // Drop random powerups ('shield', 'torpedo', or 'laser') with lower laser-boost odds
@@ -3227,6 +3258,16 @@ export class StarfighterGame {
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, 128, 128);
     return new THREE.CanvasTexture(canvas);
+  }
+
+  /** Explosion sound placed where it happened: panned by side relative to the camera, muffled by distance. */
+  _playExplosionAt(pos, scale) {
+    const cam = this.camera;
+    const toPos = this._sndVec.copy(pos).sub(cam.position);
+    const distance = toPos.length();
+    const right = this._sndRight.set(1, 0, 0).applyQuaternion(cam.quaternion);
+    const pan = distance > 1e-3 ? (toPos.dot(right) / distance) * 0.85 : 0;
+    this.sound.playExplosion(scale, { pan, distance });
   }
 
   _spawnExplosion(pos, scale = 1, blueWhite = false) {

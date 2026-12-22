@@ -1563,3 +1563,59 @@ body.low-fx .btn-primary,
 body.low-fx .btn-secondary {
   transition: none;
 }
+
+/* Cockpit-view instrument overlay (src/cockpit.js): behind the HUD panels, above the 3D view */
+#cockpit {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  will-change: transform;
+}
+
+#cockpit svg {
+  position: absolute;
+  left: 0;
+  width: 100%;
+}
+
+#cockpit .cp-canopy {
+  top: 0;
+  height: 100%;
+}
+
+#cockpit .cp-dash {
+  bottom: 0;
+  height: 33.4%;
+}
+
+#cockpit .cp-gauge-label {
+  font: 700 9px Consolas, monospace;
+  letter-spacing: 0.12em;
+  text-anchor: middle;
+}
+
+#cockpit .cp-led {
+  opacity: 0.9;
+}
+
+#cockpit .cp-blink {
+  animation: cp-blink 1.3s steps(1) infinite;
+}
+
+#cockpit .cp-blink-slow {
+  animation: cp-blink 3.1s steps(1) infinite;
+}
+
+@keyframes cp-blink {
+  50% {
+    opacity: 0.15;
+  }
+}
+
+/* On narrow screens the HUD panels cover the dashboard gauges: leave just the panel and canopy */
+@media (max-aspect-ratio: 3/2) {
+  #cockpit .cp-gauge {
+    display: none;
+  }
+}

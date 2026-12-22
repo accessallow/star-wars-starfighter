@@ -488,87 +488,157 @@ export class SoundEngine {
     osc.stop(now + (locked ? 0.17 : 0.09));
   }
 
-  playExplosion(scale = 1) {
+  /** Deep "brown" noise (integrated white noise) for explosion rumble; built once. */
+  _getRumbleBuffer() {
+    if (!this._rumbleBuffer) {
+      const length = Math.floor(this.ctx.sampleRate * 3);
+      const buffer = this.ctx.createBuffer(1, length, this.ctx.sampleRate);
+      const data = buffer.getChannelData(0);
+      let last = 0;
+      for (let i = 0; i < length; i++) {
+        last = (last + 0.02 * (Math.random() * 2 - 1)) / 1.02;
+        data[i] = last * 3.5;
+      }
+      this._rumbleBuffer = buffer;
+    }
+    return this._rumbleBuffer;
+  }
+
+  /** Burning-debris crackle: sparse, decaying noise grains, denser at the start; built once. */
+  _getCrackleBuffer() {
+    if (!this._crackleBuffer) {
+      const sr = this.ctx.sampleRate;
+      const length = Math.floor(sr * 1.4);
+      const buffer = this.ctx.createBuffer(1, length, sr);
+      const data = buffer.getChannelData(0);
+      for (let g = 0; g < 70; g++) {
+        const start = Math.floor(Math.pow(Math.random(), 1.8) * (length - sr * 0.05));
+        const len = Math.floor(sr * (0.003 + Math.random() * 0.022));
+        const amp = (0.25 + Math.random() * 0.75) * (1 - start / length);
+        for (let i = 0; i < len && start + i < length; i++) {
+          data[start + i] += (Math.random() * 2 - 1) * amp * Math.exp((-6 * i) / len);
+        }
+      }
+      this._crackleBuffer = buffer;
+    }
+    return this._crackleBuffer;
+  }
+
+  /**
+   * Layered explosion: a sharp crack, a noise boom that darkens as it expands, a low pitch-dropping
+   * kick for punch, a long brown-noise rumble, and burning-debris crackle. Panned and muffled by where
+   * it happened when `opts` gives pan (-1 left .. 1 right) and distance (world units).
+   */
+  playExplosion(scale = 1, opts = {}) {
     if (!this._ensureReady() || !this.noiseBuffer) return;
-    const now = this.ctx.currentTime;
-    const duration = Math.min(1.65, 0.95 + scale * 0.35);
+    const ctx = this.ctx;
+    const now = ctx.currentTime;
+    const s = Math.max(0.4, scale);
+    const duration = Math.min(1.65, 0.95 + s * 0.35);
+    const tail = duration * (1.25 + Math.min(0.6, s * 0.3));
 
     // Voice cap: a Jedi Blast can detonate a whole squadron in one frame. Beyond a few simultaneous
-    // explosions extra voices are inaudible in the mix but still cost ~13 audio nodes each.
-    const nowWall = this.ctx.currentTime;
-    this._explosionEnds = (this._explosionEnds || []).filter((t) => t > nowWall);
+    // explosions extra voices are inaudible in the mix but still cost a dozen audio nodes each.
+    this._explosionEnds = (this._explosionEnds || []).filter((t) => t > now);
     if (this._explosionEnds.length >= MAX_EXPLOSION_VOICES) return;
-    this._explosionEnds.push(nowWall + duration);
+    this._explosionEnds.push(now + tail);
     const crowded = this._explosionEnds.length > 3;
 
-    // Subtle soft-clipping waveshaper for cinematic analog Star Wars grit (curve computed once)
-    const shaper = this.ctx.createWaveShaper();
+    const distance = Math.max(0, opts.distance || 0);
+    const vol = (crowded ? 0.75 : 1) / (1 + distance / 320);
+    const rand = (a, b) => a + Math.random() * (b - a);
+
+    // Output: soft saturation -> distance muffling -> stereo position -> master
+    const bus = ctx.createGain();
+    bus.gain.value = vol;
+    const muffle = ctx.createBiquadFilter();
+    muffle.type = 'lowpass';
+    muffle.frequency.value = Math.max(900, 16000 / (1 + distance / 140));
+    bus.connect(muffle);
+    let tailNode = muffle;
+    if (typeof ctx.createStereoPanner === 'function' && opts.pan) {
+      const panner = ctx.createStereoPanner();
+      panner.pan.value = Math.max(-1, Math.min(1, opts.pan));
+      muffle.connect(panner);
+      tailNode = panner;
+    }
+    tailNode.connect(this.masterGain);
+    const shaper = ctx.createWaveShaper();
     shaper.curve = getExplosionCurve();
-    shaper.connect(this.masterGain);
+    shaper.connect(bus);
 
-    // Layer 1: Ion energy crack transient (900Hz -> 40Hz)
-    const zapOsc = this.ctx.createOscillator();
-    const zapGain = this.ctx.createGain();
-    zapOsc.type = 'sawtooth';
-    zapOsc.frequency.setValueAtTime(920, now);
-    zapOsc.frequency.exponentialRampToValueAtTime(42, now + 0.14);
-    zapGain.gain.setValueAtTime(Math.min(0.45, 0.34 * scale), now);
-    zapGain.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
-    zapOsc.connect(zapGain);
-    zapGain.connect(shaper);
-    zapOsc.start(now);
-    zapOsc.stop(now + 0.16);
+    const noise = (buffer, rate = 1) => {
+      const src = ctx.createBufferSource();
+      src.buffer = buffer;
+      src.playbackRate.value = rate;
+      src.loop = true; // random start offsets + long tails can run past the end of the buffer
+      return src;
+    };
+    const envelope = (gainNode, peak, attack, decayTo, start = now) => {
+      gainNode.gain.setValueAtTime(0.0001, start);
+      gainNode.gain.exponentialRampToValueAtTime(peak, start + attack);
+      gainNode.gain.exponentialRampToValueAtTime(0.0001, start + decayTo);
+    };
 
-    // Layer 2: Deep sub-bass structural thud (145Hz -> 26Hz)
-    const subOsc = this.ctx.createOscillator();
-    const subGain = this.ctx.createGain();
-    subOsc.type = 'sine';
-    subOsc.frequency.setValueAtTime(145, now);
-    subOsc.frequency.exponentialRampToValueAtTime(26, now + duration * 0.65);
-    subGain.gain.setValueAtTime(Math.min(0.75, 0.52 * scale), now);
-    subGain.gain.exponentialRampToValueAtTime(0.001, now + duration * 0.68);
-    subOsc.connect(subGain);
-    subGain.connect(shaper);
-    subOsc.start(now);
-    subOsc.stop(now + duration * 0.72);
+    // 1. Crack: bright broadband transient, the first few milliseconds of the blast
+    const crack = noise(this.noiseBuffer, rand(0.9, 1.1));
+    const crackHp = ctx.createBiquadFilter();
+    crackHp.type = 'highpass';
+    crackHp.frequency.value = 1100;
+    const crackGain = ctx.createGain();
+    envelope(crackGain, Math.min(0.6, 0.42 * Math.sqrt(s)), 0.002, 0.09);
+    crack.connect(crackHp).connect(crackGain).connect(bus);
+    crack.start(now, rand(0, 1));
+    crack.stop(now + 0.12);
 
-    // Layer 3: Combustion & expanding plasma roar (resonant lowpass sweep)
-    const noiseSrc = this.ctx.createBufferSource();
-    noiseSrc.buffer = this.noiseBuffer;
-    const noiseFilter = this.ctx.createBiquadFilter();
-    noiseFilter.type = 'lowpass';
-    noiseFilter.Q.value = 3.0;
-    noiseFilter.frequency.setValueAtTime(2600, now);
-    noiseFilter.frequency.exponentialRampToValueAtTime(130, now + duration * 0.85);
+    // 2. Boom: noise through a lowpass that sweeps down as the fireball expands
+    const boom = noise(this.noiseBuffer, rand(0.85, 1.05));
+    const boomLp = ctx.createBiquadFilter();
+    boomLp.type = 'lowpass';
+    boomLp.Q.value = 0.8;
+    boomLp.frequency.setValueAtTime(rand(1500, 2100), now);
+    boomLp.frequency.exponentialRampToValueAtTime(110, now + duration * 0.8);
+    const boomGain = ctx.createGain();
+    envelope(boomGain, Math.min(0.85, 0.62 * s), 0.006, duration);
+    boom.connect(boomLp).connect(boomGain).connect(shaper);
+    boom.start(now, rand(0, 0.4));
+    boom.stop(now + duration + 0.05);
 
-    const noiseGain = this.ctx.createGain();
-    noiseGain.gain.setValueAtTime(Math.min(0.72, 0.48 * scale), now);
-    noiseGain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+    // 3. Kick: low sine with a falling pitch, felt more than heard
+    const kick = ctx.createOscillator();
+    kick.type = 'sine';
+    kick.frequency.setValueAtTime(s > 1.4 ? 62 : 78, now);
+    kick.frequency.exponentialRampToValueAtTime(30, now + 0.42);
+    const kickGain = ctx.createGain();
+    envelope(kickGain, Math.min(0.95, 0.7 * s) * (crowded ? 0.6 : 1), 0.004, 0.55);
+    kick.connect(kickGain).connect(shaper);
+    kick.start(now);
+    kick.stop(now + 0.6);
 
-    noiseSrc.connect(noiseFilter);
-    noiseFilter.connect(noiseGain);
-    noiseGain.connect(shaper);
-    noiseSrc.start(now);
-    noiseSrc.stop(now + duration + 0.05);
+    // 4. Rumble: deep brown noise rolling on after the boom (longer for bigger blasts)
+    const rumble = noise(this._getRumbleBuffer(), rand(0.85, 1.1));
+    const rumbleLp = ctx.createBiquadFilter();
+    rumbleLp.type = 'lowpass';
+    rumbleLp.frequency.setValueAtTime(320, now);
+    rumbleLp.frequency.exponentialRampToValueAtTime(90, now + tail);
+    const rumbleGain = ctx.createGain();
+    envelope(rumbleGain, Math.min(0.7, 0.5 * s), 0.06, tail);
+    rumble.connect(rumbleLp).connect(rumbleGain).connect(bus);
+    rumble.start(now, rand(0, 1.2));
+    rumble.stop(now + tail + 0.05);
 
-    // Layer 4: Metallic TIE hull & solar-array shrapnel pings (fewer when many explosions overlap)
-    const pingCount = crowded ? 1 : 4;
-    for (let i = 0; i < pingCount; i++) {
-      const mOsc = this.ctx.createOscillator();
-      const mGain = this.ctx.createGain();
-      const delay = i * 0.035;
-      const startFreq = 1200 + Math.random() * 3200;
-      mOsc.type = 'triangle';
-      mOsc.frequency.setValueAtTime(startFreq, now + delay);
-      mOsc.frequency.exponentialRampToValueAtTime(startFreq * 0.28, now + delay + 0.28);
-
-      mGain.gain.setValueAtTime(Math.min(0.16, 0.1 * scale), now + delay);
-      mGain.gain.exponentialRampToValueAtTime(0.001, now + delay + 0.29);
-      mOsc.connect(mGain);
-      mGain.connect(this.masterGain);
-      if (this.springBus) mGain.connect(this.springBus);
-      mOsc.start(now + delay);
-      mOsc.stop(now + delay + 0.31);
+    // 5. Burning-debris crackle (skipped when many explosions overlap)
+    if (!crowded) {
+      const crackle = noise(this._getCrackleBuffer(), rand(0.85, 1.2));
+      const crackleHp = ctx.createBiquadFilter();
+      crackleHp.type = 'highpass';
+      crackleHp.frequency.value = rand(1400, 2400);
+      const crackleGain = ctx.createGain();
+      crackleGain.gain.setValueAtTime(Math.min(0.5, 0.32 * s), now + 0.04);
+      crackleGain.gain.exponentialRampToValueAtTime(0.0001, now + 1.35);
+      crackle.connect(crackleHp).connect(crackleGain).connect(bus);
+      crackle.start(now + 0.04);
+      crackle.stop(now + 1.4);
     }
   }
 

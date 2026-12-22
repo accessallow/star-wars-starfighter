@@ -16,21 +16,40 @@ const _color = new THREE.Color();
 // Particle behaviour presets (per batch)
 export const PARTICLE_KIND = {
   SPARK: 0, // constant size, alpha = remaining life / fadeRef, no drag
-  PUFF: 1, // grows over life, alpha (1-t)*0.95, HSL fire color ramp
-  EMBER: 2 // constant size, alpha 1 - t*1.15
+  PUFF: 1, // grows over life, alpha (1-t)*0.95, colour from the batch's ramp
+  EMBER: 2, // constant size, alpha 1 - t*1.15
+  FLASH: 3, // fast-expanding bright flash, alpha (1-t)^2
+  STREAK: 4, // velocity-stretched spark that cools from white-hot to red
+  SMOKE: 5 // slow billowing smoke: fades in, lingers, fades out
 };
 
 const billboardVertex = /* glsl */ `
   attribute vec3 iPos;
   attribute float iSize;
   attribute vec4 iColor;
+  attribute float iRot;
+  #ifdef USE_STREAK
+    attribute vec3 iVel;
+    uniform float uStretch;
+  #endif
   varying vec2 vUv;
   varying vec4 vColor;
   void main() {
     vUv = uv;
     vColor = iColor;
     vec4 mv = modelViewMatrix * vec4(iPos, 1.0);
-    mv.xy += position.xy * iSize;
+    #ifdef USE_STREAK
+      // Quad stretched along the on-screen direction of travel (motion-blurred spark)
+      vec2 v2 = (mat3(modelViewMatrix) * iVel).xy;
+      float len = length(v2);
+      vec2 d = len > 1e-4 ? v2 / len : vec2(0.0, 1.0);
+      vec2 side = vec2(-d.y, d.x);
+      mv.xy += side * position.x * iSize + d * position.y * iSize * (1.0 + len * uStretch);
+    #else
+      float c = cos(iRot);
+      float s = sin(iRot);
+      mv.xy += mat2(c, s, -s, c) * position.xy * iSize;
+    #endif
     gl_Position = projectionMatrix * mv;
   }
 `;
@@ -38,6 +57,9 @@ const billboardVertex = /* glsl */ `
 const billboardFragment = /* glsl */ `
   #ifdef USE_PARTICLE_MAP
     uniform sampler2D map;
+  #endif
+  #ifdef USE_PREMULT
+    uniform float uOcclusion;
   #endif
   varying vec2 vUv;
   varying vec4 vColor;
@@ -50,15 +72,141 @@ const billboardFragment = /* glsl */ `
     gl_FragColor = c;
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
+    #ifdef USE_PREMULT
+      // Glow + occlusion: emits its colour AND hides part of what is behind it, so fire and smoke read
+      // over bright clouds and planets as well as black space (pure additive vanished on white).
+      gl_FragColor = vec4(gl_FragColor.rgb * c.a, c.a * uOcclusion);
+    #endif
   }
 `;
 
+// Colour ramps (linear RGB), sampled by normalised age t in [0, 1]
+const RAMPS = {
+  // white-hot core -> yellow -> orange -> deep red -> dim ember
+  fireball: [[0, 1.0, 0.88, 0.62], [0.1, 1.0, 0.66, 0.26], [0.35, 0.95, 0.38, 0.07], [0.65, 0.62, 0.15, 0.03], [1, 0.16, 0.04, 0.02]],
+  blueFireball: [[0, 0.92, 0.98, 1.0], [0.15, 0.55, 0.88, 1.0], [0.45, 0.2, 0.55, 1.0], [1, 0.05, 0.12, 0.35]],
+  spark: [[0, 1.0, 0.97, 0.88], [0.25, 1.0, 0.8, 0.42], [0.6, 1.0, 0.42, 0.1], [1, 0.6, 0.12, 0.03]],
+  blueSpark: [[0, 0.95, 1.0, 1.0], [0.4, 0.55, 0.9, 1.0], [1, 0.15, 0.4, 1.0]],
+  // lit by the fire at first, then a cool grey cloud catching the starlight
+  smoke: [[0, 0.78, 0.5, 0.3], [0.22, 0.52, 0.46, 0.4], [1, 0.32, 0.32, 0.34]]
+};
+
+function sampleRamp(ramp, t, out) {
+  let k = 1;
+  while (k < ramp.length - 1 && ramp[k][0] < t) k++;
+  const a = ramp[k - 1];
+  const b = ramp[k];
+  const f = Math.min(1, Math.max(0, (t - a[0]) / (b[0] - a[0] || 1)));
+  out[0] = a[1] + (b[1] - a[1]) * f;
+  out[1] = a[2] + (b[2] - a[2]) * f;
+  out[2] = a[3] + (b[3] - a[3]) * f;
+}
+const _rampOut = [0, 0, 0];
+
+/**
+ * Soft billowing puff (fbm value noise inside a soft circle): fire and smoke billboards that, rotated
+ * randomly per particle, read as turbulent volume instead of smooth round blobs. White; tinted per particle.
+ */
+export function createPuffTexture(size = 128) {
+  const lattice = 16;
+  const rnd = new Float32Array((lattice + 1) * (lattice + 1));
+  let seed = 1337;
+  for (let i = 0; i < rnd.length; i++) {
+    seed = (seed * 16807) % 2147483647;
+    rnd[i] = seed / 2147483647;
+  }
+  const noise = (x, y) => {
+    const xi = Math.floor(x) % lattice;
+    const yi = Math.floor(y) % lattice;
+    const xf = x - Math.floor(x);
+    const yf = y - Math.floor(y);
+    const u = xf * xf * (3 - 2 * xf);
+    const v = yf * yf * (3 - 2 * yf);
+    const at = (ix, iy) => rnd[(iy % lattice) * (lattice + 1) + (ix % lattice)];
+    const a = at(xi, yi);
+    const b = at(xi + 1, yi);
+    const c = at(xi, yi + 1);
+    const d = at(xi + 1, yi + 1);
+    return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
+  };
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  const img = ctx.createImageData(size, size);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const nx = x / size;
+      const ny = y / size;
+      let n = 0;
+      let amp = 0.5;
+      let freq = 4;
+      for (let o = 0; o < 4; o++) {
+        n += amp * noise(nx * freq, ny * freq);
+        freq *= 2;
+        amp *= 0.5;
+      }
+      const dx = nx - 0.5;
+      const dy = ny - 0.5;
+      const r = Math.sqrt(dx * dx + dy * dy) * 2; // 0 centre .. 1 edge
+      const falloff = Math.max(0, 1 - r);
+      const a = Math.min(1, Math.max(0, (n * 1.35 - 0.28) * 1.6) * Math.pow(falloff, 1.2) * 1.4);
+      const i = (y * size + x) * 4;
+      img.data[i] = img.data[i + 1] = img.data[i + 2] = 255;
+      img.data[i + 3] = Math.round(a * 255);
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+/** Soft radial glow (white), for flashes, streaks and laser/torpedo halos. */
+export function createGlowTexture(size = 64, stops = [[0, 1], [0.18, 0.85], [0.45, 0.28], [1, 0]]) {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  const grad = ctx.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
+  for (const [o, a] of stops) grad.addColorStop(o, `rgba(255,255,255,${a})`);
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, size, size);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+/**
+ * Soft shockwave band for the explosion RingGeometry(0.65, 1.35): its planar UVs put the ring between
+ * radius 0.24 and 0.5 of the texture; brightest just inside the outer (leading) edge.
+ */
+export function createRingTexture(size = 128) {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  const grad = ctx.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
+  grad.addColorStop(0, 'rgba(255,255,255,0)');
+  grad.addColorStop(0.5, 'rgba(255,255,255,0)');
+  grad.addColorStop(0.84, 'rgba(255,255,255,0.1)');
+  grad.addColorStop(0.95, 'rgba(255,255,255,1)');
+  grad.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, size, size);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+/**
+ * Batch of camera-facing particles drawn as instanced quads.
+ * Simulation lives in typed arrays; dead particles are swap-removed so the
+ * live range is always [0, count) and maps 1:1 onto instanceCount.
+ */
 export class BillboardBatch {
   /**
    * @param {THREE.Scene} scene
    * @param {object} opts
    *   capacity, map (texture|null), blending, kind (PARTICLE_KIND), drag (per-second velocity multiplier),
-   *   colorRamp: null | 'fire' | 'blue'
+   *   colorRamp: null | 'fire' | 'blue' | a RAMPS key, stretch (STREAK: quad length per unit/s of speed)
    */
   constructor(scene, opts) {
     const cap = opts.capacity;
@@ -66,6 +214,8 @@ export class BillboardBatch {
     this.kind = opts.kind ?? PARTICLE_KIND.SPARK;
     this.drag = opts.drag ?? 1;
     this.colorRamp = opts.colorRamp ?? null;
+    this.ramp = RAMPS[this.colorRamp] || null;
+    this.streak = this.kind === PARTICLE_KIND.STREAK;
     this.count = 0;
 
     // Simulation state (struct of arrays)
@@ -76,6 +226,8 @@ export class BillboardBatch {
     this.size = new Float32Array(cap);
     this.fadeRef = new Float32Array(cap);
     this.rgb = new Float32Array(cap * 3);
+    this.rot = new Float32Array(cap);
+    this.spin = new Float32Array(cap);
 
     // GPU attributes
     const quad = new THREE.PlaneGeometry(1, 1);
@@ -86,10 +238,18 @@ export class BillboardBatch {
     this.iPos = new THREE.InstancedBufferAttribute(new Float32Array(cap * 3), 3);
     this.iSize = new THREE.InstancedBufferAttribute(new Float32Array(cap), 1);
     this.iColor = new THREE.InstancedBufferAttribute(new Float32Array(cap * 4), 4);
-    for (const a of [this.iPos, this.iSize, this.iColor]) a.setUsage(THREE.DynamicDrawUsage);
+    this.iRot = new THREE.InstancedBufferAttribute(new Float32Array(cap), 1);
+    const attrs = [this.iPos, this.iSize, this.iColor, this.iRot];
+    if (this.streak) {
+      this.iVel = new THREE.InstancedBufferAttribute(new Float32Array(cap * 3), 3);
+      attrs.push(this.iVel);
+      geo.setAttribute('iVel', this.iVel);
+    }
+    for (const a of attrs) a.setUsage(THREE.DynamicDrawUsage);
     geo.setAttribute('iPos', this.iPos);
     geo.setAttribute('iSize', this.iSize);
     geo.setAttribute('iColor', this.iColor);
+    geo.setAttribute('iRot', this.iRot);
     geo.instanceCount = 0;
     this.geometry = geo;
 
@@ -99,6 +259,15 @@ export class BillboardBatch {
       defines.USE_PARTICLE_MAP = '';
       uniforms.map = { value: opts.map };
     }
+    if (this.streak) {
+      defines.USE_STREAK = '';
+      uniforms.uStretch = { value: opts.stretch ?? 0.03 };
+    }
+    const premult = opts.occlusion !== undefined;
+    if (premult) {
+      defines.USE_PREMULT = '';
+      uniforms.uOcclusion = { value: opts.occlusion };
+    }
     this.material = new THREE.ShaderMaterial({
       defines,
       uniforms,
@@ -106,8 +275,12 @@ export class BillboardBatch {
       fragmentShader: billboardFragment,
       transparent: true,
       depthWrite: false,
-      blending: opts.blending ?? THREE.AdditiveBlending
+      blending: premult ? THREE.CustomBlending : opts.blending ?? THREE.AdditiveBlending
     });
+    if (premult) {
+      this.material.blendSrc = THREE.OneFactor;
+      this.material.blendDst = THREE.OneMinusSrcAlphaFactor;
+    }
 
     this.mesh = new THREE.Mesh(geo, this.material);
     this.mesh.frustumCulled = false;
@@ -118,9 +291,10 @@ export class BillboardBatch {
 
   /**
    * Spawn one particle. Returns false when the batch is full (particle dropped).
-   * color: linear-space r,g,b (THREE.Color components)
+   * color: linear-space r,g,b (THREE.Color components). delay: seconds before it appears.
+   * spin: rotation speed (rad/s); the start angle is random.
    */
-  spawn(x, y, z, vx, vy, vz, life, size, r, g, b, fadeRef = life) {
+  spawn(x, y, z, vx, vy, vz, life, size, r, g, b, fadeRef = life, delay = 0, spin = 0) {
     if (this.count >= this.capacity) return false;
     const i = this.count++;
     const i3 = i * 3;
@@ -130,13 +304,15 @@ export class BillboardBatch {
     this.vel[i3] = vx;
     this.vel[i3 + 1] = vy;
     this.vel[i3 + 2] = vz;
-    this.age[i] = 0;
+    this.age[i] = -delay;
     this.life[i] = life;
     this.size[i] = size;
     this.fadeRef[i] = fadeRef;
     this.rgb[i3] = r;
     this.rgb[i3 + 1] = g;
     this.rgb[i3 + 2] = b;
+    this.rot[i] = Math.random() * Math.PI * 2;
+    this.spin[i] = spin;
     return true;
   }
 
@@ -154,6 +330,8 @@ export class BillboardBatch {
     this.life[i] = this.life[last];
     this.size[i] = this.size[last];
     this.fadeRef[i] = this.fadeRef[last];
+    this.rot[i] = this.rot[last];
+    this.spin[i] = this.spin[last];
   }
 
   clear() {
@@ -169,12 +347,15 @@ export class BillboardBatch {
     }
     const dragF = this.drag === 1 ? 1 : Math.pow(this.drag, dt);
     const kind = this.kind;
-    const ramp = this.colorRamp;
+    const legacyRamp = this.colorRamp;
+    const ramp = this.ramp;
     const P = this.pos;
     const V = this.vel;
     const outP = this.iPos.array;
     const outS = this.iSize.array;
     const outC = this.iColor.array;
+    const outR = this.iRot.array;
+    const outV = this.streak ? this.iVel.array : null;
 
     let i = 0;
     while (i < this.count) {
@@ -186,6 +367,18 @@ export class BillboardBatch {
         continue;
       }
       const i3 = i * 3;
+      const i4 = i * 4;
+      if (age < 0) {
+        // Delayed spawn: not visible yet
+        outP[i3] = P[i3];
+        outP[i3 + 1] = P[i3 + 1];
+        outP[i3 + 2] = P[i3 + 2];
+        outS[i] = 0;
+        outC[i4 + 3] = 0;
+        if (outV) outV[i3] = outV[i3 + 1] = outV[i3 + 2] = 0;
+        i++;
+        continue;
+      }
       P[i3] += V[i3] * dt;
       P[i3 + 1] += V[i3 + 1] * dt;
       P[i3 + 2] += V[i3 + 2] * dt;
@@ -194,6 +387,7 @@ export class BillboardBatch {
         V[i3 + 1] *= dragF;
         V[i3 + 2] *= dragF;
       }
+      this.rot[i] += this.spin[i] * dt;
 
       const t = age / life;
       let size = this.size[i];
@@ -204,16 +398,45 @@ export class BillboardBatch {
       if (kind === PARTICLE_KIND.PUFF) {
         size *= 0.45 + Math.pow(t, 0.55) * 1.65;
         alpha = (1 - t) * 0.95;
-        if (ramp === 'blue') {
+        if (ramp) {
+          // Fireball: quick swell, hot core cooling through orange to deep red
+          size = this.size[i] * (0.35 + Math.pow(t, 0.4) * 1.45);
+          alpha = Math.min(1, t * 14) * Math.pow(1 - t, 0.85);
+          sampleRamp(ramp, t, _rampOut);
+          r *= _rampOut[0];
+          g *= _rampOut[1];
+          b *= _rampOut[2];
+        } else if (legacyRamp === 'blue') {
           _color.setHSL(0.54 + t * 0.06, 0.95, Math.max(0.24, 0.86 - t * 0.62));
           r = _color.r;
           g = _color.g;
           b = _color.b;
-        } else if (ramp === 'fire') {
+        } else if (legacyRamp === 'fire') {
           _color.setHSL(0.12 - t * 0.11, 1.0, Math.max(0.18, 0.72 - t * 0.55));
           r = _color.r;
           g = _color.g;
           b = _color.b;
+        }
+      } else if (kind === PARTICLE_KIND.SMOKE) {
+        size *= 0.55 + Math.pow(t, 0.5) * 1.9;
+        alpha = Math.min(1, t * 5) * Math.pow(1 - t, 1.2) * 0.78;
+        if (ramp) {
+          sampleRamp(ramp, t, _rampOut);
+          r *= _rampOut[0];
+          g *= _rampOut[1];
+          b *= _rampOut[2];
+        }
+      } else if (kind === PARTICLE_KIND.FLASH) {
+        size *= 0.55 + t * 1.6;
+        alpha = (1 - t) * (1 - t);
+      } else if (kind === PARTICLE_KIND.STREAK) {
+        alpha = 1 - Math.pow(t, 1.6);
+        size *= 1 - t * 0.45;
+        if (ramp) {
+          sampleRamp(ramp, t, _rampOut);
+          r *= _rampOut[0];
+          g *= _rampOut[1];
+          b *= _rampOut[2];
         }
       } else if (kind === PARTICLE_KIND.EMBER) {
         alpha = Math.max(0, 1 - t * 1.15);
@@ -225,7 +448,12 @@ export class BillboardBatch {
       outP[i3 + 1] = P[i3 + 1];
       outP[i3 + 2] = P[i3 + 2];
       outS[i] = size;
-      const i4 = i * 4;
+      outR[i] = this.rot[i];
+      if (outV) {
+        outV[i3] = V[i3];
+        outV[i3 + 1] = V[i3 + 1];
+        outV[i3 + 2] = V[i3 + 2];
+      }
       outC[i4] = r;
       outC[i4 + 1] = g;
       outC[i4 + 2] = b;
@@ -240,6 +468,8 @@ export class BillboardBatch {
       this._markDirty(this.iPos, n * 3);
       this._markDirty(this.iSize, n);
       this._markDirty(this.iColor, n * 4);
+      this._markDirty(this.iRot, n);
+      if (outV) this._markDirty(this.iVel, n * 3);
     }
   }
 
@@ -533,7 +763,7 @@ function concatGeometries(geos) {
 export class CombatVfx {
   /**
    * @param {THREE.Scene} scene
-   * @param {object} res  { fireTex, blueFireTex, sparkTex, blueSparkTex, expFlashGeo, expRingGeo, expDebrisGeo, expDebrisMat }
+   * @param {object} res  { expRingGeo, expDebrisGeo, expDebrisMat } (+ optional puffTex, glowTex, ringTex)
    * @param {object} quality  tier settings from quality.js (capacities, fxScale, explosionRigs)
    * @param {LightPool|null} lightPool
    */
@@ -542,23 +772,28 @@ export class CombatVfx {
     this.fxScale = Q.fxScale ?? 1;
     this.lightPool = lightPool;
     this.explosions = [];
+    const puffTex = res.puffTex || createPuffTexture();
+    const glowTex = res.glowTex || createGlowTexture();
+    this.glowTex = glowTex;
     this.batches = {
       sparks: new BillboardBatch(scene, { capacity: Q.sparkCapacity, map: null, blending: THREE.NormalBlending, kind: PARTICLE_KIND.SPARK }),
-      firePuffs: new BillboardBatch(scene, { capacity: Q.puffCapacity, map: res.fireTex, kind: PARTICLE_KIND.PUFF, drag: 0.28, colorRamp: 'fire' }),
-      bluePuffs: new BillboardBatch(scene, { capacity: Math.ceil(Q.puffCapacity * 0.6), map: res.blueFireTex, kind: PARTICLE_KIND.PUFF, drag: 0.28, colorRamp: 'blue' }),
-      embers: new BillboardBatch(scene, { capacity: Q.emberCapacity, map: res.sparkTex, kind: PARTICLE_KIND.EMBER, drag: 0.22 }),
-      blueEmbers: new BillboardBatch(scene, { capacity: Math.ceil(Q.emberCapacity * 0.6), map: res.blueSparkTex, kind: PARTICLE_KIND.EMBER, drag: 0.22 })
+      // Smoke first (normal blending), then additive fire glowing through it
+      smoke: new BillboardBatch(scene, { capacity: Q.puffCapacity, map: puffTex, occlusion: 1, kind: PARTICLE_KIND.SMOKE, drag: 0.42, colorRamp: 'smoke', renderOrder: 1 }),
+      fireball: new BillboardBatch(scene, { capacity: Q.puffCapacity, map: puffTex, occlusion: 0.55, kind: PARTICLE_KIND.PUFF, drag: 0.3, colorRamp: 'fireball', renderOrder: 3 }),
+      blueFireball: new BillboardBatch(scene, { capacity: Math.ceil(Q.puffCapacity * 0.6), map: puffTex, occlusion: 0.4, kind: PARTICLE_KIND.PUFF, drag: 0.3, colorRamp: 'blueFireball', renderOrder: 3 }),
+      streaks: new BillboardBatch(scene, { capacity: Math.ceil(Q.emberCapacity * 0.6), map: glowTex, kind: PARTICLE_KIND.STREAK, drag: 0.5, colorRamp: 'spark', stretch: 0.035, renderOrder: 4 }),
+      blueStreaks: new BillboardBatch(scene, { capacity: Math.ceil(Q.emberCapacity * 0.4), map: glowTex, kind: PARTICLE_KIND.STREAK, drag: 0.5, colorRamp: 'blueSpark', stretch: 0.035, renderOrder: 4 }),
+      embers: new BillboardBatch(scene, { capacity: Math.ceil(Q.emberCapacity * 0.25), map: glowTex, kind: PARTICLE_KIND.EMBER, drag: 0.6, renderOrder: 4 }),
+      flash: new BillboardBatch(scene, { capacity: 160, map: glowTex, kind: PARTICLE_KIND.FLASH, renderOrder: 5 })
     };
     this.debris = new DebrisSystem(scene, res.expDebrisGeo, res.expDebrisMat, Q.debrisCapacity);
 
-    // Reusable flash + shockwave rigs (no per-explosion materials)
+    // Reusable shockwave rings (no per-explosion materials)
     this.rigs = [];
     for (let i = 0; i < Q.explosionRigs; i++) {
-      const flashMat = new THREE.MeshBasicMaterial({ color: 0xfff6dd, transparent: true, opacity: 1, blending: THREE.AdditiveBlending, depthWrite: false });
-      const flash = new THREE.Mesh(res.expFlashGeo, flashMat);
-      flash.visible = false;
       const ringMat = new THREE.MeshBasicMaterial({
         color: 0xffcc77,
+        map: res.ringTex || createRingTexture(),
         side: THREE.DoubleSide,
         transparent: true,
         opacity: 0.9,
@@ -568,8 +803,8 @@ export class CombatVfx {
       ringMat.forceSinglePass = true; // additive => draw order irrelevant: one pass instead of two
       const ring = new THREE.Mesh(res.expRingGeo, ringMat);
       ring.visible = false;
-      scene.add(flash, ring);
-      this.rigs.push({ flash, ring, flashMat, ringMat, busy: false });
+      scene.add(ring);
+      this.rigs.push({ ring, ringMat, busy: false });
     }
   }
 
@@ -579,88 +814,143 @@ export class CombatVfx {
     return n;
   }
 
-  spawnExplosion(pos, scale = 1, blueWhite = false) {
-    const fxScale = this.fxScale;
-    const maxDuration = 1.45 + scale * 0.35;
-    const ex = { rig: null, light: null, age: 0, maxDuration, scale, blueWhite };
+  /** A quick bright glow (muzzle flashes, torpedo launches, impacts). */
+  spawnFlash(pos, colorHex, size, life = 0.12, delay = 0) {
+    _color.setHex(colorHex);
+    this.batches.flash.spawn(pos.x, pos.y, pos.z, 0, 0, 0, life, size, _color.r, _color.g, _color.b, life, delay);
+  }
 
-    // Layers 1+2: thermal flash sphere + tilted shockwave ring
+  /**
+   * Layered explosion: flash + light, turbulent fireball cooling from white-hot to deep red, billowing
+   * smoke that lingers after the fire, motion-streaked sparks, slow embers, tumbling debris and a
+   * shockwave ring. Big ships (scale >= 1.4) add staggered secondary blasts. blueWhite: Jedi/Force kill.
+   */
+  spawnExplosion(pos, scale = 1, blueWhite = false) {
+    const fx = this.fxScale;
+    const s = scale;
+    const maxDuration = 1.45 + s * 0.35;
+    const ex = { rig: null, light: null, age: 0, maxDuration, scale: s, blueWhite };
+
+    // Shockwave ring
     const rig = this.rigs.find((r) => !r.busy);
     if (rig) {
       rig.busy = true;
       ex.rig = rig;
-      rig.flashMat.color.setHex(blueWhite ? 0xecfbff : 0xfff6dd);
-      rig.flashMat.opacity = 1;
-      rig.flash.position.copy(pos);
-      rig.flash.scale.setScalar(scale);
-      rig.flash.visible = true;
-      rig.ringMat.color.setHex(blueWhite ? 0x77e8ff : 0xffcc77);
-      rig.ringMat.opacity = 0.9;
+      rig.ringMat.color.setHex(blueWhite ? 0x77e8ff : 0xffc98a);
+      rig.ringMat.opacity = 0.6;
       rig.ring.position.copy(pos);
       rig.ring.rotation.set(Math.random() * Math.PI, Math.random() * Math.PI, 0);
       rig.ring.scale.setScalar(0.001);
       rig.ring.visible = true;
     }
 
-    // Dynamic flash light from the fixed pool (never changes the scene's light count)
-    const light = this.lightPool ? this.lightPool.acquire(ex, 28 * scale) : null;
+    // Light flash from the fixed pool (never changes the scene's light count)
+    const light = this.lightPool ? this.lightPool.acquire(ex, 28 * s) : null;
     if (light) {
       ex.light = light;
       light.color.setHex(blueWhite ? 0x70e6ff : 0xffaa44);
-      light.distance = 180 * scale;
+      light.distance = 180 * s;
       light.position.copy(pos);
-      light.intensity = 28 * scale;
+      light.intensity = 28 * s;
     }
 
-    // Layer 3: volumetric fire & smoke puffs
-    const puffs = blueWhite ? this.batches.bluePuffs : this.batches.firePuffs;
-    const puffCount = Math.max(3, Math.floor(9 * Math.max(1, scale * 0.8) * fxScale));
-    for (let i = 0; i < puffCount; i++) {
-      let dx = Math.random() - 0.5;
-      let dy = Math.random() - 0.5;
-      let dz = Math.random() - 0.5;
-      const sp = ((6 + Math.random() * 14) * scale) / (Math.hypot(dx, dy, dz) || 1);
-      dx *= sp;
-      dy *= sp;
-      dz *= sp;
-      puffs.spawn(pos.x, pos.y, pos.z, dx, dy, dz, maxDuration, (5.5 + Math.random() * 5.0) * scale, 1, 1, 1);
+    this._burst(pos.x, pos.y, pos.z, s, blueWhite, 0, fx, true);
+
+    // Secondary detonations ripple through larger hulls
+    if (s >= 1.4) {
+      const n = s >= 2 ? 3 : 2;
+      for (let k = 0; k < n; k++) {
+        let dx = Math.random() - 0.5;
+        let dy = Math.random() - 0.5;
+        let dz = Math.random() - 0.5;
+        const d = ((2.5 + Math.random() * 2.5) * s) / (Math.hypot(dx, dy, dz) || 1);
+        this._burst(pos.x + dx * d, pos.y + dy * d, pos.z + dz * d, s * 0.55, blueWhite, 0.14 + k * 0.13 + Math.random() * 0.1, fx, false);
+      }
     }
 
-    // Layer 4: tumbling hull & solar-array shrapnel
-    const debrisCount = Math.floor(18 * scale * fxScale);
+    // Tumbling hull & solar-array shrapnel
+    const debrisCount = Math.floor(18 * s * fx);
     for (let i = 0; i < debrisCount; i++) {
       let vx = Math.random() - 0.5;
       let vy = Math.random() - 0.5;
       let vz = Math.random() - 0.5;
-      const sp = ((16 + Math.random() * 34) * scale) / (Math.hypot(vx, vy, vz) || 1);
+      const sp = ((16 + Math.random() * 34) * s) / (Math.hypot(vx, vy, vz) || 1);
       this.debris.spawn(
         pos.x, pos.y, pos.z,
         vx * sp, vy * sp, vz * sp,
         Math.random() * 6, Math.random() * 6, Math.random() * 6,
         (Math.random() - 0.5) * 14, (Math.random() - 0.5) * 14, (Math.random() - 0.5) * 14,
-        (0.65 + Math.random() * 0.95) * Math.min(1.8, scale),
+        (0.65 + Math.random() * 0.95) * Math.min(1.8, s),
         maxDuration
       );
     }
 
-    // Layer 5: fast glowing round embers
-    const embers = blueWhite ? this.batches.blueEmbers : this.batches.embers;
-    _color.setHex(blueWhite ? 0xa8f0ff : 0xffb84d);
-    const r = _color.r;
-    const g = _color.g;
-    const b = _color.b;
-    const emberSize = 1.8 * scale * 0.72; // matches the old size-attenuated PointsMaterial footprint
-    const emberCount = Math.floor(85 * scale * fxScale);
-    for (let i = 0; i < emberCount; i++) {
-      const vx = Math.random() - 0.5;
-      const vy = Math.random() - 0.5;
-      const vz = Math.random() - 0.5;
-      const sp = ((25 + Math.random() * 52) * scale) / (Math.hypot(vx, vy, vz) || 1);
-      embers.spawn(pos.x, pos.y, pos.z, vx * sp, vy * sp, vz * sp, maxDuration, emberSize, r, g, b);
-    }
-
     this.explosions.push(ex);
     return ex;
+  }
+
+  /** One fireball burst (flash, fire, smoke, streaks, embers) at (x, y, z), optionally delayed. */
+  _burst(x, y, z, s, blue, delay, fx, main) {
+    const B = this.batches;
+    const rand = (a, b) => a + Math.random() * (b - a);
+    const dirScaled = (speed) => {
+      let dx = Math.random() - 0.5;
+      let dy = Math.random() - 0.5;
+      let dz = Math.random() - 0.5;
+      const k = speed / (Math.hypot(dx, dy, dz) || 1);
+      return [dx * k, dy * k, dz * k];
+    };
+
+    // Flash: a white-hot bloom, then a softer tinted one
+    if (blue) {
+      B.flash.spawn(x, y, z, 0, 0, 0, 0.16, 13 * s, 0.85, 0.95, 1.0, 0.16, delay);
+      B.flash.spawn(x, y, z, 0, 0, 0, 0.3, 19 * s, 0.18, 0.45, 0.8, 0.3, delay + 0.03);
+    } else {
+      B.flash.spawn(x, y, z, 0, 0, 0, 0.15, 12 * s, 1.0, 0.93, 0.8, 0.15, delay);
+      B.flash.spawn(x, y, z, 0, 0, 0, 0.3, 18 * s, 0.7, 0.33, 0.1, 0.3, delay + 0.03);
+    }
+
+    // Fireball: overlapping turbulent puffs, slightly staggered so it swells instead of popping
+    const fire = blue ? B.blueFireball : B.fireball;
+    const puffs = Math.max(3, Math.round((main ? 11 : 5) * Math.max(1, s * 0.8) * fx));
+    for (let i = 0; i < puffs; i++) {
+      const [ox, oy, oz] = dirScaled(rand(0, 1.6) * s);
+      const [vx, vy, vz] = dirScaled(rand(4, 15) * s);
+      // per-puff brightness: dimmer for big blasts, where many overlapping puffs build up the core
+      const k = rand(0.85, 1.05) / Math.sqrt(Math.max(1, s * 0.9));
+      fire.spawn(x + ox, y + oy, z + oz, vx, vy, vz, rand(1.0, 1.7) * (0.8 + 0.2 * s), rand(5.5, 10) * s, k, k, k, 1, delay + rand(0, 0.07), rand(-1.6, 1.6));
+    }
+
+    // Smoke: appears as the fire cools and lingers, drifting outward
+    const smokeN = Math.max(main ? 3 : 1, Math.round((main ? 7 : 3) * s * fx));
+    const tr = blue ? 0.7 : 1;
+    const tg = blue ? 0.9 : 1;
+    const tb = blue ? 1.3 : 1;
+    for (let i = 0; i < smokeN; i++) {
+      const [ox, oy, oz] = dirScaled(rand(0.5, 2.5) * s);
+      const [vx, vy, vz] = dirScaled(rand(2, 7) * s);
+      B.smoke.spawn(x + ox, y + oy, z + oz, vx, vy, vz, rand(2.2, 3.4), rand(7, 12) * s, tr, tg, tb, 1, delay + rand(0.1, 0.28), rand(-0.45, 0.45));
+    }
+
+    // Sparks streaking outward, cooling from white-hot to red
+    const streaks = blue ? B.blueStreaks : B.streaks;
+    const sparkN = Math.round((main ? 42 : 14) * s * fx);
+    for (let i = 0; i < sparkN; i++) {
+      const [vx, vy, vz] = dirScaled(rand(30, 95) * s);
+      streaks.spawn(x, y, z, vx, vy, vz, rand(0.35, 0.9), 0.55 * s * rand(0.6, 1.2), 1, 1, 1, 1, delay + rand(0, 0.05));
+    }
+
+    // A few slow glowing embers drifting away
+    if (main) {
+      const emberN = Math.round(10 * s * fx);
+      const er = blue ? 0.45 : 1.0;
+      const eg = blue ? 0.85 : 0.55;
+      const eb = blue ? 1.0 : 0.16;
+      for (let i = 0; i < emberN; i++) {
+        const [vx, vy, vz] = dirScaled(rand(5, 18) * s);
+        B.embers.spawn(x, y, z, vx, vy, vz, rand(1.4, 2.4), 0.7 * s, er, eg, eb, 1, delay + rand(0.05, 0.2));
+      }
+    }
   }
 
   spawnImpactSparks(pos, color, count, duration = 0.4, speed = 35, size = 0.45) {
@@ -682,7 +972,6 @@ export class CombatVfx {
 
   _release(ex) {
     if (ex.rig) {
-      ex.rig.flash.visible = false;
       ex.rig.ring.visible = false;
       ex.rig.busy = false;
       ex.rig = null;
@@ -716,12 +1005,9 @@ export class CombatVfx {
         }
       }
       if (ex.rig) {
-        ex.rig.flash.scale.setScalar(ex.scale * (1 + t * 5.0));
-        ex.rig.flashMat.opacity = flashFade;
-        ex.rig.flash.visible = flashFade > 0.002;
         // Shockwave ring expansion
         ex.rig.ring.scale.setScalar(Math.max(0.001, Math.pow(t, 0.42) * 19 * ex.scale));
-        const ringOpacity = Math.max(0, 0.9 * (1 - t * 1.45));
+        const ringOpacity = Math.max(0, 0.6 * (1 - t * 1.8));
         ex.rig.ringMat.opacity = ringOpacity;
         ex.rig.ring.visible = ringOpacity > 0.002;
       }
@@ -874,4 +1160,266 @@ export class ShieldBubble {
     this.uniforms.uHitAge.value.fill(1);
     this.mesh.visible = false;
   }
+}
+
+/**
+ * Blaster bolt: a soft-edged capsule with a white-hot core inside a coloured glow, brightest at the
+ * head and dimming toward the tail. Additive, so overlapping bolts glow. Works on a Mesh or an
+ * InstancedMesh. The bolt points down -Z (head at -Z).
+ */
+export function createLaserBoltGeometry(length = 10.2, radius = 0.42) {
+  const geo = new THREE.CapsuleGeometry(radius, length, 4, 10);
+  geo.rotateX(Math.PI / 2);
+  geo.userData.halfLength = length / 2 + radius;
+  return geo;
+}
+
+export function createLaserBoltMaterial(colorHex, halfLength, intensity = 1) {
+  return new THREE.ShaderMaterial({
+    uniforms: {
+      uColor: { value: new THREE.Color(colorHex) },
+      uHalfLen: { value: halfLength },
+      uIntensity: { value: intensity }
+    },
+    vertexShader: /* glsl */ `
+      uniform float uHalfLen;
+      varying vec3 vNormalV;
+      varying vec3 vViewDir;
+      varying float vAlong;
+      void main() {
+        mat4 m = modelMatrix;
+        #ifdef USE_INSTANCING
+          m = modelMatrix * instanceMatrix;
+        #endif
+        vec4 mv = viewMatrix * (m * vec4(position, 1.0));
+        vNormalV = normalize(mat3(viewMatrix) * mat3(m) * normal);
+        vViewDir = normalize(-mv.xyz);
+        vAlong = position.z / uHalfLen; // -1 at the head, +1 at the tail
+        gl_Position = projectionMatrix * mv;
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform vec3 uColor;
+      uniform float uIntensity;
+      varying vec3 vNormalV;
+      varying vec3 vViewDir;
+      varying float vAlong;
+      void main() {
+        float facing = abs(dot(normalize(vNormalV), normalize(vViewDir)));
+        float core = smoothstep(0.7, 0.97, facing);
+        float glow = facing * facing;
+        float tail = 1.0 - smoothstep(-0.3, 1.0, vAlong) * 0.8;
+        vec3 col = uColor * (0.55 + 1.25 * glow) + vec3(1.0, 1.0, 0.96) * core;
+        gl_FragColor = vec4(col * uIntensity, clamp(glow * tail * 1.15, 0.0, 1.0));
+        #include <colorspace_fragment>
+      }
+    `,
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending
+  });
+}
+
+/** Four- and eight-point flare for torpedo coronas (white; tinted by the sprite colour). */
+export function createStarburstTexture(size = 128) {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  const c = size / 2;
+  ctx.globalCompositeOperation = 'lighter';
+  const spike = (angle, len, width, alpha) => {
+    ctx.save();
+    ctx.translate(c, c);
+    ctx.rotate(angle);
+    const g = ctx.createLinearGradient(0, 0, len, 0);
+    g.addColorStop(0, `rgba(255,255,255,${alpha})`);
+    g.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.moveTo(0, -width);
+    ctx.lineTo(len, 0);
+    ctx.lineTo(0, width);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  };
+  for (let i = 0; i < 4; i++) spike((i * Math.PI) / 2, c, size * 0.035, 0.95);
+  for (let i = 0; i < 4; i++) spike((i * Math.PI) / 2 + Math.PI / 4, c * 0.6, size * 0.022, 0.55);
+  const core = ctx.createRadialGradient(c, c, 0, c, c, c * 0.45);
+  core.addColorStop(0, 'rgba(255,255,255,0.9)');
+  core.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = core;
+  ctx.fillRect(0, 0, size, size);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+const _ribA = new THREE.Vector3();
+const _ribB = new THREE.Vector3();
+const _ribT = new THREE.Vector3();
+const _ribS = new THREE.Vector3();
+
+/**
+ * Smooth camera-facing ribbon trail following a moving point (e.g. a torpedo): tapers and fades from a
+ * hot head to the tail. One small dynamic strip per trail (2 x points vertices), additive.
+ */
+export class TrailRibbon {
+  constructor(scene, { points = 26, width = 1.3, segment = 1.6, color = 0xff55ff } = {}) {
+    this.n = points;
+    this.width = width;
+    this.segment = segment;
+    this.pts = new Float32Array(points * 3);
+    this.filled = 0;
+    const pos = new Float32Array(points * 2 * 3);
+    const t = new Float32Array(points * 2);
+    const side = new Float32Array(points * 2);
+    for (let i = 0; i < points; i++) {
+      t[i * 2] = t[i * 2 + 1] = i / (points - 1);
+      side[i * 2] = -1;
+      side[i * 2 + 1] = 1;
+    }
+    const index = [];
+    for (let i = 0; i < points - 1; i++) {
+      const a = i * 2;
+      index.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+    }
+    const geo = new THREE.BufferGeometry();
+    this.posAttr = new THREE.BufferAttribute(pos, 3).setUsage(THREE.DynamicDrawUsage);
+    geo.setAttribute('position', this.posAttr);
+    geo.setAttribute('aT', new THREE.BufferAttribute(t, 1));
+    geo.setAttribute('aSide', new THREE.BufferAttribute(side, 1));
+    geo.setIndex(index);
+    this.material = new THREE.ShaderMaterial({
+      uniforms: { uColor: { value: new THREE.Color(color) }, uOpacity: { value: 1 } },
+      vertexShader: /* glsl */ `
+        attribute float aT;
+        attribute float aSide;
+        varying float vT;
+        varying float vSide;
+        void main() {
+          vT = aT;
+          vSide = aSide;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        uniform vec3 uColor;
+        uniform float uOpacity;
+        varying float vT;
+        varying float vSide;
+        void main() {
+          float edge = 1.0 - vSide * vSide;            // soft across the width
+          float fade = pow(1.0 - vT, 1.7);             // fades toward the tail
+          vec3 col = mix(vec3(1.0, 0.92, 1.0), uColor, smoothstep(0.0, 0.35, vT));
+          gl_FragColor = vec4(col, edge * fade * uOpacity);
+          #include <colorspace_fragment>
+        }
+      `,
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide
+    });
+    this.material.forceSinglePass = true;
+    this.mesh = new THREE.Mesh(geo, this.material);
+    this.mesh.frustumCulled = false;
+    this.mesh.renderOrder = 4;
+    this.mesh.visible = false;
+    scene.add(this.mesh);
+  }
+
+  reset(p) {
+    for (let i = 0; i < this.n; i++) {
+      this.pts[i * 3] = p.x;
+      this.pts[i * 3 + 1] = p.y;
+      this.pts[i * 3 + 2] = p.z;
+    }
+    this.filled = 1;
+    this.mesh.visible = true;
+  }
+
+  hide() {
+    this.mesh.visible = false;
+  }
+
+  /** Move the head to p and rebuild the strip facing the camera position. */
+  update(p, cameraPos) {
+    const P = this.pts;
+    _ribA.set(P[3], P[4], P[5]);
+    if (_ribA.distanceTo(p) >= this.segment) {
+      P.copyWithin(3, 0, (this.n - 1) * 3);
+      this.filled = Math.min(this.n, this.filled + 1);
+    }
+    P[0] = p.x;
+    P[1] = p.y;
+    P[2] = p.z;
+    const out = this.posAttr.array;
+    for (let i = 0; i < this.n; i++) {
+      const i3 = i * 3;
+      const j = Math.min(i, this.filled - 1); // collapse the not-yet-filled tail onto the last real point
+      const k3 = j * 3;
+      const prev = Math.max(0, j - 1) * 3;
+      const next = Math.min(this.filled - 1, j + 1) * 3;
+      _ribT.set(P[prev] - P[next], P[prev + 1] - P[next + 1], P[prev + 2] - P[next + 2]);
+      _ribA.set(P[k3], P[k3 + 1], P[k3 + 2]);
+      _ribB.copy(cameraPos).sub(_ribA);
+      _ribS.crossVectors(_ribT, _ribB);
+      const len = _ribS.length();
+      const w = this.width * Math.pow(1 - i / (this.n - 1), 0.6);
+      if (len > 1e-6) _ribS.multiplyScalar(w / len);
+      else _ribS.set(0, 0, 0);
+      out[i3 * 2] = _ribA.x - _ribS.x;
+      out[i3 * 2 + 1] = _ribA.y - _ribS.y;
+      out[i3 * 2 + 2] = _ribA.z - _ribS.z;
+      out[i3 * 2 + 3] = _ribA.x + _ribS.x;
+      out[i3 * 2 + 4] = _ribA.y + _ribS.y;
+      out[i3 * 2 + 5] = _ribA.z + _ribS.z;
+    }
+    this.posAttr.needsUpdate = true;
+  }
+}
+
+/**
+ * Proton torpedo look: white-hot core, pulsing magenta halo, a rotating starburst corona and a
+ * ribbon trail. Returns { group, update(dt, cameraPos), start(pos), stop() }; the group is what moves.
+ */
+export function createTorpedoRig(scene, { glowTex, starTex, color = 0xff4dff } = {}) {
+  const group = new THREE.Group();
+  const core = new THREE.Mesh(
+    new THREE.SphereGeometry(0.5, 12, 10),
+    new THREE.MeshBasicMaterial({ color: 0xfff0ff, toneMapped: false })
+  );
+  const haloMat = new THREE.SpriteMaterial({ map: glowTex, color, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true });
+  const halo = new THREE.Sprite(haloMat);
+  halo.scale.setScalar(6.5);
+  const coronaMat = new THREE.SpriteMaterial({ map: starTex, color: 0xff9cff, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true });
+  const corona = new THREE.Sprite(coronaMat);
+  corona.scale.setScalar(9);
+  group.add(core, halo, corona);
+  group.visible = false;
+  scene.add(group);
+  const trail = new TrailRibbon(scene, { color, width: 1.25, points: 26, segment: 1.6 });
+  let time = Math.random() * 10;
+  return {
+    group,
+    start(pos) {
+      group.position.copy(pos);
+      group.visible = true;
+      trail.reset(pos);
+    },
+    stop() {
+      group.visible = false;
+      trail.hide();
+    },
+    update(dt, cameraPos) {
+      time += dt;
+      const pulse = 1 + Math.sin(time * 38) * 0.08 + Math.sin(time * 23.7) * 0.05;
+      halo.scale.setScalar(6.5 * pulse);
+      haloMat.opacity = 0.85 + Math.sin(time * 51) * 0.15;
+      coronaMat.rotation += dt * 4.2;
+      corona.scale.setScalar(9 * (0.92 + Math.sin(time * 17) * 0.08));
+      trail.update(group.position, cameraPos);
+    }
+  };
 }

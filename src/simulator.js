@@ -4,6 +4,7 @@ import { buildSpaceEnvironment } from './environment.js';
 import { HudManager } from './hud.js';
 import { createTieShip, createXWing } from './models.js';
 import { WorldBuilder } from './world-builder.js';
+import { createLaserBoltGeometry, createLaserBoltMaterial } from './fx.js';
 import {
   createVfxResources,
   initCombatVfx,
@@ -172,9 +173,8 @@ export class WorldSimulator {
 
     this.vfxRes = createVfxResources();
     initCombatVfx(this.scene, this.vfxRes);
-    this.greenLaserGeo = new THREE.CylinderGeometry(0.16, 0.16, 11, 6);
-    this.greenLaserGeo.rotateX(Math.PI / 2);
-    this.greenLaserMat = new THREE.MeshBasicMaterial({ color: 0x33ff55 });
+    this.greenLaserGeo = createLaserBoltGeometry(10.2, 0.42);
+    this.greenLaserMat = createLaserBoltMaterial(0x2bff4f, this.greenLaserGeo.userData.halfLength);
 
     // Hyperspace vortex shader & 650 starlines
     this.warpTunnel = new THREE.Group();

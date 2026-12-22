@@ -45,23 +45,6 @@ export function createRadialTexture(stops) {
  */
 export function createVfxResources() {
   const res = {
-    fireTex: createRadialTexture([
-      [0, 'rgba(255,255,240,1)'],
-      [0.28, 'rgba(255,190,65,0.92)'],
-      [0.62, 'rgba(255,75,15,0.52)'],
-      [1, 'rgba(40,12,6,0)']
-    ]),
-    sparkTex: createRadialTexture([
-      [0, 'rgba(255,255,255,1)'],
-      [0.45, 'rgba(255,190,70,0.85)'],
-      [1, 'rgba(255,90,0,0)']
-    ]),
-    blueFireTex: createRadialTexture([
-      [0, 'rgba(255,255,255,1)'],
-      [0.3, 'rgba(170,238,255,0.95)'],
-      [0.65, 'rgba(56,178,255,0.58)'],
-      [1, 'rgba(12,40,95,0)']
-    ]),
     blueSparkTex: createRadialTexture([
       [0, 'rgba(255,255,255,1)'],
       [0.45, 'rgba(130,228,255,0.9)'],
@@ -79,7 +62,6 @@ export function createVfxResources() {
       [0.65, 'rgba(220,40,255,0.42)'],
       [1, 'rgba(120,0,180,0)']
     ]),
-    expFlashGeo: new THREE.SphereGeometry(2.8, 16, 12),
     expRingGeo: new THREE.RingGeometry(0.65, 1.35, 36),
     expDebrisGeo: new THREE.BoxGeometry(1.15, 0.09, 0.85),
     expDebrisMat: new THREE.MeshStandardMaterial({
