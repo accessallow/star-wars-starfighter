@@ -735,3 +735,143 @@ export class CombatVfx {
     this.debris.clear();
   }
 }
+
+const SHIELD_MAX_HITS = 4;
+const _shieldLocal = new THREE.Vector3();
+
+/**
+ * Deflector-shield bubble around a ship: invisible until hit, then a bright spot at the impact point,
+ * a ripple ring spreading across the bubble from it, and a faint rim glow, fading out over `duration`.
+ * Up to four overlapping hits. Costs nothing while idle (hidden).
+ */
+export class ShieldBubble {
+  /**
+   * @param {THREE.Object3D} ship parent the bubble follows (local space)
+   * @param {object} [options]
+   * @param {number} [options.color=0x66d9ff]
+   * @param {number} [options.duration=0.55] seconds a hit stays visible
+   * @param {number} [options.padding=1.18] bubble size relative to the ship's bounding box
+   */
+  constructor(ship, { color = 0x66d9ff, duration = 0.55, padding = 1.18 } = {}) {
+    this.ship = ship;
+    this.duration = duration;
+    const box = new THREE.Box3().setFromObject(ship);
+    const size = box.getSize(new THREE.Vector3()).multiplyScalar(0.5 * padding);
+    const center = box.getCenter(new THREE.Vector3());
+    ship.worldToLocal(center);
+    // Ellipsoid around the ship; never flatter than ~45% of its width so it reads as a bubble
+    const rx = size.x;
+    const rz = size.z;
+    const ry = Math.max(size.y, 0.45 * Math.max(rx, rz));
+    this.radii = new THREE.Vector3(rx, ry, rz);
+
+    const hitDirs = [];
+    for (let i = 0; i < SHIELD_MAX_HITS; i++) hitDirs.push(new THREE.Vector3(0, 0, -1));
+    this.uniforms = {
+      uColor: { value: new THREE.Color(color) },
+      uHitDir: { value: hitDirs },
+      uHitAge: { value: new Array(SHIELD_MAX_HITS).fill(1) }, // normalised age 0..1 (1 = finished)
+      uHitStrength: { value: new Array(SHIELD_MAX_HITS).fill(0) }
+    };
+    this.material = new THREE.ShaderMaterial({
+      uniforms: this.uniforms,
+      vertexShader: `
+        varying vec3 vDir;
+        varying vec3 vViewNormal;
+        varying vec3 vViewPos;
+        void main() {
+          vDir = normalize(position);
+          vViewNormal = normalize(normalMatrix * normal);
+          vec4 mv = modelViewMatrix * vec4(position, 1.0);
+          vViewPos = mv.xyz;
+          gl_Position = projectionMatrix * mv;
+        }
+      `,
+      fragmentShader: `
+        #define MAX_HITS ${SHIELD_MAX_HITS}
+        uniform vec3 uColor;
+        uniform vec3 uHitDir[MAX_HITS];
+        uniform float uHitAge[MAX_HITS];
+        uniform float uHitStrength[MAX_HITS];
+        varying vec3 vDir;
+        varying vec3 vViewNormal;
+        varying vec3 vViewPos;
+        void main() {
+          vec3 n = normalize(vViewNormal);
+          float facing = abs(dot(n, normalize(-vViewPos)));
+          float rim = pow(1.0 - facing, 2.2);
+          vec3 dir = normalize(vDir);
+          float glow = 0.0;
+          float core = 0.0;
+          for (int i = 0; i < MAX_HITS; i++) {
+            float t = uHitAge[i];
+            if (t >= 1.0) continue;
+            float fade = (1.0 - t) * (1.0 - t);
+            float d = acos(clamp(dot(dir, uHitDir[i]), -1.0, 1.0)); // angle from the impact point
+            float spot = exp(-d * d * 38.0) * (1.0 - t * 0.6);        // white-hot flare at the impact
+            float halo = exp(-d * d * 4.5) * 0.32;                    // soft glow around it
+            float ringR = 0.12 + t * 1.5;                             // ripple spreading over the bubble
+            float ring = exp(-pow((d - ringR) * 11.0, 2.0)) * 0.75 * (1.0 - smoothstep(1.2, 2.0, d));
+            float bands = 0.6 + 0.4 * sin(d * 30.0 - t * 34.0);       // shimmer in the ripple
+            float edge = rim * exp(-d * d * 1.2) * 0.5;               // bubble outline on the struck side
+            float s = uHitStrength[i] * fade;
+            glow += s * (spot * 2.2 + halo + ring * bands + edge);
+            core += s * spot;
+          }
+          glow = min(glow, 2.5);
+          vec3 col = mix(uColor, vec3(1.0), clamp(core * 0.8, 0.0, 1.0));
+          gl_FragColor = vec4(col * max(1.0, glow * 0.6), clamp(glow, 0.0, 1.0));
+        }
+      `,
+      transparent: true,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      forceSinglePass: true
+    });
+    this.mesh = new THREE.Mesh(new THREE.SphereGeometry(1, 40, 28), this.material);
+    this.mesh.scale.copy(this.radii);
+    this.mesh.position.copy(center);
+    this.mesh.renderOrder = 6;
+    this.mesh.visible = false;
+    this.mesh.frustumCulled = false;
+    ship.add(this.mesh);
+    this._ages = new Array(SHIELD_MAX_HITS).fill(Infinity);
+    this._next = 0;
+    this.enabled = true;
+  }
+
+  /** Register a hit; worldPos is where the shot struck (null: a random point). */
+  hit(worldPos, strength = 1) {
+    const dir = this.uniforms.uHitDir.value[this._next];
+    if (worldPos) {
+      _shieldLocal.copy(worldPos);
+      this.ship.worldToLocal(_shieldLocal).sub(this.mesh.position).divide(this.radii);
+      if (_shieldLocal.lengthSq() < 1e-6) _shieldLocal.set(0, 0, -1);
+      dir.copy(_shieldLocal).normalize();
+    } else {
+      dir.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize();
+    }
+    this._ages[this._next] = 0;
+    this.uniforms.uHitStrength.value[this._next] = strength;
+    this._next = (this._next + 1) % SHIELD_MAX_HITS;
+    this.mesh.visible = this.enabled;
+  }
+
+  update(dt) {
+    let active = false;
+    for (let i = 0; i < SHIELD_MAX_HITS; i++) {
+      this._ages[i] += dt;
+      const t = this._ages[i] / this.duration;
+      this.uniforms.uHitAge.value[i] = Math.min(1, t);
+      if (t < 1) active = true;
+    }
+    this.mesh.visible = active && this.enabled;
+  }
+
+  clear() {
+    this._ages.fill(Infinity);
+    this.uniforms.uHitAge.value.fill(1);
+    this.mesh.visible = false;
+  }
+}

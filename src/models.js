@@ -1063,293 +1063,21 @@ export function createSpiralGalaxy(coreHex = '#ffe8b8', armHex = '#66b8ff', size
   return new THREE.Mesh(new THREE.PlaneGeometry(size, size), mat);
 }
 
-const SIMPLEX_FBM_GLSL = `
-  vec4 permute(vec4 x) { return mod(((x * 34.0) + 1.0) * x, 289.0); }
-  vec4 taylorInvSqrt(vec4 r) { return 1.79284291400159 - 0.85373472095314 * r; }
-
-  float snoise(vec3 v) {
-    const vec2 C = vec2(1.0 / 6.0, 1.0 / 3.0);
-    const vec4 D = vec4(0.0, 0.5, 1.0, 2.0);
-    vec3 i  = floor(v + dot(v, C.yyy));
-    vec3 x0 = v - i + dot(i, C.xxx);
-    vec3 g = step(x0.yzx, x0.xyz);
-    vec3 l = 1.0 - g;
-    vec3 i1 = min(g.xyz, l.zxy);
-    vec3 i2 = max(g.xyz, l.zxy);
-    vec3 x1 = x0 - i1 + C.xxx;
-    vec3 x2 = x0 - i2 + C.yyy;
-    vec3 x3 = x0 - D.yyy;
-    i = mod(i, 289.0);
-    vec4 p = permute(permute(permute(
-              i.z + vec4(0.0, i1.z, i2.z, 1.0))
-            + i.y + vec4(0.0, i1.y, i2.y, 1.0))
-            + i.x + vec4(0.0, i1.x, i2.x, 1.0));
-    float n_ = 0.142857142857;
-    vec3  ns = n_ * D.wyz - D.xzx;
-    vec4 j = p - 49.0 * floor(p * ns.z * ns.z);
-    vec4 x_ = floor(j * ns.z);
-    vec4 y_ = floor(j - 7.0 * x_);
-    vec4 x = x_ * ns.x + ns.yyyy;
-    vec4 y = y_ * ns.x + ns.yyyy;
-    vec4 h = 1.0 - abs(x) - abs(y);
-    vec4 b0 = vec4(x.xy, y.xy);
-    vec4 b1 = vec4(x.zw, y.zw);
-    vec4 s0 = floor(b0) * 2.0 + 1.0;
-    vec4 s1 = floor(b1) * 2.0 + 1.0;
-    vec4 sh = -step(h, vec4(0.0));
-    vec4 a0 = b0.xzyw + s0.xzyw * sh.xxyy;
-    vec4 a1 = b1.xzyw + s1.xzyw * sh.zzww;
-    vec3 p0 = vec3(a0.xy, h.x);
-    vec3 p1 = vec3(a0.zw, h.y);
-    vec3 p2 = vec3(a1.xy, h.z);
-    vec3 p3 = vec3(a1.zw, h.w);
-    vec4 norm = taylorInvSqrt(vec4(dot(p0, p0), dot(p1, p1), dot(p2, p2), dot(p3, p3)));
-    p0 *= norm.x;
-    p1 *= norm.y;
-    p2 *= norm.z;
-    p3 *= norm.w;
-    vec4 m = max(0.6 - vec4(dot(x0, x0), dot(x1, x1), dot(x2, x2), dot(x3, x3)), 0.0);
-    m = m * m;
-    return 42.0 * dot(m * m, vec4(dot(p0, x0), dot(p1, x1), dot(p2, x2), dot(p3, x3)));
-  }
-
-  float fbm(vec3 p) {
-    float val = 0.0;
-    float amp = 0.5;
-    for (int i = 0; i < 4; i++) {
-      val += amp * snoise(p);
-      p *= 2.05;
-      amp *= 0.5;
-    }
-    return val;
-  }
-`;
-
-const NEBULA_EVAL_GLSL = `
-  vec4 evalNebulaSample(vec3 p, vec3 colorA, vec3 colorB, vec3 colorC) {
-    vec3 q = vec3(
-      fbm(p * 1.6),
-      fbm(p * 1.6 + vec3(5.2, 1.3, 2.8)),
-      fbm(p * 1.6 + vec3(1.7, 9.2, 4.1))
-    );
-    float d = fbm(p * 2.1 + 1.8 * q);
-    float cloud = smoothstep(0.05, 0.72, d * 0.5 + 0.5);
-    cloud = pow(cloud, 2.2);
-    vec3 col = mix(colorA, colorB, smoothstep(-0.3, 0.45, q.x));
-    col = mix(col, colorC, smoothstep(0.0, 0.6, q.y) * 0.65);
-    return vec4(col, cloud);
-  }
-`;
-
-const ATMO_EVAL_GLSL = `
-  vec3 evalAtmoSky(
-    vec3 dir,
-    float az,
-    float el,
-    vec3 atmoTop,
-    vec3 atmoMid,
-    vec3 leftHoriz,
-    vec3 rightHoriz,
-    vec3 atmoGround,
-    vec3 cloudLight,
-    vec3 cloudDark,
-    float cloudDensity,
-    vec3 auroraTint,
-    float auroraStrength
-  ) {
-    float sideT = 0.5 + 0.5 * sin(az);
-    vec3 skyCol = mix(leftHoriz, rightHoriz, sideT);
-    skyCol = mix(skyCol, atmoGround, smoothstep(0.02, -0.58, dir.y));
-    skyCol = mix(skyCol, atmoMid, smoothstep(-0.02, 0.34, dir.y));
-    skyCol = mix(skyCol, atmoTop, smoothstep(0.28, 0.78, dir.y));
-
-    float outAz = smoothstep(0.62, 1.55, abs(az));
-    float outEl = smoothstep(0.35, 0.92, abs(el));
-    float outZone = max(outAz, outEl);
-    if (outZone > 0.001) {
-      float horizBand = smoothstep(0.50, 0.0, abs(dir.y + 0.05));
-      if (cloudDensity > 0.001 && horizBand > 0.001) {
-        vec3 cCoord = vec3(dir.x * 1.15, dir.y * 2.2, dir.z * 1.15);
-        float softN = fbm(cCoord + 0.45 * fbm(cCoord * 0.65 + vec3(2.3, 1.4, 4.7)));
-        float cloudWisp = smoothstep(0.42, 0.88, softN * 0.5 + 0.5) * horizBand * outZone;
-        vec3 subtleCloud = mix(cloudDark, cloudLight, 0.52);
-        skyCol = mix(skyCol, subtleCloud, cloudWisp * cloudDensity * 0.14);
-      }
-      if (auroraStrength > 0.01) {
-        float band = smoothstep(0.04, 0.22, dir.y) * (1.0 - smoothstep(0.30, 0.56, dir.y));
-        if (band > 0.001) {
-          float rays = smoothstep(0.08, 0.68, fbm(vec3(dir.x * 4.5, dir.y * 1.2, dir.z * 4.5)));
-          skyCol += auroraTint * (band * rays * auroraStrength * outZone * 0.75);
-        }
-      }
-    }
-    return skyCol;
+// Equirectangular lookup shared by the sky domes: direction -> (azimuth, elevation) texture coordinates.
+const EQUIRECT_UV_GLSL = `
+  vec2 equirectUv(float az, float el) {
+    return vec2(fract(0.5 + az / 6.28318530718), clamp(0.5 + el / 3.14159265359, 0.002, 0.998));
   }
 `;
 
 /**
- * Bakes static 3D FBM nebula & atmospheric sky domes once per stage/parameter change
- * into seamless equirectangular textures so per-frame sky rendering becomes a fast texture read.
- */
-export function createSkyBaker(renderer, backdropDome, nebulaDome) {
-  if (!renderer || typeof renderer.setRenderTarget !== 'function') {
-    return { bakeNebula() {}, bakeAtmo() {}, prewarm() { return Promise.resolve(); } };
-  }
-
-  const makeTarget = (w, h) => {
-    const rt = new THREE.WebGLRenderTarget(w, h, {
-      minFilter: THREE.LinearFilter,
-      magFilter: THREE.LinearFilter,
-      format: THREE.RGBAFormat,
-      type: THREE.UnsignedByteType,
-      depthBuffer: false,
-      stencilBuffer: false,
-      generateMipmaps: false
-    });
-    rt.texture.wrapS = THREE.RepeatWrapping;
-    rt.texture.wrapT = THREE.ClampToEdgeWrapping;
-    return rt;
-  };
-
-  const nebRt = makeTarget(512, 256);
-  const atmoRt = makeTarget(1024, 512);
-  const bakeScene = new THREE.Scene();
-  const bakeCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
-  const quadGeo = new THREE.PlaneGeometry(2, 2);
-
-  const nebU = nebulaDome.material.uniforms;
-  const nebBakeMat = new THREE.ShaderMaterial({
-    uniforms: {
-      uColorA: nebU.uColorA,
-      uColorB: nebU.uColorB,
-      uColorC: nebU.uColorC
-    },
-    vertexShader: `
-      varying vec2 vUv;
-      void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }
-    `,
-    fragmentShader: `
-      uniform vec3 uColorA;
-      uniform vec3 uColorB;
-      uniform vec3 uColorC;
-      varying vec2 vUv;
-      ${SIMPLEX_FBM_GLSL}
-      ${NEBULA_EVAL_GLSL}
-      void main() {
-        float az = (vUv.x - 0.5) * 6.28318530718;
-        float el = (vUv.y - 0.5) * 3.14159265359;
-        float cEl = cos(el);
-        vec3 p = vec3(cEl * sin(az), sin(el), -cEl * cos(az));
-        vec4 s = evalNebulaSample(p, uColorA, uColorB, uColorC);
-        gl_FragColor = vec4(pow(clamp(s.rgb * 0.5, 0.0, 1.0), vec3(1.0 / 2.2)), clamp(s.a, 0.0, 1.0));
-      }
-    `,
-    depthTest: false,
-    depthWrite: false
-  });
-
-  const bdU = backdropDome.material.uniforms;
-  const atmoBakeMat = new THREE.ShaderMaterial({
-    uniforms: {
-      uAtmoTop: bdU.uAtmoTop,
-      uAtmoMid: bdU.uAtmoMid,
-      uLeftHoriz: bdU.uLeftHoriz,
-      uRightHoriz: bdU.uRightHoriz,
-      uAtmoGround: bdU.uAtmoGround,
-      uCloudLight: bdU.uCloudLight,
-      uCloudDark: bdU.uCloudDark,
-      uCloudDensity: bdU.uCloudDensity,
-      uAuroraTint: bdU.uAuroraTint,
-      uAuroraStrength: bdU.uAuroraStrength
-    },
-    vertexShader: `
-      varying vec2 vUv;
-      void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }
-    `,
-    fragmentShader: `
-      uniform vec3 uAtmoTop;
-      uniform vec3 uAtmoMid;
-      uniform vec3 uLeftHoriz;
-      uniform vec3 uRightHoriz;
-      uniform vec3 uAtmoGround;
-      uniform vec3 uCloudLight;
-      uniform vec3 uCloudDark;
-      uniform float uCloudDensity;
-      uniform vec3 uAuroraTint;
-      uniform float uAuroraStrength;
-      varying vec2 vUv;
-      ${SIMPLEX_FBM_GLSL}
-      ${ATMO_EVAL_GLSL}
-      void main() {
-        float az = (vUv.x - 0.5) * 6.28318530718;
-        float el = (vUv.y - 0.5) * 3.14159265359;
-        float cEl = cos(el);
-        vec3 dir = vec3(cEl * sin(az), sin(el), -cEl * cos(az));
-        vec3 col = evalAtmoSky(dir, az, el, uAtmoTop, uAtmoMid, uLeftHoriz, uRightHoriz, uAtmoGround, uCloudLight, uCloudDark, uCloudDensity, uAuroraTint, uAuroraStrength);
-        gl_FragColor = vec4(pow(clamp(col * 0.5, 0.0, 1.0), vec3(1.0 / 2.2)), 1.0);
-      }
-    `,
-    depthTest: false,
-    depthWrite: false
-  });
-
-  const quad = new THREE.Mesh(quadGeo, nebBakeMat);
-  bakeScene.add(quad);
-
-  const renderTarget = (rt, mat) => {
-    const prevTarget = renderer.getRenderTarget();
-    const prevTone = renderer.toneMapping;
-    quad.material = mat;
-    renderer.toneMapping = THREE.NoToneMapping;
-    renderer.setRenderTarget(rt);
-    renderer.render(bakeScene, bakeCam);
-    renderer.setRenderTarget(prevTarget);
-    renderer.toneMapping = prevTone;
-  };
-
-  /**
-   * Compiles both bake shaders ahead of time (in parallel/off-thread where KHR_parallel_shader_compile
-   * is available). The atmosphere bake shader alone takes ~1.5 s to compile on Windows/ANGLE, which
-   * used to freeze the game the first time an atmospheric sector appeared.
-   */
-  const prewarm = () => {
-    if (typeof renderer.compileAsync !== 'function') return Promise.resolve();
-    const warmScene = new THREE.Scene();
-    warmScene.add(new THREE.Mesh(quadGeo, nebBakeMat));
-    warmScene.add(new THREE.Mesh(quadGeo, atmoBakeMat));
-    // Program parameters depend on the active render target & tone mapping: match the bake state
-    const prevTarget = renderer.getRenderTarget();
-    const prevTone = renderer.toneMapping;
-    renderer.toneMapping = THREE.NoToneMapping;
-    renderer.setRenderTarget(atmoRt);
-    let p;
-    try {
-      p = renderer.compileAsync(warmScene, bakeCam);
-    } finally {
-      renderer.setRenderTarget(prevTarget);
-      renderer.toneMapping = prevTone;
-    }
-    return p.catch(() => {});
-  };
-
-  return {
-    prewarm,
-    bakeNebula() {
-      renderTarget(nebRt, nebBakeMat);
-      nebU.uBakedNebula.value = nebRt.texture;
-      nebU.uHasBakedNebula.value = 1.0;
-    },
-    bakeAtmo() {
-      renderTarget(atmoRt, atmoBakeMat);
-      bdU.uBakedAtmo.value = atmoRt.texture;
-      bdU.uHasBakedAtmo.value = 1.0;
-    }
-  };
-}
-
-/**
- * Creates a seamless 360-degree 3D domain-warped FBM cosmic nebula sky-dome
- * on a SphereGeometry so there are zero flat planes or square edges anywhere.
+ * 360-degree nebula sky dome. The domain-warped FBM noise only depends on direction, so it is
+ * pre-baked into assets/sky/nebula-noise.png (see tools/bake-sky-noise.html) and the sector colours
+ * are blended per pixel: no noise shader to compile or run on the player's GPU, and colour changes
+ * apply instantly. Invisible until that texture is loaded (uHasNoise).
+ *
+ * In the game this mesh is not added to the scene: createBackdropDome() draws the nebula in the same
+ * full-screen pass, reading these uniforms. It stays usable on its own (e.g. for tools).
  */
 export function createNebulaDome(radius = 8200) {
   const geo = new THREE.SphereGeometry(radius, 48, 32);
@@ -1359,8 +1087,8 @@ export function createNebulaDome(radius = 8200) {
       uColorB: { value: new THREE.Color(0x7c2266) },
       uColorC: { value: new THREE.Color(0x18888a) },
       uIntensity: { value: 0.28 },
-      uBakedNebula: { value: null },
-      uHasBakedNebula: { value: 0.0 }
+      uNoise: { value: null },
+      uHasNoise: { value: 0.0 }
     },
     vertexShader: `
       varying vec3 vDir;
@@ -1374,25 +1102,17 @@ export function createNebulaDome(radius = 8200) {
       uniform vec3 uColorB;
       uniform vec3 uColorC;
       uniform float uIntensity;
-      uniform sampler2D uBakedNebula;
-      uniform float uHasBakedNebula;
+      uniform sampler2D uNoise;
+      uniform float uHasNoise;
       varying vec3 vDir;
-      ${SIMPLEX_FBM_GLSL}
-      ${NEBULA_EVAL_GLSL}
+      ${EQUIRECT_UV_GLSL}
       void main() {
         vec3 p = normalize(vDir);
-        vec4 s;
-        if (uHasBakedNebula > 0.5) {
-          float az = atan(p.x, -p.z);
-          float el = asin(clamp(p.y, -1.0, 1.0));
-          vec2 eqUv = vec2(fract(0.5 + az / 6.28318530718), clamp(0.5 + el / 3.14159265359, 0.002, 0.998));
-          vec4 b = texture2D(uBakedNebula, eqUv);
-          s = vec4(pow(b.rgb, vec3(2.2)) * 2.0, b.a);
-        } else {
-          s = evalNebulaSample(p, uColorA, uColorB, uColorC);
-        }
-        float alpha = s.a * uIntensity;
-        gl_FragColor = vec4(s.rgb * alpha, alpha);
+        // R: colour A->B blend, G: colour C weight, B: cloud opacity
+        vec3 w = texture2D(uNoise, equirectUv(atan(p.x, -p.z), asin(clamp(p.y, -1.0, 1.0)))).rgb;
+        vec3 col = mix(mix(uColorA, uColorB, w.r), uColorC, w.g * 0.65);
+        float alpha = w.b * uIntensity * uHasNoise;
+        gl_FragColor = vec4(col * alpha, alpha);
       }
     `,
     side: THREE.BackSide,
@@ -1408,10 +1128,25 @@ export function createNebulaDome(radius = 8200) {
  * Creates a seamless 360-degree sky-dome projecting a 16:9 painted vista across
  * the forward viewport while blending into either deep space or matching 360° FBM clouds.
  */
-export function createBackdropDome(radius = 9000) {
+/**
+ * Painted backdrop / atmospheric sky dome. Pass a nebula dome to draw its nebula in this same pass
+ * (one full-screen pass instead of two); its uniforms and rotation keep controlling it.
+ */
+export function createBackdropDome(radius = 9000, nebulaDome = null) {
   const geo = new THREE.SphereGeometry(radius, 64, 48);
+  const neb = nebulaDome
+    ? nebulaDome.material.uniforms
+    : { uColorA: { value: new THREE.Color() }, uColorB: { value: new THREE.Color() }, uColorC: { value: new THREE.Color() }, uIntensity: { value: 0 }, uNoise: { value: null }, uHasNoise: { value: 0 } };
   const mat = new THREE.ShaderMaterial({
     uniforms: {
+      // Nebula, shared with nebulaDome's material
+      uNebColorA: neb.uColorA,
+      uNebColorB: neb.uColorB,
+      uNebColorC: neb.uColorC,
+      uNebIntensity: neb.uIntensity,
+      uNebNoise: neb.uNoise,
+      uHasNebNoise: neb.uHasNoise,
+      uNebUOffset: { value: 0.5 },
       uMap: { value: null },
       uHasMap: { value: 0.0 },
       uBgColor: { value: new THREE.Color(0x02040a) },
@@ -1431,8 +1166,8 @@ export function createBackdropDome(radius = 9000) {
       uRenderMode: { value: 0.0 },
       uSpanAz: { value: 1.84 },
       uEdgeW: { value: -1.0 },
-      uBakedAtmo: { value: null },
-      uHasBakedAtmo: { value: 0.0 }
+      uAtmoNoise: { value: null },
+      uHasAtmoNoise: { value: 0.0 }
     },
     vertexShader: `
       varying vec3 vLocalDir;
@@ -1442,6 +1177,13 @@ export function createBackdropDome(radius = 9000) {
       }
     `,
     fragmentShader: `
+      uniform vec3 uNebColorA;
+      uniform vec3 uNebColorB;
+      uniform vec3 uNebColorC;
+      uniform float uNebIntensity;
+      uniform sampler2D uNebNoise;
+      uniform float uHasNebNoise;
+      uniform float uNebUOffset;
       uniform sampler2D uMap;
       uniform float uHasMap;
       uniform vec3 uBgColor;
@@ -1461,11 +1203,32 @@ export function createBackdropDome(radius = 9000) {
       uniform float uRenderMode;
       uniform float uSpanAz;
       uniform float uEdgeW;
-      uniform sampler2D uBakedAtmo;
-      uniform float uHasBakedAtmo;
+      uniform sampler2D uAtmoNoise;
+      uniform float uHasAtmoNoise;
       varying vec3 vLocalDir;
-      ${SIMPLEX_FBM_GLSL}
-      ${ATMO_EVAL_GLSL}
+      ${EQUIRECT_UV_GLSL}
+
+      // Atmospheric sky: colour gradient computed here; the horizon cloud wisps (R) and aurora
+      // rays (G) come from assets/sky/atmo-noise.png (pre-baked FBM, see tools/bake-sky-noise.html).
+      vec3 atmoSky(vec3 dir, float az, float el) {
+        float sideT = 0.5 + 0.5 * sin(az);
+        vec3 skyCol = mix(uLeftHoriz, uRightHoriz, sideT);
+        skyCol = mix(skyCol, uAtmoGround, smoothstep(0.02, -0.58, dir.y));
+        skyCol = mix(skyCol, uAtmoMid, smoothstep(-0.02, 0.34, dir.y));
+        skyCol = mix(skyCol, uAtmoTop, smoothstep(0.28, 0.78, dir.y));
+
+        vec2 noise = texture2D(uAtmoNoise, equirectUv(az, el)).rg * uHasAtmoNoise;
+        float outZone = max(smoothstep(0.62, 1.55, abs(az)), smoothstep(0.35, 0.92, abs(el)));
+        float horizBand = smoothstep(0.50, 0.0, abs(dir.y + 0.05));
+        vec3 subtleCloud = mix(uCloudDark, uCloudLight, 0.52);
+        skyCol = mix(skyCol, subtleCloud, noise.r * horizBand * outZone * uCloudDensity * 0.14);
+        if (uAuroraStrength > 0.01) {
+          float band = smoothstep(0.04, 0.22, dir.y) * (1.0 - smoothstep(0.30, 0.56, dir.y));
+          skyCol += uAuroraTint * (band * noise.g * uAuroraStrength * outZone * 0.75);
+        }
+        return skyCol;
+      }
+
       void main() {
         vec3 dir = normalize(vLocalDir);
         float az = atan(dir.x, -dir.z);
@@ -1509,13 +1272,7 @@ export function createBackdropDome(radius = 9000) {
           } else if (mask >= 0.999) {
             finalCol = mix(spaceVoid, texCol, uFade);
           } else {
-            vec3 skyCol;
-            if (uHasBakedAtmo > 0.5) {
-              vec2 eqUv = vec2(fract(0.5 + az / 6.28318530718), clamp(0.5 + el / 3.14159265359, 0.002, 0.998));
-              skyCol = pow(texture2D(uBakedAtmo, eqUv).rgb, vec3(2.2)) * 2.0 * uBrightness;
-            } else {
-              skyCol = evalAtmoSky(dir, az, el, uAtmoTop, uAtmoMid, uLeftHoriz, uRightHoriz, uAtmoGround, uCloudLight, uCloudDark, uCloudDensity, uAuroraTint, uAuroraStrength) * uBrightness;
-            }
+            vec3 skyCol = atmoSky(dir, az, el) * uBrightness;
             vec3 blendedSky = mix(skyCol, texCol, mask);
             finalCol = mix(spaceVoid, blendedSky, uFade);
           }
@@ -1526,6 +1283,16 @@ export function createBackdropDome(radius = 9000) {
         gl_FragColor = vec4(finalCol, 1.0);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
+
+        // Nebula, added in output space exactly as its own additive pass (SrcAlpha, One) did.
+        if (uNebIntensity > 0.001) {
+          vec2 nebUv = equirectUv(az, el);
+          nebUv.x = fract(nebUv.x + uNebUOffset);
+          vec3 w = texture2D(uNebNoise, nebUv).rgb; // R: A->B blend, G: colour C weight, B: cloud opacity
+          vec3 nebCol = mix(mix(uNebColorA, uNebColorB, w.r), uNebColorC, w.g * 0.65);
+          float a = w.b * uNebIntensity * uHasNebNoise;
+          gl_FragColor.rgb += nebCol * (a * a);
+        }
       }
     `,
     side: THREE.BackSide,
@@ -1535,5 +1302,11 @@ export function createBackdropDome(radius = 9000) {
 
   const mesh = new THREE.Mesh(geo, mat);
   mesh.renderOrder = -20;
+  if (nebulaDome) {
+    // The nebula keeps its own rotation (normally half a turn from the backdrop): azimuth offset in turns.
+    mesh.onBeforeRender = () => {
+      mat.uniforms.uNebUOffset.value = (nebulaDome.rotation.y - mesh.rotation.y) / 6.28318530718;
+    };
+  }
   return mesh;
 }

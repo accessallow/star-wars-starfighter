@@ -1,10 +1,5 @@
 import * as THREE from 'three';
-import {
-  createSpiralGalaxy,
-  createNebulaDome,
-  createBackdropDome,
-  createSkyBaker
-} from './models.js';
+import { createSpiralGalaxy, createNebulaDome, createBackdropDome } from './models.js';
 
 const ASTEROID_SHAPE_RADII = [6, 9.5, 13, 16.5];
 
@@ -315,6 +310,40 @@ export const SECTOR_THEMES = [
 ];
 
 /**
+ * Loads a pre-baked sky noise texture: raw data, so no colour-space conversion, no mipmaps,
+ * equirectangular (wraps horizontally). Resolves to null if it cannot be loaded.
+ */
+function loadSkyNoiseTexture(path) {
+  const configure = (tex) => {
+    tex.colorSpace = THREE.NoColorSpace;
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.ClampToEdgeWrapping;
+    tex.minFilter = THREE.LinearFilter;
+    tex.magFilter = THREE.LinearFilter;
+    tex.generateMipmaps = false;
+    tex.needsUpdate = true;
+    return tex;
+  };
+  const viaImage = () =>
+    new Promise((resolve) => {
+      new THREE.TextureLoader().load(path, (tex) => resolve(configure(tex)), undefined, () => resolve(null));
+    });
+  if (typeof createImageBitmap !== 'function') return viaImage();
+  return fetch(path)
+    .then((res) => {
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return res.blob();
+    })
+    .then((blob) => createImageBitmap(blob, { imageOrientation: 'flipY', colorSpaceConversion: 'none', premultiplyAlpha: 'none' }))
+    .then((bitmap) => {
+      const tex = new THREE.Texture(bitmap);
+      tex.flipY = false; // already flipped by createImageBitmap
+      return configure(tex);
+    })
+    .catch(viaImage);
+}
+
+/**
  * Sets up the Star Wars orbital battlefield with 13 painted panoramic sectors,
  * deep-space galaxies, 360-degree nebulae, distant stars, and asteroids.
  */
@@ -390,18 +419,27 @@ export function buildSpaceEnvironment(scene, renderer = null, options = {}) {
   // Deep-space container centered on camera: painted backdrop dome + 360 nebula + flank galaxies
   const deepSpaceGroup = new THREE.Group();
 
-  const backdropDome = createBackdropDome(9000);
-  deepSpaceGroup.add(backdropDome);
-
-  // Seamless 360-degree domain-warped FBM nebula sky-dome (baked once per stage for zero per-frame noise cost)
+  // Seamless 360-degree nebula. Not added to the scene: the backdrop dome draws it in its own pass
+  // (one full-screen pass instead of two). Its uniforms, rotation and intensity still control it.
   const nebulaDome = createNebulaDome(8200);
   nebulaDome.material.uniforms.uIntensity.value = 0.16;
-  nebulaDome.renderOrder = -15;
-  deepSpaceGroup.add(nebulaDome);
 
-  const skyBaker = createSkyBaker(renderer, backdropDome, nebulaDome);
-  // Compile the (very large) sky bake shaders in the background shortly after startup
-  setTimeout(() => skyBaker.prewarm(), 800);
+  const backdropDome = createBackdropDome(9000, nebulaDome);
+  deepSpaceGroup.add(backdropDome);
+
+  // The sky domes' FBM noise is pre-baked into two small textures (tools/bake-sky-noise.html) instead
+  // of being compiled into and evaluated by shaders on the player's GPU. Until they arrive the nebula
+  // is hidden and atmospheric skies show their plain colour gradient.
+  loadSkyNoiseTexture('./assets/sky/nebula-noise.png').then((tex) => {
+    if (!tex) return;
+    nebulaDome.material.uniforms.uNoise.value = tex;
+    nebulaDome.material.uniforms.uHasNoise.value = 1.0;
+  });
+  loadSkyNoiseTexture('./assets/sky/atmo-noise.png').then((tex) => {
+    if (!tex) return;
+    backdropDome.material.uniforms.uAtmoNoise.value = tex;
+    backdropDome.material.uniforms.uHasAtmoNoise.value = 1.0;
+  });
 
   const galaxies = [
     { core: '#ffe8b8', arm: '#66b8ff', size: 280, pos: [-6800, 2200, 4200], rot: [0.55, 0.3, 0.2] },
@@ -711,7 +749,6 @@ export function buildSpaceEnvironment(scene, renderer = null, options = {}) {
       bdUniforms.uCloudDensity.value = theme.cloudDensity ?? 0.55;
       bdUniforms.uAuroraTint.value.setHex(theme.auroraTint ?? 0x38cfa0);
       bdUniforms.uAuroraStrength.value = theme.auroraStrength ?? 0.0;
-      skyBaker.bakeAtmo();
     }
     currentBackdropYaw = shipYaw;
     backdropDome.rotation.set(0, shipYaw, 0);
@@ -723,7 +760,6 @@ export function buildSpaceEnvironment(scene, renderer = null, options = {}) {
     const nebInt = isAtmo ? 0.0 : 0.16;
     nebUniforms.uIntensity.value = nebInt;
     nebulaDome.visible = nebInt > 0.001;
-    if (nebulaDome.visible) skyBaker.bakeNebula();
     nebulaDome.rotation.y = shipYaw + Math.PI;
 
     galaxyMeshes.forEach((g) => {
@@ -863,17 +899,6 @@ export function buildSpaceEnvironment(scene, renderer = null, options = {}) {
     });
   }
 
-  // Live editor sliders fire many input events per frame: coalesce sky re-bakes to one per animation frame
-  let atmoBakeQueued = false;
-  function scheduleAtmoBake() {
-    if (atmoBakeQueued) return;
-    atmoBakeQueued = true;
-    requestAnimationFrame(() => {
-      atmoBakeQueued = false;
-      skyBaker.bakeAtmo();
-    });
-  }
-
   function applyLiveOverrides(o = {}) {
     const bdUniforms = backdropDome.material.uniforms;
     if (o.renderMode !== undefined && bdUniforms.uRenderMode) {
@@ -913,28 +938,9 @@ export function buildSpaceEnvironment(scene, renderer = null, options = {}) {
     if (o.cloudDensity !== undefined) bdUniforms.uCloudDensity.value = o.cloudDensity;
     if (o.auroraTint !== undefined) bdUniforms.uAuroraTint.value.set(o.auroraTint);
     if (o.auroraStrength !== undefined) bdUniforms.uAuroraStrength.value = o.auroraStrength;
-    if (
-      bdUniforms.uAtmosphere.value > 0.5 &&
-      (o.atmosphere !== undefined ||
-        o.atmoTop !== undefined ||
-        o.atmoMid !== undefined ||
-        o.leftHoriz !== undefined ||
-        o.rightHoriz !== undefined ||
-        o.atmoGround !== undefined ||
-        o.cloudLight !== undefined ||
-        o.cloudDark !== undefined ||
-        o.cloudDensity !== undefined ||
-        o.auroraTint !== undefined ||
-        o.auroraStrength !== undefined)
-    ) {
-      scheduleAtmoBake();
-    }
     if (o.nebulaIntensity !== undefined) {
       nebulaDome.material.uniforms.uIntensity.value = o.nebulaIntensity;
       nebulaDome.visible = o.nebulaIntensity > 0.001;
-      if (nebulaDome.visible && nebulaDome.material.uniforms.uHasBakedNebula.value < 0.5) {
-        skyBaker.bakeNebula();
-      }
     }
     if (o.starOpacity !== undefined) {
       starOpacityOverride = o.starOpacity;
@@ -993,7 +999,6 @@ export function buildSpaceEnvironment(scene, renderer = null, options = {}) {
     asteroids,
     asteroidMaterial,
     syncAsteroids,
-    skyBaker,
     prepareQueuedBackdrop,
     sun,
     rimLight,

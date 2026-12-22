@@ -496,7 +496,11 @@ body {
 
 .bar-fill {
   height: 100%;
-  transition: width 0.08s linear;
+  /* Driven by transform: scaleX() rather than width: shields/laser/boost change every frame, and a
+     width transition re-ran layout for the whole HUD each frame; a transform animates on the compositor. */
+  transform-origin: left center;
+  transition: transform 0.08s linear;
+  will-change: transform;
 }
 
 .bar-fill.cyan { background: linear-gradient(90deg, #0ea5e9, var(--sw-cyan)); }

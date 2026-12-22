@@ -171,6 +171,15 @@ export class HudManager {
     }
   }
 
+  /** Status-bar fill as a compositor-only transform (see .bar-fill in styles.css). */
+  _setFillCached(key, el, pctNum) {
+    const rounded = Math.round(pctNum * 10) / 10;
+    if (el && this._hudCache[key] !== rounded) {
+      this._hudCache[key] = rounded;
+      el.style.transform = `scaleX(${rounded / 100})`;
+    }
+  }
+
   _setWidthCached(key, el, pctNum) {
     const rounded = Math.round(pctNum * 10) / 10;
     if (el && this._hudCache[key] !== rounded) {
@@ -200,15 +209,15 @@ export class HudManager {
     const laserPct = Math.max(0, Math.min(100, state.laserEnergy));
     const boostPct = Math.max(0, Math.min(100, state.boostEnergy));
 
-    this._setWidthCached('barShield', this.barShield, shieldPct);
-    this._setWidthCached('barHull', this.barHull, hullPct);
-    this._setWidthCached('barLaser', this.barLaser, laserPct);
+    this._setFillCached('barShield', this.barShield, shieldPct);
+    this._setFillCached('barHull', this.barHull, hullPct);
+    this._setFillCached('barLaser', this.barLaser, laserPct);
     const overcharged = state.laserBoostTimer > 0;
     if (this._hudCache.overcharged !== overcharged) {
       this._hudCache.overcharged = overcharged;
       this.barLaser.classList.toggle('overcharged', overcharged);
     }
-    this._setWidthCached('barBoost', this.barBoost, boostPct);
+    this._setFillCached('barBoost', this.barBoost, boostPct);
 
     if (this.laserBatteryWrap && this.laserBatteryFill) {
       if (overcharged) {

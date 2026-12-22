@@ -3,7 +3,7 @@ import { SoundEngine } from './audio.js';
 import { buildSpaceEnvironment } from './environment.js';
 import { HudManager } from './hud.js';
 import { createPowerupMesh, createTieShip, createXWing } from './models.js';
-import { CombatVfx, LightPool, createNullLight } from './fx.js';
+import { CombatVfx, LightPool, ShieldBubble, createNullLight } from './fx.js';
 import { AdaptiveResolution, rememberGpuInfo, resolveQuality } from './quality.js';
 
 const ARENA_RADIUS = 1200;
@@ -14,6 +14,13 @@ const SMALL_ASTEROID_MAX_RADIUS = 10.5;
 const JEDI_BLAST_TEST_UNLIMITED = false;
 const MAX_JEDI_BLASTS = 3;
 const ENEMY_LASER_CAPACITY = 256;
+// Enemy laser balance. In the original game every in-flight enemy bolt shared one scratch vector as
+// its velocity, so bolts were knocked off course every frame and almost never hit (~0.4% of shots at
+// wave 4, against ~5% once fixed). Bolts now fly true; these two knobs keep the fight fair:
+// - aim scatter: more bolts streak past as near misses (raise it to make TIE pilots worse shots)
+// - damage per bolt that connects (lower it to make hits hurt less)
+const ENEMY_AIM_SPREAD_SCALE = 2.0;
+const ENEMY_LASER_DAMAGE_SCALE = 0.6;
 const EMP_ZONES = ['wing', 'hull', 'surface'];
 const CRUISE_WING_ANGLES = [0.04, -0.04, -0.04, 0.04];
 const BOOST_WING_ANGLES = [0.16, -0.16, -0.16, 0.16];
@@ -99,6 +106,11 @@ export class StarfighterGame {
     this.playerModel = createXWing({ boostLight: this.quality.boostLight });
     this.playerRoot.add(this.playerModel);
     this.scene.add(this.playerRoot);
+    // Deflector-shield glow where shots strike while shields are up (and during Jedi invincibility)
+    this.playerRoot.updateMatrixWorld(true);
+    this.shieldFx = new ShieldBubble(this.playerModel);
+    // Set when a Jedi wave is launched; the X-Wing takes no damage until the next wave begins
+    this.jediInvulnerable = false;
 
     // Game State
     this.mode = 'menu'; // 'menu' | 'playing' | 'paused' | 'gameover'
@@ -514,6 +526,7 @@ export class StarfighterGame {
     for (const t of ['shield', 'torpedo', 'laser']) warm.add(createPowerupMesh(t));
     warm.add(new THREE.Mesh(this.torpedoGeo, this.torpedoMat));
     warm.add(new THREE.Mesh(this.enemyMissileGeo, this.enemyMissileMat));
+    warm.add(new THREE.Mesh(this.shieldFx.mesh.geometry, this.shieldFx.material));
     // EMP malfunction arc + spark sprite materials
     const arcGeo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3(0, 1, 0)]);
     const arcMat = new THREE.LineBasicMaterial({ color: 0xd8fbff, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false });
@@ -965,6 +978,8 @@ export class StarfighterGame {
     for (const pw of this.powerups) this.scene.remove(pw.mesh);
     this._endJediWaves();
     this.vfx.clear();
+    this.shieldFx.clear();
+    this.jediInvulnerable = false;
     this.lightPool.releaseAll();
 
     this.enemies.length = 0;
@@ -1015,6 +1030,7 @@ export class StarfighterGame {
 
   _spawnWave(waveNum) {
     this.wave = waveNum;
+    this.jediInvulnerable = false;
     const plan = [];
 
     if (waveNum === 1) {
@@ -1819,7 +1835,7 @@ export class StarfighterGame {
       if (d < ast.radius + 3.2) {
         const pushDir = this._tmpVec.copy(this.playerRoot.position).sub(ast.mesh.position).normalize();
         this.playerRoot.position.copy(ast.mesh.position).addScaledVector(pushDir, ast.radius + 3.8);
-        this._damagePlayer(18);
+        this._damagePlayer(18, ast.mesh.position);
       }
     }
   }
@@ -2299,6 +2315,7 @@ export class StarfighterGame {
 
     this.jediBlastPendingWarp = true;
     this.jediPostBlastDelay = 1.0;
+    this.jediInvulnerable = true;
     this.hud.flashJediBlast();
     this.sound.playJediBlast();
     this.cameraShake = Math.max(this.cameraShake, 0.48);
@@ -2817,7 +2834,7 @@ export class StarfighterGame {
 
       // Check collision with player ship
       if (dist < e.hitRadius + 3.0) {
-        this._damagePlayer(25);
+        this._damagePlayer(25, e.mesh.position);
         e.hp -= 50;
         if (e.hp <= 0) {
           this._destroyEnemy(i);
@@ -2841,7 +2858,7 @@ export class StarfighterGame {
       .copy(this.playerRoot.position)
       .addScaledVector(playerFwd, this.speed * (dist / lSpeed) * leadScale);
 
-    const spread = enemy.spread ?? (enemy.variant === 'vader' ? 4.5 : 8.5);
+    const spread = (enemy.spread ?? (enemy.variant === 'vader' ? 4.5 : 8.5)) * ENEMY_AIM_SPREAD_SCALE;
     leadPos.x += (Math.random() - 0.5) * spread;
     leadPos.y += (Math.random() - 0.5) * spread;
     leadPos.z += (Math.random() - 0.5) * spread;
@@ -2855,7 +2872,7 @@ export class StarfighterGame {
       quat,
       vel: dir.clone().multiplyScalar(lSpeed),
       isPlayer: false,
-      damage: enemy.damage,
+      damage: enemy.damage * ENEMY_LASER_DAMAGE_SCALE,
       life: 2.2
     });
 
@@ -2903,7 +2920,7 @@ export class StarfighterGame {
 
       let remove = m.life <= 0;
       if (!remove && m.mesh.position.distanceTo(this.playerRoot.position) < 4.5) {
-        this._damagePlayer(m.damage);
+        this._damagePlayer(m.damage, m.mesh.position);
         this._spawnImpactSparks(m.mesh.position, 0xff5522, 10, 0.4, 38);
         remove = true;
       }
@@ -2964,7 +2981,7 @@ export class StarfighterGame {
       } else if (!remove && !l.isPlayer) {
         // Check hit against player
         if (this._distSqPointToSegment(this.playerRoot.position, prevPos, l.pos) <= 3.6 * 3.6) {
-          this._damagePlayer(l.damage);
+          this._damagePlayer(l.damage, l.pos);
           this._spawnImpactSparks(l.pos, 0x33ff66, 6);
           remove = true;
         }
@@ -3114,11 +3131,18 @@ export class StarfighterGame {
     e.empGroup = null;
   }
 
-  _damagePlayer(amount) {
+  /** @param {THREE.Vector3} [hitPos] where the hit came from (drives the shield impact glow) */
+  _damagePlayer(amount, hitPos = null) {
     if (this.mode !== 'playing' || this.continueGraceTimer > 0) return;
+    if (this.jediInvulnerable) {
+      // Jedi wave launched: the shield absorbs everything until the next wave begins
+      this.shieldFx.hit(hitPos, 1.25);
+      return;
+    }
     this.shieldRegenDelay = 3.6;
 
     const hadShield = this.shield > 0;
+    if (hadShield) this.shieldFx.hit(hitPos, Math.min(1.3, 0.55 + amount / 25));
     if (this.shield > 0) {
       const absorbed = Math.min(this.shield, amount);
       this.shield -= absorbed;
@@ -3215,6 +3239,9 @@ export class StarfighterGame {
 
   _updateParticles(dt) {
     this.vfx.update(dt);
+    // The camera sits inside the bubble in cockpit view: rely on the screen flash there instead
+    this.shieldFx.enabled = this.cameraMode !== 'cockpit';
+    this.shieldFx.update(dt);
   }
 
   _updateCamera(dt) {
