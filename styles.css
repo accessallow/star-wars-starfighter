@@ -93,6 +93,12 @@ body {
   padding: 36px 68px;
 }
 
+/* Menu-time warm-up of the HUD (see HudManager.prewarm): painted once under the start screen at
+   ~zero opacity and kept there, so the LAUNCH click only has to change its opacity. */
+#hud.hud-standby {
+  opacity: 0.01;
+}
+
 #coord-canvas {
   position: fixed;
   inset: 0;

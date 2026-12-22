@@ -82,7 +82,41 @@ export class HudManager {
   }
 
   setVisible(visible) {
+    this.endPrewarm();
+    this.hudEl.classList.remove('hud-standby');
+    this.hudEl.inert = false;
     this.hudEl.classList.toggle('hidden', !visible);
+  }
+
+  /**
+   * Warm the HUD while the menu is idle. Its first appearance used to stall the start click by
+   * ~0.5 s: first layout, first raster, and the browser compiling GPU shaders for the HUD's CSS
+   * effects. Briefly show the whole HUD (its hidden parts too) at ~zero opacity under the menu,
+   * then keep it there, painted but invisible and inert, so revealing it is a compositor-only
+   * opacity change.
+   */
+  prewarm(durationMs = 600) {
+    if (this._prewarm || !this.hudEl.classList.contains('hidden')) return;
+    const hiddenParts = Array.from(this.hudEl.querySelectorAll('.hidden'));
+    for (const el of hiddenParts) el.classList.remove('hidden');
+    this.hudEl.inert = true;
+    this.hudEl.classList.add('hud-standby');
+    this.hudEl.classList.remove('hidden');
+    // First draws into the coordinate-tape canvases are slow (canvas allocation, glyph raster).
+    this._renderCoordinateTapes({ position: { x: 0, y: 0, z: 0 } }, 0);
+    this._prewarm = { hiddenParts, timer: setTimeout(() => this.endPrewarm(true), durationMs) };
+  }
+
+  endPrewarm(standby = false) {
+    const pw = this._prewarm;
+    if (!pw) return;
+    this._prewarm = null;
+    clearTimeout(pw.timer);
+    for (const el of pw.hiddenParts) el.classList.add('hidden');
+    if (!standby) {
+      this.hudEl.classList.remove('hud-standby');
+      this.hudEl.classList.add('hidden');
+    }
   }
 
   showWaveBanner(title, subtitle = 'INCOMING IMPERIAL SQUADRON') {

@@ -52,6 +52,13 @@ export class SoundEngine {
     } finally {
       this._building = false;
     }
+    // Point the music element at the first track now, so loading the file and setting up the decoder
+    // happen during the menu instead of in the first frames after LAUNCH. startMusic() sees the same
+    // URL and only has to call play().
+    if (!this.currentTrackUrl) {
+      this.currentTrackUrl = this._pickTrackForWave(1);
+      this.musicAudio.src = this.currentTrackUrl;
+    }
   }
 
   init() {

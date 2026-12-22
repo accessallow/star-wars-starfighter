@@ -4,7 +4,7 @@ import { buildSpaceEnvironment } from './environment.js';
 import { HudManager } from './hud.js';
 import { createPowerupMesh, createTieShip, createXWing } from './models.js';
 import { CombatVfx, LightPool, createNullLight } from './fx.js';
-import { AdaptiveResolution, resolveQuality } from './quality.js';
+import { AdaptiveResolution, rememberGpuInfo, resolveQuality } from './quality.js';
 
 const ARENA_RADIUS = 1200;
 const HIGHSCORE_KEY = 'sw_rogue_starfighter_highscore';
@@ -489,9 +489,13 @@ export class StarfighterGame {
 
     this._buildJediRig();
     this._prewarmShaders();
+    rememberGpuInfo(this.renderer.getContext());
     // Opening the audio device can take 100 ms - 1.5 s on Windows. Do it while the menu is idle
     // (the context starts suspended and is resumed by the LAUNCH click) instead of on the click.
     setTimeout(() => this.sound.prepare(), 600);
+    // Lay out, raster and GPU-compile the HUD under the menu, so the LAUNCH click doesn't pay for it.
+    // Started now, it overlaps the start-up shader compiles instead of adding a stall to the menu.
+    this.hud.prewarm();
 
     this._bindEvents();
     if (new URLSearchParams(window.location.search).has('perf')) this.togglePerfOverlay();

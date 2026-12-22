@@ -94,7 +94,10 @@ Under the hood:
 - Every shader is compiled on the menu screen.
 - Explosions, sparks and debris are pooled and instanced.
 - Ships share merged geometry, and asteroids are instanced.
-- Only the current and next sector backdrops are kept on the GPU.
+- Only the current and next sector backdrops are kept on the GPU, and at most four stay decoded in memory.
+- Backdrops are decoded and flipped off the main thread (`createImageBitmap`), so uploading one is a straight copy.
+- The HUD, music and first sector backdrop are prepared while the menu is idle, so pressing LAUNCH doesn't stall.
+- The GPU name is remembered between visits, so the quality tier is picked without opening a second WebGL context.
 
 `vendor/three/three.module.min.js` is a minified single-file build of the vendored three.js. Rebuild it with `npm install && npm run build:three` after updating three.js.
 

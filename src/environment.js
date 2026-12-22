@@ -532,7 +532,6 @@ export function buildSpaceEnvironment(scene, renderer = null, options = {}) {
   const texLoader = new THREE.TextureLoader();
   const texCache = new Map();
   const resolvedTextures = new Map();
-  let settledCount = 0;
   let remainingPool = [];
   let lastThemeIdx = -1;
   let activeThemeIdx = 0;
@@ -545,36 +544,65 @@ export function buildSpaceEnvironment(scene, renderer = null, options = {}) {
   // Textures that currently hold GPU memory. Only the active backdrop and the queued next one
   // are kept resident (~5.4 MB each); everything else is released (~97 MB when all 18 were resident).
   const gpuResident = new Set();
+  // Decoded backdrops kept in RAM (~4 MB each as ImageBitmaps), least recently used evicted first.
+  // Current + queued + two recent ones, so flipping between sectors in the simulator stays instant.
+  const MAX_DECODED_BACKDROPS = 4;
 
-  function loadBackdropTexture(imagePath) {
-    if (texCache.has(imagePath)) return texCache.get(imagePath);
-    const promise = new Promise((resolve) => {
+  function configureBackdropTexture(tex) {
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.wrapS = THREE.ClampToEdgeWrapping;
+    tex.wrapT = THREE.ClampToEdgeWrapping;
+    tex.minFilter = THREE.LinearMipmapLinearFilter;
+    tex.magFilter = THREE.LinearFilter;
+    tex.needsUpdate = true;
+    return tex;
+  }
+
+  // Preferred path: fetch + createImageBitmap decodes AND flips the JPEG off the main thread, so the
+  // GPU upload is a straight copy. Uploading an <img> with three.js's default flipY made Chrome redo
+  // that work synchronously: ~30 ms on an Iris Xe, on the first frame of play and at every jump.
+  async function loadBackdropBitmap(imagePath) {
+    const res = await fetch(imagePath);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const bitmap = await createImageBitmap(await res.blob(), { imageOrientation: 'flipY' });
+    const tex = new THREE.Texture(bitmap);
+    tex.flipY = false; // already flipped by createImageBitmap
+    return configureBackdropTexture(tex);
+  }
+
+  // Fallback for browsers without createImageBitmap options (older Safari).
+  function loadBackdropImage(imagePath) {
+    return new Promise((resolve, reject) => {
       texLoader.load(
         imagePath,
         (tex) => {
-          tex.colorSpace = THREE.SRGBColorSpace;
-          tex.wrapS = THREE.ClampToEdgeWrapping;
-          tex.wrapT = THREE.ClampToEdgeWrapping;
-          tex.minFilter = THREE.LinearMipmapLinearFilter;
-          tex.magFilter = THREE.LinearFilter;
-          tex.needsUpdate = true;
-          const finish = () => {
-            resolvedTextures.set(imagePath, tex);
-            settledCount += 1;
-            resolve(tex);
-          };
-          // Decode the JPEG off the main thread so the later GPU upload does not also pay for decoding
+          configureBackdropTexture(tex);
           const img = tex.image;
-          if (img && typeof img.decode === 'function') img.decode().then(finish, finish);
-          else finish();
+          const done = () => resolve(tex);
+          if (img && typeof img.decode === 'function') img.decode().then(done, done);
+          else done();
         },
         undefined,
-        () => {
-          settledCount += 1;
-          resolve(null);
-        }
+        reject
       );
     });
+  }
+
+  function loadBackdropTexture(imagePath) {
+    if (texCache.has(imagePath)) return texCache.get(imagePath);
+    const viaBitmap = typeof createImageBitmap === 'function'
+      ? loadBackdropBitmap(imagePath).catch(() => loadBackdropImage(imagePath))
+      : loadBackdropImage(imagePath);
+    const promise = viaBitmap.then(
+      (tex) => {
+        resolvedTextures.set(imagePath, tex);
+        return tex;
+      },
+      () => {
+        texCache.delete(imagePath); // allow a retry later
+        return null;
+      }
+    );
     texCache.set(imagePath, promise);
     return promise;
   }
@@ -604,7 +632,11 @@ export function buildSpaceEnvironment(scene, renderer = null, options = {}) {
   queuedThemeIdx = drawRandomThemeIdx();
   loadBackdropTexture(SECTOR_THEMES[queuedThemeIdx].image);
 
-  /** Release GPU copies of backdrops that are neither displayed nor queued next. */
+  /**
+   * Release GPU copies of backdrops that are neither displayed nor queued next, and forget the
+   * least recently used decoded images beyond MAX_DECODED_BACKDROPS (they are re-fetched from the
+   * HTTP cache and re-decoded off-thread if that sector comes up again).
+   */
   function trimBackdropGpu() {
     const current = backdropDome.material.uniforms.uMap.value;
     const queuedPath = queuedThemeIdx >= 0 ? SECTOR_THEMES[queuedThemeIdx].image : null;
@@ -616,6 +648,27 @@ export function buildSpaceEnvironment(scene, renderer = null, options = {}) {
       }
     }
     if (current) gpuResident.add(current);
+
+    let excess = resolvedTextures.size - MAX_DECODED_BACKDROPS;
+    for (const [path, tex] of resolvedTextures) {
+      if (excess <= 0) break;
+      if (tex === current || path === queuedPath) continue;
+      tex.dispose();
+      if (tex.image && typeof tex.image.close === 'function') tex.image.close();
+      resolvedTextures.delete(path);
+      texCache.delete(path);
+      excess -= 1;
+    }
+  }
+
+  /** Mark a decoded backdrop as most recently used (Map order is the LRU order). */
+  function touchBackdrop(path) {
+    const tex = resolvedTextures.get(path);
+    if (tex) {
+      resolvedTextures.delete(path);
+      resolvedTextures.set(path, tex);
+    }
+    return tex;
   }
 
   /**
@@ -688,7 +741,7 @@ export function buildSpaceEnvironment(scene, renderer = null, options = {}) {
 
     const token = ++activeLoadToken;
     if (resolvedTextures.has(theme.image)) {
-      bdUniforms.uMap.value = resolvedTextures.get(theme.image);
+      bdUniforms.uMap.value = touchBackdrop(theme.image);
       bdUniforms.uHasMap.value = 1.0;
       trimBackdropGpu();
     } else {
@@ -906,11 +959,19 @@ export function buildSpaceEnvironment(scene, renderer = null, options = {}) {
 
   // Show a painted backdrop immediately on initial menu load. Other sectors are fetched lazily
   // (the queued next sector is always loaded one sector ahead); on capable devices the rest are
-  // downloaded in idle time (network/decode only - nothing is uploaded to the GPU).
+  // downloaded in idle time into the HTTP cache only (no decode, no GPU upload, no RAM held).
   setSector(1, 0);
+  // The sector LAUNCH will show is the one queued now: upload it while the menu is idle,
+  // not on the first frame of play.
+  loadBackdropTexture(SECTOR_THEMES[queuedThemeIdx].image).then(() => setTimeout(prepareQueuedBackdrop, 0));
   let preloadAllPromise = null;
   const preloadAll = () => {
-    if (!preloadAllPromise) preloadAllPromise = Promise.all(SECTOR_THEMES.map((t) => loadBackdropTexture(t.image)));
+    if (!preloadAllPromise) {
+      preloadAllPromise = SECTOR_THEMES.reduce(
+        (chain, t) => chain.then(() => fetch(t.image).then((r) => r.blob()).catch(() => null)),
+        Promise.resolve()
+      );
+    }
     return preloadAllPromise;
   };
   if (preloadAllInBackground) {
@@ -945,7 +1006,6 @@ export function buildSpaceEnvironment(scene, renderer = null, options = {}) {
     applyLiveOverrides,
     setWarpFade,
     preloadAllBackdrops: () => preloadAll(),
-    areAllBackdropsReady: () => settledCount >= SECTOR_THEMES.length,
     isCurrentBackdropReady: () => {
       const img = SECTOR_THEMES[activeThemeIdx].image;
       return resolvedTextures.has(img) && backdropDome.material.uniforms.uHasMap.value > 0.5;

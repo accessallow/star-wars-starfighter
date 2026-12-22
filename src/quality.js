@@ -101,18 +101,44 @@ export function setQualityPreference(pref) {
   }
 }
 
+const GPU_INFO_KEY = 'sw_rogue_starfighter_gpu';
+
+function readGpuInfo(gl) {
+  const ext = gl.getExtension('WEBGL_debug_renderer_info');
+  const renderer = ext ? String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL)) : String(gl.getParameter(gl.RENDERER));
+  const maxTexture = gl.getParameter(gl.MAX_TEXTURE_SIZE) || 0;
+  const webgl2 = typeof WebGL2RenderingContext !== 'undefined' && gl instanceof WebGL2RenderingContext;
+  return { renderer, maxTexture, webgl2 };
+}
+
+/**
+ * Stores the GPU details read from the game's own WebGL context, so later visits can pick the tier
+ * without opening a throwaway context first (measured at several hundred ms during start-up).
+ * Re-read on every visit, so a changed GPU or browser setting corrects itself on the next load.
+ */
+export function rememberGpuInfo(gl) {
+  try {
+    if (gl) localStorage.setItem(GPU_INFO_KEY, JSON.stringify(readGpuInfo(gl)));
+  } catch {
+    // storage unavailable: the probe simply runs again next time
+  }
+}
+
 function readGpuRenderer() {
+  try {
+    const cached = JSON.parse(localStorage.getItem(GPU_INFO_KEY) || 'null');
+    if (cached && typeof cached.renderer === 'string') return cached;
+  } catch {
+    // ignore and probe
+  }
   try {
     const canvas = document.createElement('canvas');
     const gl = canvas.getContext('webgl2') || canvas.getContext('webgl');
     if (!gl) return { renderer: '', maxTexture: 0, webgl2: false };
-    const ext = gl.getExtension('WEBGL_debug_renderer_info');
-    const renderer = ext ? String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL)) : String(gl.getParameter(gl.RENDERER));
-    const maxTexture = gl.getParameter(gl.MAX_TEXTURE_SIZE) || 0;
-    const webgl2 = typeof WebGL2RenderingContext !== 'undefined' && gl instanceof WebGL2RenderingContext;
+    const info = readGpuInfo(gl);
     const lose = gl.getExtension('WEBGL_lose_context');
     if (lose) lose.loseContext();
-    return { renderer, maxTexture, webgl2 };
+    return info;
   } catch {
     return { renderer: '', maxTexture: 0, webgl2: false };
   }
