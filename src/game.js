@@ -3,6 +3,8 @@ import { SoundEngine } from './audio.js';
 import { buildSpaceEnvironment } from './environment.js';
 import { HudManager } from './hud.js';
 import { createPowerupMesh, createTieShip, createXWing } from './models.js';
+import { CombatVfx, LightPool, createNullLight } from './fx.js';
+import { AdaptiveResolution, resolveQuality } from './quality.js';
 
 const ARENA_RADIUS = 1200;
 const HIGHSCORE_KEY = 'sw_rogue_starfighter_highscore';
@@ -11,7 +13,12 @@ const MAX_LASER_BOOST_TIME = 10.0;
 const SMALL_ASTEROID_MAX_RADIUS = 10.5;
 const JEDI_BLAST_TEST_UNLIMITED = false;
 const MAX_JEDI_BLASTS = 3;
-const SHARED_SPARK_BOX_GEO = new THREE.BoxGeometry(1, 1, 1);
+const ENEMY_LASER_CAPACITY = 256;
+const EMP_ZONES = ['wing', 'hull', 'surface'];
+const CRUISE_WING_ANGLES = [0.04, -0.04, -0.04, 0.04];
+const BOOST_WING_ANGLES = [0.16, -0.16, -0.16, 0.16];
+const ATTACK_WING_ANGLES = [0.27, -0.27, -0.27, 0.27];
+const _ONE = new THREE.Vector3(1, 1, 1);
 
 const ENEMY_SPECS = {
   fighter: {
@@ -59,26 +66,37 @@ const ENEMY_SPECS = {
 export class StarfighterGame {
   constructor(canvas) {
     this.canvas = canvas;
+    // Quality tier (auto-detected low-end devices get lighter settings; see quality.js)
+    this.quality = resolveQuality();
+    document.body.classList.toggle('low-fx', this.quality.lowFxCss);
     this.sound = new SoundEngine();
-    this.hud = new HudManager();
+    this.hud = new HudManager({ dpr: this.quality.hudDpr, fps: this.quality.hudFps });
 
     // Three.js Renderer, Scene, Camera
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+    this.renderer = new THREE.WebGLRenderer({
+      canvas,
+      antialias: this.quality.antialias,
+      powerPreference: 'high-performance'
+    });
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.15;
+    // Dynamic resolution: drops the pixel ratio on slow devices, restores it when there is headroom
+    this.adaptiveRes = new AdaptiveResolution(this.renderer, this.quality);
 
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(68, window.innerWidth / window.innerHeight, 0.2, 16000);
 
     // Environment
-    this.env = buildSpaceEnvironment(this.scene, this.renderer);
+    this.env = buildSpaceEnvironment(this.scene, this.renderer, {
+      starCount: this.quality.starCount,
+      preloadAllBackdrops: this.quality.tier !== 'low'
+    });
 
     // Player X-Wing container (physics transform) + visual model (banks during turns)
     this.playerRoot = new THREE.Group();
     this.playerRoot.rotation.order = 'YXZ';
-    this.playerModel = createXWing();
+    this.playerModel = createXWing({ boostLight: this.quality.boostLight });
     this.playerRoot.add(this.playerModel);
     this.scene.add(this.playerRoot);
 
@@ -144,14 +162,18 @@ export class StarfighterGame {
     this.lasers = [];
     this.torpedoesList = [];
     this.enemyMissiles = [];
-    this.particles = [];
-    this.explosions = [];
     this.powerups = [];
     this.jediBlastWaves = [];
 
-    // Pre-mounted light for Jedi Blast Wave to avoid runtime shader recompilation spikes
-    this.jediLight = new THREE.PointLight(0x88eeff, 0, 560);
-    this.scene.add(this.jediLight);
+    // Fixed light budget: every PointLight is created up-front and never added/removed, so the
+    // scene's light count is constant and lit shaders compile exactly once (see fx.js LightPool).
+    if (this.quality.jediLight) {
+      this.jediLight = new THREE.PointLight(0x88eeff, 0, 560);
+      this.scene.add(this.jediLight);
+    } else {
+      this.jediLight = createNullLight();
+    }
+    this.lightPool = new LightPool(this.scene, this.quality.explosionLights);
 
     // Pre-build soft fire & spark sprite textures for realistic explosions
     this.fireTex = this._createRadialTexture([
@@ -191,6 +213,25 @@ export class StarfighterGame {
       metalness: 0.72
     });
 
+    // Pooled combat VFX: every spark / fire puff / ember / shrapnel piece / flash in the game is drawn
+    // by a handful of instanced batches (one draw call each) instead of one Mesh + Material per particle.
+    this.vfx = new CombatVfx(
+      this.scene,
+      {
+        fireTex: this.fireTex,
+        blueFireTex: this.blueFireTex,
+        sparkTex: this.sparkTex,
+        blueSparkTex: this.blueSparkTex,
+        expFlashGeo: this.expFlashGeo,
+        expRingGeo: this.expRingGeo,
+        expDebrisGeo: this.expDebrisGeo,
+        expDebrisMat: this.expDebrisMat
+      },
+      this.quality,
+      this.lightPool
+    );
+    this.explosions = this.vfx.explosions;
+
     // Shared projectile geometries & materials
     this.redLaserGeo = new THREE.CylinderGeometry(0.16, 0.16, 14, 6);
     this.redLaserGeo.rotateX(Math.PI / 2);
@@ -206,6 +247,16 @@ export class StarfighterGame {
     this.enemyMissileGeo = new THREE.ConeGeometry(0.45, 2.2, 8);
     this.enemyMissileGeo.rotateX(-Math.PI / 2);
     this.enemyMissileMat = new THREE.MeshBasicMaterial({ color: 0xff6b22 });
+
+    // All enemy laser bolts share one InstancedMesh (1 draw call); torpedo/missile meshes are recycled
+    this.enemyLaserMesh = new THREE.InstancedMesh(this.greenLaserGeo, this.greenLaserMat, ENEMY_LASER_CAPACITY);
+    this.enemyLaserMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.enemyLaserMesh.frustumCulled = false;
+    this.enemyLaserMesh.count = 0;
+    this.scene.add(this.enemyLaserMesh);
+    this._laserMatrix = new THREE.Matrix4();
+    this._torpedoPool = [];
+    this._missilePool = [];
 
     // Continuous 4-cannon laser beam system (stretches from wingtip cannons to target point)
     this.playerBeamsGroup = new THREE.Group();
@@ -295,6 +346,7 @@ export class StarfighterGame {
     vortexGeo.rotateX(Math.PI / 2);
     vortexGeo.translate(0, 0, -210);
     this.warpVortexMat = new THREE.ShaderMaterial({
+      defines: { OCTAVES: this.quality.warpOctaves },
       uniforms: {
         uTime: { value: 0 },
         uOpacity: { value: 0 }
@@ -327,7 +379,7 @@ export class StarfighterGame {
         float fbm(vec2 p) {
           float v = 0.0;
           float a = 0.5;
-          for (int i = 0; i < 4; i++) {
+          for (int i = 0; i < OCTAVES; i++) {
             v += a * noise(p);
             p *= 2.05;
             a *= 0.5;
@@ -414,15 +466,109 @@ export class StarfighterGame {
     this._forward = new THREE.Vector3();
     this._camTargetPos = new THREE.Vector3();
     this._camLookTarget = new THREE.Vector3();
+    this._camOffset = new THREE.Vector3();
+    this._camOffsetValid = false;
     this._up = new THREE.Vector3(0, 1, 0);
+    this._eRight = new THREE.Vector3();
+    this._eForward = new THREE.Vector3();
+    this._eToPlayer = new THREE.Vector3();
+    this._eAvoid = new THREE.Vector3();
+    this._eTargetQuat = new THREE.Quaternion();
+    this._eRollQuat = new THREE.Quaternion();
+    this._hudState = {};
 
     this._lastTime = performance.now();
+    this._lastRawTime = 0;
     this._menuAngle = 0;
+    this._menuAccum = 0;
     this._staticRendered = false;
+    this._perfOverlay = null;
+    this._perfAccum = 0;
+    this._perfFrames = 0;
+    this._perfMs = 0;
+
+    this._buildJediRig();
+    this._prewarmShaders();
+    // Opening the audio device can take 100 ms - 1.5 s on Windows. Do it while the menu is idle
+    // (the context starts suspended and is resumed by the LAUNCH click) instead of on the click.
+    setTimeout(() => this.sound.prepare(), 600);
 
     this._bindEvents();
+    if (new URLSearchParams(window.location.search).has('perf')) this.togglePerfOverlay();
     this._animate = this._animate.bind(this);
     requestAnimationFrame(this._animate);
+  }
+
+  /**
+   * Compiles every shader program the game can use while the menu is showing, so the first
+   * explosion / TIE variant / powerup / Jedi Blast never stalls the frame with a shader compile.
+   */
+  _prewarmShaders() {
+    const warm = new THREE.Group();
+    warm.position.set(0, -5000, 0);
+    for (const v of ['fighter', 'interceptor', 'bomber', 'vader']) warm.add(createTieShip(v));
+    for (const t of ['shield', 'torpedo', 'laser']) warm.add(createPowerupMesh(t));
+    warm.add(new THREE.Mesh(this.torpedoGeo, this.torpedoMat));
+    warm.add(new THREE.Mesh(this.enemyMissileGeo, this.enemyMissileMat));
+    // EMP malfunction arc + spark sprite materials
+    const arcGeo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3(0, 1, 0)]);
+    const arcMat = new THREE.LineBasicMaterial({ color: 0xd8fbff, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false });
+    warm.add(new THREE.Line(arcGeo, arcMat));
+    const spriteMat = new THREE.SpriteMaterial({ map: this.empSparkTex, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false });
+    warm.add(new THREE.Sprite(spriteMat));
+    this.scene.add(warm);
+
+    const done = () => {
+      this.scene.remove(warm);
+      arcGeo.dispose();
+      arcMat.dispose();
+      spriteMat.dispose();
+    };
+    try {
+      if (typeof this.renderer.compileAsync === 'function') {
+        this.renderer.compileAsync(this.scene, this.camera).then(done, done);
+      } else {
+        this.renderer.compile(this.scene, this.camera);
+        done();
+      }
+    } catch {
+      done();
+    }
+  }
+
+  togglePerfOverlay() {
+    if (this._perfOverlay) {
+      this._perfOverlay.remove();
+      this._perfOverlay = null;
+      return;
+    }
+    const el = document.createElement('div');
+    el.id = 'perf-overlay';
+    el.style.cssText =
+      'position:fixed;left:8px;bottom:8px;z-index:60;padding:6px 9px;font:11px/1.35 Consolas,monospace;' +
+      'color:#9effc8;background:rgba(0,10,20,0.78);border:1px solid rgba(80,255,170,0.35);pointer-events:none;white-space:pre';
+    document.body.appendChild(el);
+    this._perfOverlay = el;
+  }
+
+  _updatePerfOverlay(dtRaw) {
+    if (!this._perfOverlay) return;
+    this._perfFrames++;
+    this._perfMs += dtRaw;
+    this._perfAccum += dtRaw;
+    if (this._perfAccum < 250) return;
+    const info = this.renderer.info;
+    const fps = (1000 * this._perfFrames) / this._perfMs;
+    const particles = this.vfx.particleCount;
+    this._perfOverlay.textContent =
+      `FPS ${fps.toFixed(0)}  (${(this._perfMs / this._perfFrames).toFixed(1)} ms)\n` +
+      `draws ${info.render.calls}  tris ${info.render.triangles}\n` +
+      `geo ${info.memory.geometries}  tex ${info.memory.textures}  prog ${info.programs ? info.programs.length : '?'}\n` +
+      `particles ${particles}  debris ${this.vfx.debris.count}\n` +
+      `quality ${this.quality.tier.toUpperCase()}${this.quality.preference === 'auto' ? ' (auto)' : ''}  dpr ${this.renderer.getPixelRatio().toFixed(2)}`;
+    this._perfAccum = 0;
+    this._perfFrames = 0;
+    this._perfMs = 0;
   }
 
   _bindEvents() {
@@ -480,6 +626,9 @@ export class StarfighterGame {
       if (code === 'Tab' && this.mode === 'playing') {
         e.preventDefault();
         this._cycleTarget();
+      }
+      if (code === 'Backquote') {
+        this.togglePerfOverlay();
       }
     });
 
@@ -668,6 +817,7 @@ export class StarfighterGame {
 
     this.playerRoot.position.set(0, 0, 120);
     this.playerRoot.rotation.set(0, 0, 0);
+    this._camOffsetValid = false;
     this.playerModel.rotation.set(0, 0, 0);
     this.playerModel.visible = this.cameraMode === 'chase';
     this.playerModel.userData.setLaserBoostGlow(false);
@@ -712,14 +862,13 @@ export class StarfighterGame {
     this.mouseDownRight = false;
 
     // Clear incoming enemy fire and give safe breathing room from nearby enemies/asteroids
-    for (const l of this.lasers) this.scene.remove(l.mesh);
-    for (const m of this.enemyMissiles) this.scene.remove(m.mesh);
-    this.lasers.length = 0;
+    this._clearLasers();
+    for (const m of this.enemyMissiles) this._releasePooled(this._missilePool, m.mesh);
     this.enemyMissiles.length = 0;
     for (const e of this.enemies) {
       const dist = e.mesh.position.distanceTo(this.playerRoot.position);
       if (dist < 75) {
-        const away = e.mesh.position.clone().sub(this.playerRoot.position);
+        const away = this._tmpVec2.copy(e.mesh.position).sub(this.playerRoot.position);
         if (away.lengthSq() < 0.01) away.set(0, 0, -1);
         away.normalize();
         e.mesh.position.copy(this.playerRoot.position).addScaledVector(away, 85);
@@ -746,6 +895,7 @@ export class StarfighterGame {
   pause() {
     if (this.mode !== 'playing') return;
     this.mode = 'paused';
+    this.adaptiveRes.applyPending();
     this._staticRendered = false;
     this.playerBeamsGroup.visible = false;
     this.beamHitFlare.visible = false;
@@ -801,33 +951,62 @@ export class StarfighterGame {
   }
 
   _clearDynamicObjects() {
-    for (const e of this.enemies) this.scene.remove(e.mesh);
-    for (const l of this.lasers) this.scene.remove(l.mesh);
-    for (const t of this.torpedoesList) this.scene.remove(t.mesh);
-    for (const m of this.enemyMissiles) this.scene.remove(m.mesh);
-    for (const p of this.particles) this.scene.remove(p.mesh);
-    for (const ex of this.explosions) this.scene.remove(ex.group);
-    for (const pw of this.powerups) this.scene.remove(pw.mesh);
-    for (const jw of this.jediBlastWaves) {
-      this.scene.remove(jw.group);
-      jw.outerMat.dispose();
-      jw.innerMat.dispose();
-      if (jw.ringFrontMat) jw.ringFrontMat.dispose();
-      if (jw.ringArcMat) jw.ringArcMat.dispose();
-      if (jw.ringGeo) jw.ringGeo.dispose();
-      if (jw.mistGeo) jw.mistGeo.dispose();
-      if (jw.mistMat) jw.mistMat.dispose();
+    for (const e of this.enemies) {
+      this._disposeEnemyEmp(e);
+      this.scene.remove(e.mesh);
     }
-    this.jediLight.intensity = 0;
+    this._clearLasers();
+    for (const t of this.torpedoesList) this._releasePooled(this._torpedoPool, t.mesh);
+    for (const m of this.enemyMissiles) this._releasePooled(this._missilePool, m.mesh);
+    for (const pw of this.powerups) this.scene.remove(pw.mesh);
+    this._endJediWaves();
+    this.vfx.clear();
+    this.lightPool.releaseAll();
 
     this.enemies.length = 0;
-    this.lasers.length = 0;
     this.torpedoesList.length = 0;
     this.enemyMissiles.length = 0;
-    this.particles.length = 0;
-    this.explosions.length = 0;
     this.powerups.length = 0;
+  }
+
+  _endJediWaves() {
+    if (this._jediRig) this._jediRig.group.visible = false;
     this.jediBlastWaves.length = 0;
+    this.jediLight.intensity = 0;
+  }
+
+  // ---- Pooled projectile helpers ----
+
+  _acquirePooled(pool, geo, mat) {
+    let mesh = pool.pop();
+    if (!mesh) {
+      mesh = new THREE.Mesh(geo, mat);
+      this.scene.add(mesh);
+    }
+    mesh.visible = true;
+    mesh.quaternion.identity();
+    return mesh;
+  }
+
+  _releasePooled(pool, mesh) {
+    mesh.visible = false;
+    pool.push(mesh);
+  }
+
+  _clearLasers() {
+    this.lasers.length = 0;
+    this.enemyLaserMesh.count = 0;
+  }
+
+  _syncLaserInstances() {
+    const n = Math.min(this.lasers.length, ENEMY_LASER_CAPACITY);
+    for (let i = 0; i < n; i++) {
+      const l = this.lasers[i];
+      this._laserMatrix.compose(l.pos, l.quat, _ONE);
+      this.enemyLaserMesh.setMatrixAt(i, this._laserMatrix);
+    }
+    this.enemyLaserMesh.count = n;
+    if (n > 0) this.enemyLaserMesh.instanceMatrix.needsUpdate = true;
   }
 
   _spawnWave(waveNum) {
@@ -938,8 +1117,12 @@ export class StarfighterGame {
     requestAnimationFrame(this._animate);
     if (document.hidden) {
       this._lastTime = now;
+      this._lastRawTime = 0;
       return;
     }
+    const rawMs = this._lastRawTime ? now - this._lastRawTime : 16.7;
+    this._lastRawTime = now;
+    this._updatePerfOverlay(rawMs);
     if (this.mode === 'paused' || this.mode === 'gameover') {
       if (!this._staticRendered) {
         this._staticRendered = true;
@@ -966,6 +1149,12 @@ export class StarfighterGame {
     }
 
     if (this.mode === 'menu') {
+      // Low tier: the slowly bobbing menu ship does not need 60 fps behind the overlay
+      if (this.quality.menuFps < 60) {
+        this._menuAccum += dt;
+        if (this._menuAccum < 1 / this.quality.menuFps - 0.002) return;
+        this._menuAccum = 0;
+      }
       this._menuAngle += dt * 0.5;
       this.playerRoot.position.set(0, Math.sin(this._menuAngle) * 1.2, 100);
       this.playerRoot.rotation.set(0.04, 0.25, Math.sin(this._menuAngle) * 0.06, 'YXZ');
@@ -979,6 +1168,7 @@ export class StarfighterGame {
     }
 
     // Active Playing Loop
+    this.adaptiveRes.sample(rawMs);
     if (this.isWarping) {
       this._updateHyperspace(dt);
       this._updateParticles(dt);
@@ -1037,38 +1227,39 @@ export class StarfighterGame {
       }
     }
 
-    this.hud.update(dt, {
-      score: this.score,
-      highScore: Math.max(this.highScore, this.score),
-      kills: this.kills,
-      wave: this.wave,
-      waveLabel: this.waveLabel,
-      enemies: this.enemies,
-      powerups: this.powerups,
-      shield: this.shield,
-      maxShield: this.maxShield,
-      hull: this.hull,
-      maxHull: this.maxHull,
-      laserEnergy: this.laserEnergy,
-      laserBoostTimer: this.laserBoostTimer,
-      laserBoostMax: this.laserBoostMax,
-      boostEnergy: this.boostEnergy,
-      speed: this.speed,
-      torpedoes: this.torpedoes,
-      maxTorpedoes: this.maxTorpedoes,
-      jediBlasts: this.jediBlasts,
-      maxJediBlasts: MAX_JEDI_BLASTS,
-      jediBlastTestMode: JEDI_BLAST_TEST_UNLIMITED,
-      jediBlastWaves: this.jediBlastWaves,
-      lockedTarget: this.lockedTarget,
-      lockProgress: this.lockProgress,
-      leadWorldPos: this.lockedTarget ? this.leadWorldPos : null,
-      incomingMissile: this.enemyMissiles.length > 0,
-      yaw: this.yaw,
-      pitch: this.pitch,
-      camera: this.camera,
-      playerMesh: this.playerRoot
-    });
+    // Reuse one state object instead of allocating a 30-property literal every frame
+    const hs = this._hudState;
+    hs.score = this.score;
+    hs.highScore = Math.max(this.highScore, this.score);
+    hs.kills = this.kills;
+    hs.wave = this.wave;
+    hs.waveLabel = this.waveLabel;
+    hs.enemies = this.enemies;
+    hs.powerups = this.powerups;
+    hs.shield = this.shield;
+    hs.maxShield = this.maxShield;
+    hs.hull = this.hull;
+    hs.maxHull = this.maxHull;
+    hs.laserEnergy = this.laserEnergy;
+    hs.laserBoostTimer = this.laserBoostTimer;
+    hs.laserBoostMax = this.laserBoostMax;
+    hs.boostEnergy = this.boostEnergy;
+    hs.speed = this.speed;
+    hs.torpedoes = this.torpedoes;
+    hs.maxTorpedoes = this.maxTorpedoes;
+    hs.jediBlasts = this.jediBlasts;
+    hs.maxJediBlasts = MAX_JEDI_BLASTS;
+    hs.jediBlastTestMode = JEDI_BLAST_TEST_UNLIMITED;
+    hs.jediBlastWaves = this.jediBlastWaves;
+    hs.lockedTarget = this.lockedTarget;
+    hs.lockProgress = this.lockProgress;
+    hs.leadWorldPos = this.lockedTarget ? this.leadWorldPos : null;
+    hs.incomingMissile = this.enemyMissiles.length > 0;
+    hs.yaw = this.yaw;
+    hs.pitch = this.pitch;
+    hs.camera = this.camera;
+    hs.playerMesh = this.playerRoot;
+    this.hud.update(dt, hs);
 
     // Keep skybox (stars, galaxies, nebulae, distant suns) centered on camera
     this.env.stars.position.copy(this.camera.position);
@@ -1172,12 +1363,16 @@ export class StarfighterGame {
     this.warpLinesMat.opacity = 0;
 
     // Clear lingering projectiles so breather is safe
-    for (const l of this.lasers) this.scene.remove(l.mesh);
-    for (const t of this.torpedoesList) this.scene.remove(t.mesh);
-    for (const m of this.enemyMissiles) this.scene.remove(m.mesh);
-    this.lasers.length = 0;
+    this._clearLasers();
+    for (const t of this.torpedoesList) this._releasePooled(this._torpedoPool, t.mesh);
+    for (const m of this.enemyMissiles) this._releasePooled(this._missilePool, m.mesh);
     this.torpedoesList.length = 0;
     this.enemyMissiles.length = 0;
+
+    // Upload the next sector's backdrop now (no combat) so the mid-warp sector swap never stalls
+    if (this.env.prepareQueuedBackdrop) this.env.prepareQueuedBackdrop();
+    // ...and apply any queued dynamic-resolution change while the player is not in control
+    this.adaptiveRes.applyPending();
 
     this.sound.setMusicIntensity(0.42);
     if (inAtmo) {
@@ -1250,6 +1445,7 @@ export class StarfighterGame {
     this.pitchVel = 0;
     this.playerRoot.position.set(0, 0, 120);
     this.playerRoot.rotation.set(this.pitch, this.yaw, this.roll, 'YXZ');
+    this._camOffsetValid = false;
 
     // Switch scenery to a brand-new planetary system with open forward corridor
     this.currentSectorName = this.env.setSector(this.wave + 1, this.yaw, this.playerRoot.position);
@@ -1259,18 +1455,7 @@ export class StarfighterGame {
     // Clear old powerups & any trailing Jedi Blast waves, replenish X-Wing systems
     for (const pw of this.powerups) this.scene.remove(pw.mesh);
     this.powerups.length = 0;
-    for (const jw of this.jediBlastWaves) {
-      this.scene.remove(jw.group);
-      jw.outerMat.dispose();
-      jw.innerMat.dispose();
-      if (jw.ringFrontMat) jw.ringFrontMat.dispose();
-      if (jw.ringArcMat) jw.ringArcMat.dispose();
-      if (jw.ringGeo) jw.ringGeo.dispose();
-      if (jw.mistGeo) jw.mistGeo.dispose();
-      if (jw.mistMat) jw.mistMat.dispose();
-    }
-    this.jediBlastWaves.length = 0;
-    this.jediLight.intensity = 0;
+    this._endJediWaves();
     this.jediBlastPendingWarp = false;
 
     this.shield = Math.min(this.maxShield, this.shield + 35);
@@ -1302,10 +1487,10 @@ export class StarfighterGame {
       this.playerRoot.rotation.set(this.pitch, this.yaw, this.roll, 'YXZ');
       this.playerModel.rotation.z = this.visualBank;
 
-      const cruiseWings = [0.04, -0.04, -0.04, 0.04];
-      this.playerModel.userData.wings.forEach((w, i) => {
-        w.rotation.z = THREE.MathUtils.lerp(w.rotation.z, cruiseWings[i], dt * 7);
-      });
+      const wings = this.playerModel.userData.wings;
+      for (let i = 0; i < wings.length; i++) {
+        wings[i].rotation.z = THREE.MathUtils.lerp(wings[i].rotation.z, CRUISE_WING_ANGLES[i], dt * 7);
+      }
 
       this.speed = THREE.MathUtils.lerp(this.speed, this.cruiseSpeed * 1.25, Math.min(1, dt * 5));
       this._forward.set(0, 0, -1).applyQuaternion(this.playerRoot.quaternion);
@@ -1325,12 +1510,10 @@ export class StarfighterGame {
     this.warpVisualTime += dt;
     this.warpElapsed += dt;
 
-    // Hold inside deep hyperspace cruise until all background assets & the next sector texture are ready
+    // Hold inside deep hyperspace cruise until the arriving sector's backdrop texture is ready
+    // (backdrops now stream one sector ahead instead of all 18 being required up-front)
     const holdElapsed = this.warpDuration * 0.70;
-    if (
-      this.warpElapsed >= holdElapsed &&
-      !(this.env.areAllBackdropsReady() && this.env.isCurrentBackdropReady())
-    ) {
+    if (this.warpElapsed >= holdElapsed && !this.env.isCurrentBackdropReady()) {
       this.warpElapsed = holdElapsed;
     }
 
@@ -1348,10 +1531,10 @@ export class StarfighterGame {
     this.playerRoot.rotation.set(this.pitch, this.yaw, this.roll, 'YXZ');
     this.playerModel.rotation.z = this.visualBank;
 
-    const cruiseWings = [0.04, -0.04, -0.04, 0.04];
-    this.playerModel.userData.wings.forEach((w, i) => {
-      w.rotation.z = THREE.MathUtils.lerp(w.rotation.z, cruiseWings[i], dt * 7);
-    });
+    const wings = this.playerModel.userData.wings;
+    for (let i = 0; i < wings.length; i++) {
+      wings[i].rotation.z = THREE.MathUtils.lerp(wings[i].rotation.z, CRUISE_WING_ANGLES[i], dt * 7);
+    }
 
     this.speed = this.cruiseSpeed + warpCurve * 420;
     this._forward.set(0, 0, -1).applyQuaternion(this.playerRoot.quaternion);
@@ -1585,10 +1768,11 @@ export class StarfighterGame {
     for (const flame of this.playerModel.userData.engineFlames) {
       flame.scale.set(1, 1, flameScale);
     }
-    const wingAngles = isBoosting ? [0.16, -0.16, -0.16, 0.16] : [0.27, -0.27, -0.27, 0.27];
-    this.playerModel.userData.wings.forEach((w, i) => {
-      w.rotation.z = THREE.MathUtils.lerp(w.rotation.z, wingAngles[i], dt * 8);
-    });
+    const wingAngles = isBoosting ? BOOST_WING_ANGLES : ATTACK_WING_ANGLES;
+    const wings = this.playerModel.userData.wings;
+    for (let i = 0; i < wings.length; i++) {
+      wings[i].rotation.z = THREE.MathUtils.lerp(wings[i].rotation.z, wingAngles[i], dt * 8);
+    }
 
     // Sound engine hum
     this.sound.updateEngine((this.speed - this.minSpeed) / (this.maxSpeed - this.minSpeed), isBoosting, true);
@@ -1924,9 +2108,8 @@ export class StarfighterGame {
       .applyQuaternion(this.playerRoot.quaternion)
       .add(this.playerRoot.position);
 
-    const mesh = new THREE.Mesh(this.torpedoGeo, this.torpedoMat);
+    const mesh = this._acquirePooled(this._torpedoPool, this.torpedoGeo, this.torpedoMat);
     mesh.position.copy(startPos);
-    this.scene.add(mesh);
 
     const dir = new THREE.Vector3(0, 0, -1).applyQuaternion(this.playerRoot.quaternion);
     const target = this.lockProgress >= 0.6 ? this.lockedTarget : null;
@@ -1936,6 +2119,7 @@ export class StarfighterGame {
       vel: dir.multiplyScalar(175),
       target,
       life: 4.5,
+      trailAcc: 0,
       damage: Math.round(140 * this._getWeaponDamageScale())
     });
 
@@ -2007,7 +2191,8 @@ export class StarfighterGame {
       transparent: true,
       depthWrite: false,
       side: THREE.DoubleSide,
-      blending: THREE.AdditiveBlending
+      blending: THREE.AdditiveBlending,
+      forceSinglePass: true
     });
   }
 
@@ -2058,7 +2243,8 @@ export class StarfighterGame {
       transparent: true,
       depthWrite: false,
       side: THREE.DoubleSide,
-      blending: THREE.AdditiveBlending
+      blending: THREE.AdditiveBlending,
+      forceSinglePass: true
     });
   }
 
@@ -2076,21 +2262,62 @@ export class StarfighterGame {
     }
 
     const origin = this.playerRoot.position.clone();
-    const group = new THREE.Group();
-    group.position.copy(origin);
-    group.quaternion.copy(this.playerRoot.quaternion);
+    const rig = this._jediRig;
+    rig.group.position.copy(origin);
+    rig.group.quaternion.copy(this.playerRoot.quaternion);
+    rig.group.scale.setScalar(1.2);
+    rig.group.visible = true;
+    rig.outerMat.uniforms.uTime.value = 0;
+    rig.outerMat.uniforms.uOpacity.value = 1.0;
+    rig.innerMat.uniforms.uTime.value = 0.35;
+    rig.innerMat.uniforms.uOpacity.value = 0.85;
+    rig.ringFrontMat.uniforms.uOpacity.value = 0.95;
+    rig.ringArcMat.uniforms.uOpacity.value = 0.95;
+    rig.mistMat.size = 0.48;
+    rig.mistMat.opacity = 0.48;
 
-    if (!this.jediSphereGeo) {
-      this.jediSphereGeo = new THREE.SphereGeometry(1, 96, 64);
-    }
+    this.jediLight.position.copy(origin);
+    this.jediLight.intensity = 52;
+
+    this.jediBlastWaves.push({
+      group: rig.group,
+      origin,
+      elapsed: 0,
+      duration: 2.35,
+      radius: 1.2,
+      maxRadius: 1250,
+      outerMat: rig.outerMat,
+      innerMat: rig.innerMat,
+      ringFrontMat: rig.ringFrontMat,
+      ringArcMat: rig.ringArcMat,
+      mistMat: rig.mistMat
+    });
+
+    this.jediBlastPendingWarp = true;
+    this.jediPostBlastDelay = 1.0;
+    this.hud.flashJediBlast();
+    this.sound.playJediBlast();
+    this.cameraShake = Math.max(this.cameraShake, 0.48);
+    this._spawnImpactSparks(origin, 0xa8f4ff, 16, 0.65, 58);
+  }
+
+  /**
+   * Builds the Jedi Blast Wave meshes/materials once (hidden). Every blast reuses them, so there are
+   * no per-blast allocations and the shaders are compiled during the startup prewarm.
+   */
+  _buildJediRig() {
+    const group = new THREE.Group();
+    group.visible = false;
+    const [ws, hs] = this.quality.jediSphereSegments;
+    const sphereGeo = new THREE.SphereGeometry(1, ws, hs);
 
     const outerMat = this._createJediWaveMaterial(0x38ccff, 0xf2fdff, 1.0);
-    const outerSphere = new THREE.Mesh(this.jediSphereGeo, outerMat);
+    const outerSphere = new THREE.Mesh(sphereGeo, outerMat);
     outerSphere.frustumCulled = false;
     group.add(outerSphere);
 
     const innerMat = this._createJediWaveMaterial(0x7ae8ff, 0xffffff, 0.85);
-    const innerSphere = new THREE.Mesh(this.jediSphereGeo, innerMat);
+    const innerSphere = new THREE.Mesh(sphereGeo, innerMat);
     innerSphere.scale.setScalar(0.84);
     innerSphere.frustumCulled = false;
     group.add(innerSphere);
@@ -2139,35 +2366,8 @@ export class StarfighterGame {
     mistPoints.frustumCulled = false;
     group.add(mistPoints);
 
-    group.scale.setScalar(1.2);
     this.scene.add(group);
-
-    this.jediLight.position.copy(origin);
-    this.jediLight.intensity = 52;
-
-    this.jediBlastWaves.push({
-      group,
-      origin,
-      elapsed: 0,
-      duration: 2.35,
-      radius: 1.2,
-      maxRadius: 1250,
-      outerMat,
-      innerMat,
-      ringFrontMat,
-      ringArcMat,
-      ringGeo,
-      mistGeo,
-      mistMat,
-      mistPoints
-    });
-
-    this.jediBlastPendingWarp = true;
-    this.jediPostBlastDelay = 1.0;
-    this.hud.flashJediBlast();
-    this.sound.playJediBlast();
-    this.cameraShake = Math.max(this.cameraShake, 0.48);
-    this._spawnImpactSparks(origin, 0xa8f4ff, 16, 0.65, 58);
+    this._jediRig = { group, outerMat, innerMat, ringFrontMat, ringArcMat, mistMat };
   }
 
   _buildEnemyArcPoints(e, zone) {
@@ -2320,7 +2520,7 @@ export class StarfighterGame {
         const m = this.enemyMissiles[mIdx];
         if (m.mesh.position.distanceTo(w.origin) <= w.radius + 2.0) {
           this._spawnImpactSparks(m.mesh.position, 0x99eeff, 8, 0.35, 36);
-          this.scene.remove(m.mesh);
+          this._releasePooled(this._missilePool, m.mesh);
           this.enemyMissiles.splice(mIdx, 1);
         }
       }
@@ -2335,14 +2535,7 @@ export class StarfighterGame {
       }
 
       if (t >= 1) {
-        this.scene.remove(w.group);
-        w.outerMat.dispose();
-        w.innerMat.dispose();
-        w.ringFrontMat.dispose();
-        w.ringArcMat.dispose();
-        w.ringGeo.dispose();
-        w.mistGeo.dispose();
-        w.mistMat.dispose();
+        w.group.visible = false;
         this.jediLight.intensity = 0;
         this.jediBlastWaves.splice(i, 1);
       }
@@ -2359,12 +2552,12 @@ export class StarfighterGame {
   }
 
   _updateEnemies(dt) {
-    const playerRight = new THREE.Vector3(1, 0, 0).applyQuaternion(this.playerRoot.quaternion);
-    const enemyForward = new THREE.Vector3();
-    const toPlayerNorm = new THREE.Vector3();
-    const avoidVec = new THREE.Vector3();
-    const targetQuat = new THREE.Quaternion();
-    const rollQuat = new THREE.Quaternion();
+    const playerRight = this._eRight.set(1, 0, 0).applyQuaternion(this.playerRoot.quaternion);
+    const enemyForward = this._eForward;
+    const toPlayerNorm = this._eToPlayer;
+    const avoidVec = this._eAvoid;
+    const targetQuat = this._eTargetQuat;
+    const rollQuat = this._eRollQuat;
 
     for (let i = this.enemies.length - 1; i >= 0; i--) {
       const e = this.enemies[i];
@@ -2381,10 +2574,9 @@ export class StarfighterGame {
         // Randomly re-shape/relocate the localized wing/hull/surface spark & lightning pattern
         if (e.empArcFlickerTimer <= 0 && e.empArcLines) {
           e.empArcFlickerTimer = 0.075 + Math.random() * 0.065;
-          const zones = ['wing', 'hull', 'surface'];
           for (const item of e.empArcLines) {
             if (Math.random() < 0.55) {
-              item.zone = zones[Math.floor(Math.random() * zones.length)];
+              item.zone = EMP_ZONES[Math.floor(Math.random() * EMP_ZONES.length)];
             }
             const pts = this._buildEnemyArcPoints(e, item.zone);
             const anchor = pts[Math.floor(pts.length / 2)];
@@ -2449,7 +2641,7 @@ export class StarfighterGame {
           e.torpEvadeCooldown = 3.1;
           e.aiMode = 'evade';
           e.evadeTimer = 1.1;
-          const refDir = threatTorp ? threatTorp.vel.clone().normalize() : toPlayerNorm;
+          const refDir = threatTorp ? this._tmpVec3.copy(threatTorp.vel).normalize() : toPlayerNorm;
           e.evadeDir.crossVectors(refDir, this._up);
           if (e.evadeDir.lengthSq() < 0.05) e.evadeDir.set(1, 0, 0);
           e.evadeDir.normalize().multiplyScalar(e.flankSign);
@@ -2650,15 +2842,14 @@ export class StarfighterGame {
     leadPos.y += (Math.random() - 0.5) * spread;
     leadPos.z += (Math.random() - 0.5) * spread;
 
+    if (this.lasers.length >= ENEMY_LASER_CAPACITY) return;
     const dir = leadPos.sub(startPos).normalize();
-    const bolt = new THREE.Mesh(this.greenLaserGeo, this.greenLaserMat);
-    bolt.position.copy(startPos);
-    bolt.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, -1), dir);
-    this.scene.add(bolt);
+    const quat = new THREE.Quaternion().setFromUnitVectors(this._zNeg, dir);
 
     this.lasers.push({
-      mesh: bolt,
-      vel: dir.multiplyScalar(lSpeed),
+      pos: startPos,
+      quat,
+      vel: dir.clone().multiplyScalar(lSpeed),
       isPlayer: false,
       damage: enemy.damage,
       life: 2.2
@@ -2668,10 +2859,9 @@ export class StarfighterGame {
   }
 
   _fireEnemyMissile(enemy) {
-    const startPos = enemy.mesh.position.clone();
-    const mesh = new THREE.Mesh(this.enemyMissileGeo, this.enemyMissileMat);
+    const startPos = enemy.mesh.position;
+    const mesh = this._acquirePooled(this._missilePool, this.enemyMissileGeo, this.enemyMissileMat);
     mesh.position.copy(startPos);
-    this.scene.add(mesh);
 
     const dir = this._tmpVec.copy(this.playerRoot.position).sub(startPos).normalize();
     mesh.quaternion.setFromUnitVectors(this._zNeg, dir);
@@ -2681,6 +2871,7 @@ export class StarfighterGame {
       vel: dir.clone().multiplyScalar(86 + Math.min(22, (this.wave - 4) * 4)),
       speed: 86 + Math.min(22, (this.wave - 4) * 4),
       life: 4.5,
+      trailAcc: 0,
       damage: 20
     });
     this.sound.playLockBeep(true);
@@ -2699,7 +2890,10 @@ export class StarfighterGame {
       m.mesh.quaternion.setFromUnitVectors(this._zNeg, curDir);
       m.mesh.position.addScaledVector(m.vel, dt);
 
-      if (Math.random() < 0.7) {
+      // Exhaust trail emitted at a fixed rate (was "70% of frames": 2.4x more particles at 144 Hz)
+      m.trailAcc += dt * 42 * this.quality.fxScale;
+      while (m.trailAcc >= 1) {
+        m.trailAcc -= 1;
         this._spawnImpactSparks(m.mesh.position, 0xff7722, 1, 0.25, 12);
       }
 
@@ -2722,7 +2916,7 @@ export class StarfighterGame {
       }
 
       if (remove) {
-        this.scene.remove(m.mesh);
+        this._releasePooled(this._missilePool, m.mesh);
         this.enemyMissiles.splice(i, 1);
       }
     }
@@ -2743,8 +2937,8 @@ export class StarfighterGame {
     for (let i = this.lasers.length - 1; i >= 0; i--) {
       const l = this.lasers[i];
       l.life -= dt;
-      prevPos.copy(l.mesh.position);
-      l.mesh.position.addScaledVector(l.vel, dt);
+      prevPos.copy(l.pos);
+      l.pos.addScaledVector(l.vel, dt);
 
       let remove = l.life <= 0;
 
@@ -2753,9 +2947,9 @@ export class StarfighterGame {
         for (let j = this.enemies.length - 1; j >= 0; j--) {
           const e = this.enemies[j];
           const hitR = e.hitRadius + 1.8;
-          if (this._distSqPointToSegment(e.mesh.position, prevPos, l.mesh.position) <= hitR * hitR) {
+          if (this._distSqPointToSegment(e.mesh.position, prevPos, l.pos) <= hitR * hitR) {
             e.hp -= l.damage;
-            this._spawnImpactSparks(l.mesh.position, 0xff5533, 6);
+            this._spawnImpactSparks(l.pos, 0xff5533, 6);
             remove = true;
             if (e.hp <= 0) {
               this._destroyEnemy(j);
@@ -2765,9 +2959,9 @@ export class StarfighterGame {
         }
       } else if (!remove && !l.isPlayer) {
         // Check hit against player
-        if (this._distSqPointToSegment(this.playerRoot.position, prevPos, l.mesh.position) <= 3.6 * 3.6) {
+        if (this._distSqPointToSegment(this.playerRoot.position, prevPos, l.pos) <= 3.6 * 3.6) {
           this._damagePlayer(l.damage);
-          this._spawnImpactSparks(l.mesh.position, 0x33ff66, 6);
+          this._spawnImpactSparks(l.pos, 0x33ff66, 6);
           remove = true;
         }
       }
@@ -2776,8 +2970,8 @@ export class StarfighterGame {
       if (!remove) {
         for (const ast of this.env.asteroids) {
           if (ast.destroyed) continue;
-          if (this._distSqPointToSegment(ast.mesh.position, prevPos, l.mesh.position) <= ast.radius * ast.radius) {
-            this._spawnImpactSparks(l.mesh.position, 0xffaa44, 4);
+          if (this._distSqPointToSegment(ast.mesh.position, prevPos, l.pos) <= ast.radius * ast.radius) {
+            this._spawnImpactSparks(l.pos, 0xffaa44, 4);
             remove = true;
             break;
           }
@@ -2785,10 +2979,10 @@ export class StarfighterGame {
       }
 
       if (remove) {
-        this.scene.remove(l.mesh);
         this.lasers.splice(i, 1);
       }
     }
+    this._syncLaserInstances();
   }
 
   _updateTorpedoes(dt) {
@@ -2808,8 +3002,10 @@ export class StarfighterGame {
       prevPos.copy(t.mesh.position);
       t.mesh.position.addScaledVector(t.vel, dt);
 
-      // Exhaust trail particle
-      if (Math.random() < 0.75) {
+      // Exhaust trail emitted at a fixed rate (was "75% of frames", i.e. frame-rate dependent)
+      t.trailAcc += dt * 45 * this.quality.fxScale;
+      while (t.trailAcc >= 1) {
+        t.trailAcc -= 1;
         this._spawnImpactSparks(t.mesh.position, 0xff66ff, 1, 0.35);
       }
 
@@ -2856,7 +3052,7 @@ export class StarfighterGame {
       }
 
       if (hit) {
-        this.scene.remove(t.mesh);
+        this._releasePooled(this._torpedoPool, t.mesh);
         this.torpedoesList.splice(i, 1);
       }
     }
@@ -2896,18 +3092,22 @@ export class StarfighterGame {
       this.lockProgress = 0;
     }
 
-    if (e.empGroup) {
-      if (e.empArcLines) {
-        for (const item of e.empArcLines) {
-          item.geo.dispose();
-          if (item.sparkMat) item.sparkMat.dispose();
-        }
-      }
-      if (e.empArcMat) e.empArcMat.dispose();
-    }
-
+    this._disposeEnemyEmp(e);
+    // TIE geometry/materials are shared per variant: just detach the ship (nothing to dispose)
     this.scene.remove(e.mesh);
     this.enemies.splice(index, 1);
+  }
+
+  _disposeEnemyEmp(e) {
+    if (!e.empGroup) return;
+    if (e.empArcLines) {
+      for (const item of e.empArcLines) {
+        item.geo.dispose();
+        if (item.sparkMat) item.sparkMat.dispose();
+      }
+    }
+    if (e.empArcMat) e.empArcMat.dispose();
+    e.empGroup = null;
   }
 
   _damagePlayer(amount) {
@@ -3002,272 +3202,15 @@ export class StarfighterGame {
   }
 
   _spawnExplosion(pos, scale = 1, blueWhite = false) {
-    const group = new THREE.Group();
-    group.position.copy(pos);
-
-    // Layer 1: Blinding thermal flash sphere + dynamic PointLight (capped to avoid WebGL shader recompile stutter)
-    let flashLight = null;
-    if (this.explosions.length < 3) {
-      flashLight = new THREE.PointLight(blueWhite ? 0x70e6ff : 0xffaa44, 28 * scale, 180 * scale);
-      group.add(flashLight);
-    }
-
-    const flashMat = new THREE.MeshBasicMaterial({
-      color: blueWhite ? 0xecfbff : 0xfff6dd,
-      transparent: true,
-      opacity: 1,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false
-    });
-    const flashMesh = new THREE.Mesh(this.expFlashGeo, flashMat);
-    flashMesh.scale.setScalar(scale);
-    group.add(flashMesh);
-
-    // Layer 2: Expanding tilted shockwave ring
-    const ringMat = new THREE.MeshBasicMaterial({
-      color: blueWhite ? 0x77e8ff : 0xffcc77,
-      side: THREE.DoubleSide,
-      transparent: true,
-      opacity: 0.9,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false
-    });
-    const ringMesh = new THREE.Mesh(this.expRingGeo, ringMat);
-    ringMesh.rotation.set(Math.random() * Math.PI, Math.random() * Math.PI, 0);
-    group.add(ringMesh);
-
-    // Layer 3: Volumetric fire & smoke sprite puffs
-    const firePuffs = [];
-    const puffCount = Math.floor(9 * Math.max(1, scale * 0.8));
-    for (let i = 0; i < puffCount; i++) {
-      const mat = new THREE.SpriteMaterial({
-        map: blueWhite ? this.blueFireTex : this.fireTex,
-        color: blueWhite ? 0xeefbff : 0xfff0aa,
-        transparent: true,
-        opacity: 0.95,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false
-      });
-      const sprite = new THREE.Sprite(mat);
-      const dir = new THREE.Vector3(
-        Math.random() - 0.5,
-        Math.random() - 0.5,
-        Math.random() - 0.5
-      ).normalize();
-      const speed = (6 + Math.random() * 14) * scale;
-      const baseSize = (5.5 + Math.random() * 5.0) * scale;
-      sprite.scale.set(baseSize * 0.4, baseSize * 0.4, 1);
-      group.add(sprite);
-      firePuffs.push({
-        sprite,
-        vel: dir.multiplyScalar(speed),
-        baseSize
-      });
-    }
-
-    // Layer 4: Tumbling TIE hull & solar-array metal shrapnel (InstancedMesh)
-    const debrisCount = Math.floor(18 * scale);
-    const debrisMesh = new THREE.InstancedMesh(this.expDebrisGeo, this.expDebrisMat, debrisCount);
-    const debrisData = [];
-    const dummy = new THREE.Object3D();
-    for (let i = 0; i < debrisCount; i++) {
-      const vel = new THREE.Vector3(
-        Math.random() - 0.5,
-        Math.random() - 0.5,
-        Math.random() - 0.5
-      )
-        .normalize()
-        .multiplyScalar((16 + Math.random() * 34) * scale);
-      const rotVel = new THREE.Vector3(
-        (Math.random() - 0.5) * 14,
-        (Math.random() - 0.5) * 14,
-        (Math.random() - 0.5) * 14
-      );
-      const pieceScale = (0.65 + Math.random() * 0.95) * Math.min(1.8, scale);
-      debrisData.push({
-        pos: new THREE.Vector3(),
-        vel,
-        rot: new THREE.Euler(Math.random() * 6, Math.random() * 6, Math.random() * 6),
-        rotVel,
-        pieceScale
-      });
-      dummy.position.set(0, 0, 0);
-      dummy.scale.setScalar(pieceScale);
-      dummy.updateMatrix();
-      debrisMesh.setMatrixAt(i, dummy.matrix);
-    }
-    group.add(debrisMesh);
-
-    // Layer 5: Fast glowing round ember particles (Points)
-    const sparkCount = Math.floor(85 * scale);
-    const sparkPos = new Float32Array(sparkCount * 3);
-    const sparkVels = [];
-    for (let i = 0; i < sparkCount; i++) {
-      const v = new THREE.Vector3(
-        Math.random() - 0.5,
-        Math.random() - 0.5,
-        Math.random() - 0.5
-      )
-        .normalize()
-        .multiplyScalar((25 + Math.random() * 52) * scale);
-      sparkVels.push(v);
-    }
-    const sparkGeo = new THREE.BufferGeometry();
-    sparkGeo.setAttribute('position', new THREE.BufferAttribute(sparkPos, 3));
-    const sparkMat = new THREE.PointsMaterial({
-      map: blueWhite ? this.blueSparkTex : this.sparkTex,
-      color: blueWhite ? 0xa8f0ff : 0xffb84d,
-      size: 1.8 * scale,
-      transparent: true,
-      opacity: 1,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false
-    });
-    const sparkPoints = new THREE.Points(sparkGeo, sparkMat);
-    group.add(sparkPoints);
-
-    this.scene.add(group);
-    this.explosions.push({
-      group,
-      age: 0,
-      maxDuration: 1.45 + scale * 0.35,
-      scale,
-      blueWhite,
-      flashLight,
-      flashMesh,
-      ringMesh,
-      firePuffs,
-      debrisMesh,
-      debrisData,
-      debrisCount,
-      sparkPoints,
-      sparkVels,
-      dummy
-    });
+    this.vfx.spawnExplosion(pos, scale, blueWhite);
   }
 
   _spawnImpactSparks(pos, color, count, duration = 0.4, speed = 35, size = 0.45) {
-    for (let i = 0; i < count; i++) {
-      const mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 1 });
-      const mesh = new THREE.Mesh(SHARED_SPARK_BOX_GEO, mat);
-      mesh.scale.setScalar(size);
-      mesh.position.copy(pos);
-      this.scene.add(mesh);
-
-      const vel = new THREE.Vector3(
-        (Math.random() - 0.5) * 2,
-        (Math.random() - 0.5) * 2,
-        (Math.random() - 0.5) * 2
-      )
-        .normalize()
-        .multiplyScalar(speed * (0.4 + Math.random() * 0.8));
-
-      this.particles.push({
-        mesh,
-        vel,
-        life: duration * (0.7 + Math.random() * 0.5),
-        maxLife: duration,
-        grow: 0,
-        sharedGeo: true
-      });
-    }
+    this.vfx.spawnImpactSparks(pos, color, count, duration, speed, size);
   }
 
   _updateParticles(dt) {
-    for (let i = this.particles.length - 1; i >= 0; i--) {
-      const p = this.particles[i];
-      p.life -= dt;
-      if (p.life <= 0) {
-        this.scene.remove(p.mesh);
-        if (!p.sharedGeo) p.mesh.geometry.dispose();
-        p.mesh.material.dispose();
-        this.particles.splice(i, 1);
-        continue;
-      }
-      p.mesh.position.addScaledVector(p.vel, dt);
-      if (p.grow > 0) {
-        p.mesh.scale.addScalar(p.grow * dt);
-      }
-      p.mesh.material.opacity = Math.max(0, p.life / p.maxLife);
-    }
-
-    // Update multi-layer cinematic ship explosions
-    for (let i = this.explosions.length - 1; i >= 0; i--) {
-      const ex = this.explosions[i];
-      ex.age += dt;
-      const t = ex.age / ex.maxDuration;
-
-      if (t >= 1) {
-        this.scene.remove(ex.group);
-        ex.flashMesh.material.dispose();
-        ex.ringMesh.material.dispose();
-        for (const p of ex.firePuffs) p.sprite.material.dispose();
-        ex.debrisMesh.dispose();
-        ex.sparkPoints.geometry.dispose();
-        ex.sparkPoints.material.dispose();
-        this.explosions.splice(i, 1);
-        continue;
-      }
-
-      // 1. Flash light & core decay in first ~18%
-      const flashFade = Math.max(0, 1 - t * 5.2);
-      if (ex.flashLight) {
-        ex.flashLight.intensity = 28 * ex.scale * flashFade;
-      }
-      ex.flashMesh.scale.setScalar(ex.scale * (1 + t * 5.0));
-      ex.flashMesh.material.opacity = flashFade;
-
-      // 2. Shockwave ring expansion
-      const waveScale = Math.pow(t, 0.42) * 19 * ex.scale;
-      ex.ringMesh.scale.setScalar(waveScale);
-      ex.ringMesh.material.opacity = Math.max(0, 0.9 * (1 - t * 1.45));
-
-      // 3. Fireball & smoke sprite puffs
-      for (const p of ex.firePuffs) {
-        p.sprite.position.addScaledVector(p.vel, dt);
-        p.vel.multiplyScalar(Math.pow(0.28, dt));
-        const size = p.baseSize * (0.45 + Math.pow(t, 0.55) * 1.65);
-        p.sprite.scale.set(size, size, 1);
-        p.sprite.material.opacity = Math.max(0, (1 - t) * 0.95);
-        if (ex.blueWhite) {
-          // Shift hot white-blue -> electric cyan -> deep sapphire
-          p.sprite.material.color.setHSL(0.54 + t * 0.06, 0.95, Math.max(0.24, 0.86 - t * 0.62));
-        } else {
-          // Shift hot white-gold -> blazing orange -> dark crimson ember
-          p.sprite.material.color.setHSL(0.12 - t * 0.11, 1.0, Math.max(0.18, 0.72 - t * 0.55));
-        }
-      }
-
-      // 4. Tumbling metal shrapnel shards
-      const debrisFade = t > 0.7 ? Math.max(0, (1 - t) / 0.3) : 1;
-      for (let j = 0; j < ex.debrisCount; j++) {
-        const d = ex.debrisData[j];
-        d.pos.addScaledVector(d.vel, dt);
-        d.vel.multiplyScalar(Math.pow(0.55, dt));
-        d.rot.x += d.rotVel.x * dt;
-        d.rot.y += d.rotVel.y * dt;
-        d.rot.z += d.rotVel.z * dt;
-        ex.dummy.position.copy(d.pos);
-        ex.dummy.rotation.copy(d.rot);
-        ex.dummy.scale.setScalar(d.pieceScale * debrisFade);
-        ex.dummy.updateMatrix();
-        ex.debrisMesh.setMatrixAt(j, ex.dummy.matrix);
-      }
-      ex.debrisMesh.instanceMatrix.needsUpdate = true;
-
-      // 5. Glowing ember spark cloud
-      const posAttr = ex.sparkPoints.geometry.attributes.position;
-      const arr = posAttr.array;
-      for (let j = 0; j < ex.sparkVels.length; j++) {
-        const v = ex.sparkVels[j];
-        arr[j * 3] += v.x * dt;
-        arr[j * 3 + 1] += v.y * dt;
-        arr[j * 3 + 2] += v.z * dt;
-        v.multiplyScalar(Math.pow(0.22, dt));
-      }
-      posAttr.needsUpdate = true;
-      ex.sparkPoints.material.opacity = Math.max(0, 1 - t * 1.15);
-    }
+    this.vfx.update(dt);
   }
 
   _updateCamera(dt) {
@@ -3307,13 +3250,20 @@ export class StarfighterGame {
       this.camera.position.copy(cockpitPos);
       this.camera.quaternion.copy(this.playerRoot.quaternion);
     } else {
-      // Tight, level 3rd-person chase cam parallel to ship forward axis so lasers align straight with reticle
-      const offset = this._camTargetPos
-        .set(0, 2.7, chaseBack)
-        .applyQuaternion(this.playerRoot.quaternion)
-        .add(this.playerRoot.position);
-
-      this.camera.position.lerp(offset, Math.min(1, dt * 24));
+      // Tight, level 3rd-person chase cam parallel to ship forward axis so lasers align straight with reticle.
+      // The camera offset is smoothed RELATIVE to the ship (frame-rate independent) instead of lerping the
+      // world position: the old `position.lerp(target, dt * 24)` made the camera's lag behind the ship
+      // depend on each frame's dt, so any frame-time variation made the X-Wing visibly shake on screen.
+      // The speed-based term reproduces the old "ship pulls ahead when boosting" feel deterministically.
+      const back = chaseBack + this.speed * 0.025;
+      const desiredOffset = this._camTargetPos.set(0, 2.7, back).applyQuaternion(this.playerRoot.quaternion);
+      if (!this._camOffsetValid) {
+        this._camOffset.copy(desiredOffset);
+        this._camOffsetValid = true;
+      } else {
+        this._camOffset.lerp(desiredOffset, 1 - Math.exp(-30 * dt));
+      }
+      this.camera.position.copy(this.playerRoot.position).add(this._camOffset);
 
       const lookAhead = this._camLookTarget
         .set(0, 2.7, -220)

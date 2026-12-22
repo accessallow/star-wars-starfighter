@@ -1,6 +1,27 @@
 import * as THREE from 'three';
+import { CombatVfx, LightPool } from './fx.js';
+import { resolveQuality } from './quality.js';
 
-const SHARED_SPARK_BOX_GEO = new THREE.BoxGeometry(1, 1, 1);
+// One pooled CombatVfx system per scene (shared implementation with the game, see fx.js)
+const _vfxSystems = new WeakMap();
+let _lastRes = null;
+
+/**
+ * Creates the pooled VFX system (and its fixed point-light pool) for a scene. Call once at startup,
+ * before the first render, so the scene's light count never changes afterwards.
+ */
+export function initCombatVfx(scene, res, quality = resolveQuality()) {
+  let sys = _vfxSystems.get(scene);
+  if (!sys) {
+    sys = new CombatVfx(scene, res, quality, new LightPool(scene, quality.explosionLights));
+    _vfxSystems.set(scene, sys);
+  }
+  return sys;
+}
+
+function getVfx(scene, res = _lastRes) {
+  return _vfxSystems.get(scene) || initCombatVfx(scene, res);
+}
 
 /**
  * Creates a soft radial CanvasTexture for fire, glow, and spark sprites.
@@ -23,7 +44,7 @@ export function createRadialTexture(stops) {
  * Builds the pre-allocated textures and geometries shared by simulator explosions and sparks.
  */
 export function createVfxResources() {
-  return {
+  const res = {
     fireTex: createRadialTexture([
       [0, 'rgba(255,255,240,1)'],
       [0.28, 'rgba(255,190,65,0.92)'],
@@ -68,8 +89,10 @@ export function createVfxResources() {
     }),
     torpedoGeo: new THREE.SphereGeometry(0.65, 12, 12),
     torpedoMat: new THREE.MeshBasicMaterial({ color: 0xffbbff }),
-    jediSphereGeo: new THREE.SphereGeometry(1, 96, 64)
+    jediSphereGeo: new THREE.SphereGeometry(1, 64, 40)
   };
+  _lastRes = res;
+  return res;
 }
 
 /**
@@ -153,7 +176,8 @@ export function createJediWaveMaterial(colorOuterHex, colorCoreHex, baseOpacity)
     transparent: true,
     depthWrite: false,
     side: THREE.DoubleSide,
-    blending: THREE.AdditiveBlending
+    blending: THREE.AdditiveBlending,
+    forceSinglePass: true
   });
 }
 
@@ -204,7 +228,8 @@ export function createJediRingMaterial(colorOuterHex, colorCoreHex, clipFrontHal
     transparent: true,
     depthWrite: false,
     side: THREE.DoubleSide,
-    blending: THREE.AdditiveBlending
+    blending: THREE.AdditiveBlending,
+    forceSinglePass: true
   });
 }
 
@@ -256,222 +281,23 @@ export function buildEnemyArcPoints(variant, zone) {
 }
 
 /**
- * Spawns small impact/exhaust spark cubes cleanly into the simulator particle array.
+ * Spawns small impact/exhaust sparks (pooled; the `particles` array argument is kept for API compatibility).
  */
 export function spawnImpactSparks(scene, particles, pos, color, count, duration = 0.4, speed = 35, size = 0.45) {
-  for (let i = 0; i < count; i++) {
-    const mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 1 });
-    const mesh = new THREE.Mesh(SHARED_SPARK_BOX_GEO, mat);
-    mesh.scale.setScalar(size);
-    mesh.position.copy(pos);
-    scene.add(mesh);
-    const vel = new THREE.Vector3(
-      (Math.random() - 0.5) * 2,
-      (Math.random() - 0.5) * 2,
-      (Math.random() - 0.5) * 2
-    ).normalize().multiplyScalar(speed * (0.4 + Math.random() * 0.8));
-    particles.push({ mesh, vel, life: duration * (0.7 + Math.random() * 0.5), maxLife: duration, sharedGeo: true });
-  }
+  getVfx(scene).spawnImpactSparks(pos, color, count, duration, speed, size);
 }
 
 /**
- * Spawns a multi-layer flash, shockwave ring, fireball puffs, shrapnel, and spark explosion.
+ * Spawns a multi-layer explosion (pooled; `res` / `explosions` arguments kept for API compatibility).
  */
 export function spawnExplosionVfx(scene, res, explosions, pos, scale = 1, blueWhite = false) {
-  const group = new THREE.Group();
-  group.position.copy(pos);
-
-  let flashLight = null;
-  if (explosions.length < 3) {
-    flashLight = new THREE.PointLight(blueWhite ? 0x70e6ff : 0xffaa44, 28 * scale, 180 * scale);
-    group.add(flashLight);
-  }
-
-  const flashMat = new THREE.MeshBasicMaterial({
-    color: blueWhite ? 0xecfbff : 0xfff6dd,
-    transparent: true,
-    opacity: 1,
-    blending: THREE.AdditiveBlending,
-    depthWrite: false
-  });
-  const flashMesh = new THREE.Mesh(res.expFlashGeo, flashMat);
-  flashMesh.scale.setScalar(scale);
-  group.add(flashMesh);
-
-  const ringMat = new THREE.MeshBasicMaterial({
-    color: blueWhite ? 0x77e8ff : 0xffcc77,
-    side: THREE.DoubleSide,
-    transparent: true,
-    opacity: 0.9,
-    blending: THREE.AdditiveBlending,
-    depthWrite: false
-  });
-  const ringMesh = new THREE.Mesh(res.expRingGeo, ringMat);
-  ringMesh.rotation.set(Math.random() * Math.PI, Math.random() * Math.PI, 0);
-  group.add(ringMesh);
-
-  const firePuffs = [];
-  const puffCount = Math.floor(9 * Math.max(1, scale * 0.8));
-  for (let i = 0; i < puffCount; i++) {
-    const mat = new THREE.SpriteMaterial({
-      map: blueWhite ? res.blueFireTex : res.fireTex,
-      color: blueWhite ? 0xeefbff : 0xfff0aa,
-      transparent: true,
-      opacity: 0.95,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false
-    });
-    const sprite = new THREE.Sprite(mat);
-    const dir = new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize();
-    const speed = (6 + Math.random() * 14) * scale;
-    const baseSize = (5.5 + Math.random() * 5.0) * scale;
-    sprite.scale.set(baseSize * 0.4, baseSize * 0.4, 1);
-    group.add(sprite);
-    firePuffs.push({ sprite, vel: dir.multiplyScalar(speed), baseSize });
-  }
-
-  const debrisCount = Math.floor(16 * scale);
-  const debrisMesh = new THREE.InstancedMesh(res.expDebrisGeo, res.expDebrisMat, debrisCount);
-  const debrisData = [];
-  const dummy = new THREE.Object3D();
-  for (let i = 0; i < debrisCount; i++) {
-    const vel = new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5)
-      .normalize()
-      .multiplyScalar((16 + Math.random() * 34) * scale);
-    debrisData.push({
-      pos: new THREE.Vector3(),
-      vel,
-      rot: new THREE.Euler(Math.random() * 6, Math.random() * 6, Math.random() * 6),
-      rotVel: new THREE.Vector3((Math.random() - 0.5) * 14, (Math.random() - 0.5) * 14, (Math.random() - 0.5) * 14),
-      pieceScale: (0.65 + Math.random() * 0.95) * Math.min(1.8, scale)
-    });
-    dummy.updateMatrix();
-    debrisMesh.setMatrixAt(i, dummy.matrix);
-  }
-  group.add(debrisMesh);
-
-  const sparkCount = Math.floor(70 * scale);
-  const sparkPos = new Float32Array(sparkCount * 3);
-  const sparkVels = [];
-  for (let i = 0; i < sparkCount; i++) {
-    sparkVels.push(
-      new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5)
-        .normalize()
-        .multiplyScalar((26 + Math.random() * 58) * scale)
-    );
-  }
-  const sparkGeo = new THREE.BufferGeometry();
-  sparkGeo.setAttribute('position', new THREE.BufferAttribute(sparkPos, 3));
-  const sparkMat = new THREE.PointsMaterial({
-    map: blueWhite ? res.blueSparkTex : res.sparkTex,
-    color: blueWhite ? 0xc8f4ff : 0xffdf99,
-    size: 3.4 * Math.min(1.7, scale),
-    transparent: true,
-    opacity: 1,
-    blending: THREE.AdditiveBlending,
-    depthWrite: false
-  });
-  const sparkPoints = new THREE.Points(sparkGeo, sparkMat);
-  group.add(sparkPoints);
-
-  scene.add(group);
-  explosions.push({
-    group,
-    age: 0,
-    maxDuration: 1.2 + scale * 0.35,
-    scale,
-    blueWhite,
-    flashLight,
-    flashMesh,
-    ringMesh,
-    firePuffs,
-    debrisMesh,
-    debrisData,
-    debrisCount,
-    sparkPoints,
-    sparkVels,
-    dummy
-  });
+  getVfx(scene, res).spawnExplosion(pos, scale, blueWhite);
 }
 
 /**
- * Updates particles and multi-layer explosions cleanly per frame.
+ * Updates pooled particles and explosions once per frame.
  */
 export function updateParticlesAndExplosions(scene, particles, explosions, dt) {
-  for (let i = particles.length - 1; i >= 0; i--) {
-    const p = particles[i];
-    p.life -= dt;
-    if (p.life <= 0) {
-      scene.remove(p.mesh);
-      if (!p.sharedGeo) p.mesh.geometry.dispose();
-      p.mesh.material.dispose();
-      particles.splice(i, 1);
-      continue;
-    }
-    p.mesh.position.addScaledVector(p.vel, dt);
-    p.mesh.material.opacity = Math.max(0, p.life / p.maxLife);
-  }
-
-  for (let i = explosions.length - 1; i >= 0; i--) {
-    const ex = explosions[i];
-    ex.age += dt;
-    const t = ex.age / ex.maxDuration;
-    if (t >= 1) {
-      scene.remove(ex.group);
-      ex.flashMesh.material.dispose();
-      ex.ringMesh.material.dispose();
-      for (const p of ex.firePuffs) p.sprite.material.dispose();
-      ex.debrisMesh.dispose();
-      ex.sparkPoints.geometry.dispose();
-      ex.sparkPoints.material.dispose();
-      explosions.splice(i, 1);
-      continue;
-    }
-
-    const flashFade = Math.max(0, 1 - t * 5.2);
-    if (ex.flashLight) ex.flashLight.intensity = 28 * ex.scale * flashFade;
-    ex.flashMesh.scale.setScalar(ex.scale * (1 + t * 5.0));
-    ex.flashMesh.material.opacity = flashFade;
-
-    ex.ringMesh.scale.setScalar(Math.pow(t, 0.42) * 19 * ex.scale);
-    ex.ringMesh.material.opacity = Math.max(0, 0.9 * (1 - t * 1.45));
-
-    for (const p of ex.firePuffs) {
-      p.sprite.position.addScaledVector(p.vel, dt);
-      p.vel.multiplyScalar(Math.pow(0.28, dt));
-      const size = p.baseSize * (0.45 + Math.pow(t, 0.55) * 1.65);
-      p.sprite.scale.set(size, size, 1);
-      p.sprite.material.opacity = Math.max(0, (1 - t) * 0.95);
-      if (ex.blueWhite) p.sprite.material.color.setHSL(0.54 + t * 0.06, 0.95, Math.max(0.24, 0.86 - t * 0.62));
-      else p.sprite.material.color.setHSL(0.12 - t * 0.11, 1.0, Math.max(0.18, 0.72 - t * 0.55));
-    }
-
-    const debrisFade = t > 0.7 ? Math.max(0, (1 - t) / 0.3) : 1;
-    for (let j = 0; j < ex.debrisCount; j++) {
-      const d = ex.debrisData[j];
-      d.pos.addScaledVector(d.vel, dt);
-      d.vel.multiplyScalar(Math.pow(0.55, dt));
-      d.rot.x += d.rotVel.x * dt;
-      d.rot.y += d.rotVel.y * dt;
-      d.rot.z += d.rotVel.z * dt;
-      ex.dummy.position.copy(d.pos);
-      ex.dummy.rotation.copy(d.rot);
-      ex.dummy.scale.setScalar(d.pieceScale * debrisFade);
-      ex.dummy.updateMatrix();
-      ex.debrisMesh.setMatrixAt(j, ex.dummy.matrix);
-    }
-    ex.debrisMesh.instanceMatrix.needsUpdate = true;
-
-    const posAttr = ex.sparkPoints.geometry.attributes.position;
-    const arr = posAttr.array;
-    for (let j = 0; j < ex.sparkVels.length; j++) {
-      const v = ex.sparkVels[j];
-      arr[j * 3] += v.x * dt;
-      arr[j * 3 + 1] += v.y * dt;
-      arr[j * 3 + 2] += v.z * dt;
-      v.multiplyScalar(Math.pow(0.22, dt));
-    }
-    posAttr.needsUpdate = true;
-    ex.sparkPoints.material.opacity = Math.max(0, 1 - t * 1.15);
-  }
+  const sys = _vfxSystems.get(scene);
+  if (sys) sys.update(dt);
 }

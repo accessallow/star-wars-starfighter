@@ -2,6 +2,21 @@
  * Procedural Web Audio synthesizer for Star Wars starfighter sound effects.
  * Works completely offline with zero external audio assets.
  */
+const MAX_EXPLOSION_VOICES = 6;
+const MAX_TIE_LASER_VOICES = 8;
+
+let _explosionCurve = null;
+function getExplosionCurve() {
+  if (!_explosionCurve) {
+    _explosionCurve = new Float32Array(256);
+    for (let i = 0; i < 256; i++) {
+      const x = (i * 2) / 256 - 1;
+      _explosionCurve[i] = Math.tanh(x * 1.8);
+    }
+  }
+  return _explosionCurve;
+}
+
 export class SoundEngine {
   constructor() {
     this.ctx = null;
@@ -23,6 +38,22 @@ export class SoundEngine {
     this.noiseBuffer = null;
   }
 
+  /**
+   * Creates the AudioContext + graph ahead of the first user gesture (it starts suspended and is
+   * resumed by init() on the LAUNCH click), so the slow audio-device open happens during the menu.
+   */
+  prepare() {
+    if (this.ctx) return;
+    try {
+      this._building = true;
+      this.init();
+    } catch {
+      // ignore: init() will retry on the user gesture
+    } finally {
+      this._building = false;
+    }
+  }
+
   init() {
     if (this.ctx) {
       if (this.ctx.state !== 'running') {
@@ -35,7 +66,7 @@ export class SoundEngine {
     if (!AudioCtx) return;
 
     this.ctx = new AudioCtx();
-    if (this.ctx.state === 'suspended') {
+    if (this.ctx.state === 'suspended' && !this._building) {
       this.ctx.resume().catch(() => {});
     }
 
@@ -221,12 +252,28 @@ export class SoundEngine {
     }
     const now = this.ctx.currentTime;
     if (this.muted || !active) {
-      this.engineGain.gain.setTargetAtTime(0, now, 0.08);
+      if (this._engineLastGain !== 0) {
+        this.engineGain.gain.setTargetAtTime(0, now, 0.08);
+        this._engineLastGain = 0;
+        this._engineLastFreq = undefined;
+      }
       return;
     }
     const clampedRatio = Math.max(0, Math.min(1.5, speedRatio));
     const baseFreq = 64 + clampedRatio * 34 + (isBoosting ? 28 : 0);
     const targetGain = 0.012 + clampedRatio * 0.012 + (isBoosting ? 0.022 : 0);
+    // Only schedule new automation when the target actually moved (was 3 events every frame)
+    if (
+      this._engineLastFreq !== undefined &&
+      Math.abs(baseFreq - this._engineLastFreq) < 0.25 &&
+      Math.abs(targetGain - this._engineLastGain) < 0.0002 &&
+      now - this._engineLastTime < 0.5
+    ) {
+      return;
+    }
+    this._engineLastFreq = baseFreq;
+    this._engineLastGain = targetGain;
+    this._engineLastTime = now;
     this.engineOsc1.frequency.setTargetAtTime(baseFreq, now, 0.08);
     this.engineOsc2.frequency.setTargetAtTime(baseFreq * 1.49, now, 0.08);
     this.engineGain.gain.setTargetAtTime(targetGain, now, 0.08);
@@ -322,6 +369,10 @@ export class SoundEngine {
   playTieLaser() {
     if (!this._ensureReady()) return;
     const now = this.ctx.currentTime;
+    // Cap overlapping TIE blaster voices (a full armada firing bursts can stack dozens)
+    this._tieLaserEnds = (this._tieLaserEnds || []).filter((t) => t > now);
+    if (this._tieLaserEnds.length >= MAX_TIE_LASER_VOICES) return;
+    this._tieLaserEnds.push(now + 0.27);
 
     // Classic TIE Fighter twin-ion laser: nasal high-Q bandpass sweep + detuned sawtooth pair
     const osc1 = this.ctx.createOscillator();
@@ -435,14 +486,17 @@ export class SoundEngine {
     const now = this.ctx.currentTime;
     const duration = Math.min(1.65, 0.95 + scale * 0.35);
 
-    // Subtle soft-clipping waveshaper for cinematic analog Star Wars grit
+    // Voice cap: a Jedi Blast can detonate a whole squadron in one frame. Beyond a few simultaneous
+    // explosions extra voices are inaudible in the mix but still cost ~13 audio nodes each.
+    const nowWall = this.ctx.currentTime;
+    this._explosionEnds = (this._explosionEnds || []).filter((t) => t > nowWall);
+    if (this._explosionEnds.length >= MAX_EXPLOSION_VOICES) return;
+    this._explosionEnds.push(nowWall + duration);
+    const crowded = this._explosionEnds.length > 3;
+
+    // Subtle soft-clipping waveshaper for cinematic analog Star Wars grit (curve computed once)
     const shaper = this.ctx.createWaveShaper();
-    const curve = new Float32Array(256);
-    for (let i = 0; i < 256; i++) {
-      const x = (i * 2) / 256 - 1;
-      curve[i] = Math.tanh(x * 1.8);
-    }
-    shaper.curve = curve;
+    shaper.curve = getExplosionCurve();
     shaper.connect(this.masterGain);
 
     // Layer 1: Ion energy crack transient (900Hz -> 40Hz)
@@ -490,8 +544,9 @@ export class SoundEngine {
     noiseSrc.start(now);
     noiseSrc.stop(now + duration + 0.05);
 
-    // Layer 4: Metallic TIE hull & solar-array shrapnel pings
-    for (let i = 0; i < 4; i++) {
+    // Layer 4: Metallic TIE hull & solar-array shrapnel pings (fewer when many explosions overlap)
+    const pingCount = crowded ? 1 : 4;
+    for (let i = 0; i < pingCount; i++) {
       const mOsc = this.ctx.createOscillator();
       const mGain = this.ctx.createGain();
       const delay = i * 0.035;

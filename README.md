@@ -81,6 +81,25 @@ A browser-playable 3D Star Wars space combat game built with **HTML5**, **Three.
 
 ---
 
+## Performance & Low-End Devices
+
+The game picks a **graphics quality tier** automatically (`HIGH` / `MEDIUM` / `LOW`) from the GPU, CPU cores and memory, and keeps adjusting the render resolution if frames stay slow (changes are applied at calm moments such as a hyperspace jump).
+
+- **Change it:** the `QUALITY` button on the launch screen (saved in the browser), or add `?quality=low|medium|high` to the URL.
+- **Performance overlay:** press **`` ` ``** (backquote) in flight, or open the page with `?perf`, to see FPS, frame time, draw calls, triangles, GPU memory objects, particles and the current pixel ratio.
+- **LOW** turns off MSAA and dynamic point lights, caps the pixel ratio at 1.0, halves particle counts, throttles the radar and menu redraws, and removes CSS blur and drop shadows.
+
+Under the hood:
+- Lights are a fixed budget, created once, so shaders never recompile mid-fight.
+- Every shader is compiled on the menu screen.
+- Explosions, sparks and debris are pooled and instanced.
+- Ships share merged geometry, and asteroids are instanced.
+- Only the current and next sector backdrops are kept on the GPU.
+
+`vendor/three/three.module.min.js` is a minified single-file build of the vendored three.js. Rebuild it with `npm install && npm run build:three` after updating three.js.
+
+---
+
 ## Project Structure
 
 ```text
@@ -89,8 +108,10 @@ star-wars-starfighter/
 ├── styles.css          # HUD, reticle, battery indicator, and menu styling
 ├── server.py           # Local no-cache Python HTTP dev server
 ├── package.json        # Three.js dependency metadata
+├── tools/
+│   └── build-three.mjs # Builds the minified single-file three.js bundle
 ├── vendor/
-│   └── three/          # Self-contained ES module build for static hosting
+│   └── three/          # Self-contained ES module build for static hosting (+ minified bundle)
 ├── assets/
 │   ├── backgrounds/    # 18 painted 16:9 space & atmospheric backdrop textures
 │   ├── gameplay.gif
@@ -104,6 +125,8 @@ star-wars-starfighter/
     ├── models.js       # Procedural 3D X-Wing, TIEs, planets, galaxies, power-ups
     ├── environment.js  # Space skybox, planetary sectors, asteroid fields
     ├── hud.js          # Tactical radar, target brackets, X/Y/Z coordinate rulers
+    ├── fx.js           # Pooled/instanced VFX (particles, debris, explosions), light pool, mesh merging
+    ├── quality.js      # Quality tiers, low-end detection, adaptive resolution
     └── audio.js        # Web Audio API sound effects & soundtrack playback
 ```
 

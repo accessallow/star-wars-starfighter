@@ -6,6 +6,7 @@ import { createTieShip, createXWing } from './models.js';
 import { WorldBuilder } from './world-builder.js';
 import {
   createVfxResources,
+  initCombatVfx,
   createTorpedoMesh,
   createJediWaveMaterial,
   createJediRingMaterial,
@@ -170,6 +171,7 @@ export class WorldSimulator {
     this.scene.add(this.beamHitFlare);
 
     this.vfxRes = createVfxResources();
+    initCombatVfx(this.scene, this.vfxRes);
     this.greenLaserGeo = new THREE.CylinderGeometry(0.16, 0.16, 11, 6);
     this.greenLaserGeo.rotateX(Math.PI / 2);
     this.greenLaserMat = new THREE.MeshBasicMaterial({ color: 0x33ff55 });
@@ -1049,7 +1051,7 @@ export class WorldSimulator {
   _updateWarp(dt) {
     const ws = this.warpState;
     if (!ws.active) {
-      this.warpStatusEl.textContent = 'IDLE';
+      if (this.warpStatusEl.textContent !== 'IDLE') this.warpStatusEl.textContent = 'IDLE';
       return;
     }
     if (ws.paused) {
@@ -1083,8 +1085,13 @@ export class WorldSimulator {
 
     ws.visualTime += dt;
     ws.progress = Math.min(1, ws.progress + dt / ws.duration);
-    this.warpScrubEl.value = String(Math.round(ws.progress * 100));
-    this.warpStatusEl.textContent = `${ws.progress < 0.5 ? 'OUT' : 'IN'} ${Math.round(ws.progress * 100)}%`;
+    // Only touch the DOM when the displayed value changes (avoids per-frame style/layout work)
+    const pct = Math.round(ws.progress * 100);
+    if (pct !== this._lastWarpPct) {
+      this._lastWarpPct = pct;
+      this.warpScrubEl.value = String(pct);
+      this.warpStatusEl.textContent = `${ws.progress < 0.5 ? 'OUT' : 'IN'} ${pct}%`;
+    }
 
     if (ws.mode === 'out' && ws.progress >= 0.48) {
       ws.paused = true;

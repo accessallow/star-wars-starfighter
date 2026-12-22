@@ -8,7 +8,15 @@ import * as THREE from 'three';
  * - Top-down tactical radar scanner
  */
 export class HudManager {
-  constructor() {
+  /**
+   * @param {object} [options]
+   * @param {number} [options.dpr=2] max device-pixel-ratio for HUD canvases
+   * @param {number} [options.fps=60] max redraw rate for the radar scanner
+   */
+  constructor(options = {}) {
+    this._maxDpr = options.dpr ?? 2;
+    this._radarInterval = options.fps && options.fps < 60 ? 1 / options.fps : 0;
+    this._radarAccum = 0;
     this.hudEl = document.getElementById('hud');
     this.scoreEl = document.getElementById('hud-score');
     this.killsEl = document.getElementById('hud-kills');
@@ -44,10 +52,22 @@ export class HudManager {
     this.radarCanvas = document.getElementById('radar-canvas');
     this.radarCtx = this.radarCanvas.getContext('2d');
 
+    // Coordinate tapes: instead of one full-viewport transparent canvas (a full-screen layer that had to
+    // be composited every frame), draw into 4 small edge strips that only repaint when their value changes.
     this.coordCanvas = document.getElementById('coord-canvas');
-    this.coordCtx = this.coordCanvas ? this.coordCanvas.getContext('2d') : null;
-    this._coordW = 0;
-    this._coordH = 0;
+    this._coordStrips = null;
+    if (this.coordCanvas) {
+      this.coordCanvas.style.display = 'none';
+      const parent = this.coordCanvas.parentNode;
+      this._coordStrips = ['left', 'right', 'bottom', 'top'].map((side) => {
+        const c = document.createElement('canvas');
+        c.className = 'coord-strip';
+        c.style.cssText = 'position:fixed;left:0;top:0;pointer-events:none;z-index:9;';
+        parent.insertBefore(c, this.coordCanvas);
+        return { side, canvas: c, ctx: c.getContext('2d'), x: 0, y: 0, w: 0, h: 0, value: NaN, layoutKey: '' };
+      });
+    }
+    this.coordCtx = null;
 
     this._projVec = new THREE.Vector3();
     this._localVec = new THREE.Vector3();
@@ -56,7 +76,6 @@ export class HudManager {
 
     // Dirty-checking caches & pooled DOM nodes to avoid per-frame DOM thrashing
     this._hudCache = {};
-    this._coordCache = { x: NaN, y: NaN, z: NaN, hdg: NaN, w: 0, h: 0 };
     this._leadPipEl = null;
     this._bracketPool = [];
     this._arrowPool = [];
@@ -75,10 +94,12 @@ export class HudManager {
   }
 
   flashHit(shielded) {
-    this.screenFxEl.classList.remove('hit-shield', 'hit-hull');
-    // Trigger reflow for repeated flashes
-    void this.screenFxEl.offsetWidth;
-    this.screenFxEl.classList.add(shielded ? 'hit-shield' : 'hit-hull');
+    // Restart the flash without forcing a synchronous layout (no offsetWidth read)
+    const cls = shielded ? 'hit-shield' : 'hit-hull';
+    if (!this.screenFxEl.classList.contains(cls)) {
+      this.screenFxEl.classList.remove('hit-shield', 'hit-hull');
+      this.screenFxEl.classList.add(cls);
+    }
     clearTimeout(this._hitTimeout);
     this._hitTimeout = setTimeout(() => {
       this.screenFxEl.classList.remove('hit-shield', 'hit-hull');
@@ -220,8 +241,12 @@ export class HudManager {
     // Target brackets + offscreen arrows + lead prediction pip
     this._renderTargetIndicators(state.enemies, state.lockedTarget, state.leadWorldPos, state.camera);
 
-    // Tactical Radar
-    this._renderRadar(state.playerMesh, state.enemies, state.powerups, state.jediBlastWaves || []);
+    // Tactical Radar (throttled on low-end tiers)
+    this._radarAccum += dt;
+    if (this._radarAccum >= this._radarInterval) {
+      this._radarAccum = 0;
+      this._renderRadar(state.playerMesh, state.enemies, state.powerups, state.jediBlastWaves || []);
+    }
 
     // Real-time Display-Port Edge Coordinate & Heading Ticks
     this._renderCoordinateTapes(state.playerMesh, state.yaw || 0, state.pitch || 0);
@@ -534,96 +559,63 @@ export class HudManager {
   }
 
   _renderCoordinateTapes(playerMesh, yawRad) {
-    if (!this.coordCanvas || !this.coordCtx) return;
+    if (!this._coordStrips) return;
     const w = window.innerWidth;
     const h = window.innerHeight;
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const targetW = Math.floor(w * dpr);
-    const targetH = Math.floor(h * dpr);
+    const dpr = Math.min(window.devicePixelRatio || 1, this._maxDpr);
     const pos = playerMesh.position;
     const headingDeg = ((-yawRad * 180) / Math.PI % 360 + 360) % 360;
-    const cc = this._coordCache;
-
-    if (
-      cc.w === targetW &&
-      cc.h === targetH &&
-      Math.abs(pos.x - cc.x) < 0.02 &&
-      Math.abs(pos.y - cc.y) < 0.02 &&
-      Math.abs(pos.z - cc.z) < 0.02 &&
-      Math.abs(headingDeg - cc.hdg) < 0.02
-    ) {
-      return;
-    }
-
-    const resized = this.coordCanvas.width !== targetW || this.coordCanvas.height !== targetH;
-    if (resized) {
-      this.coordCanvas.width = targetW;
-      this.coordCanvas.height = targetH;
-    }
-
-    const ctx = this.coordCtx;
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     const vSpan = Math.min(340, h * 0.44);
     const hSpan = Math.min(440, w * 0.42);
-    if (!resized) {
-      // Clear only the 4 small edge strips rather than the entire viewport canvas
-      ctx.clearRect(0, h * 0.5 - vSpan * 0.5 - 14, 92, vSpan + 28);
-      ctx.clearRect(w - 92, h * 0.5 - vSpan * 0.5 - 14, 92, vSpan + 28);
-      ctx.clearRect(w * 0.5 - hSpan * 0.5 - 24, h - 42, hSpan + 48, 42);
-      ctx.clearRect(w * 0.5 - hSpan * 0.5 - 24, 0, hSpan + 48, 40);
-    }
-
-    cc.x = pos.x;
-    cc.y = pos.y;
-    cc.z = pos.z;
-    cc.hdg = headingDeg;
-    cc.w = targetW;
-    cc.h = targetH;
-
     const pxPerUnit = 2.8;
+    const layoutKey = `${w}x${h}@${dpr}`;
 
-    // Left Edge: X Coordinate (East/West)
-    this._drawVerticalCoordTape(ctx, {
-      side: 'left',
-      xEdge: 0,
-      cy: h * 0.5,
-      span: vSpan,
-      value: pos.x,
-      pxPerUnit,
-      label: 'X',
-      accent: '#3ee6ff'
-    });
+    for (const strip of this._coordStrips) {
+      let value;
+      if (strip.side === 'left') value = pos.x;
+      else if (strip.side === 'right') value = pos.y;
+      else if (strip.side === 'bottom') value = pos.z;
+      else value = headingDeg;
 
-    // Right Edge: Y Coordinate (Altitude)
-    this._drawVerticalCoordTape(ctx, {
-      side: 'right',
-      xEdge: w,
-      cy: h * 0.5,
-      span: vSpan,
-      value: pos.y,
-      pxPerUnit,
-      label: 'Y',
-      accent: '#ffaa2b'
-    });
+      const relayout = strip.layoutKey !== layoutKey;
+      if (!relayout && Math.abs(value - strip.value) < 0.02) continue;
+      strip.value = value;
 
-    // Bottom Edge: Z Coordinate (North/South)
-    this._drawHorizontalCoordTape(ctx, {
-      side: 'bottom',
-      yEdge: h,
-      cx: w * 0.5,
-      span: hSpan,
-      value: pos.z,
-      pxPerUnit,
-      label: 'Z',
-      accent: '#44ff77'
-    });
+      if (relayout) {
+        strip.layoutKey = layoutKey;
+        if (strip.side === 'left' || strip.side === 'right') {
+          strip.w = 92;
+          strip.h = vSpan + 28;
+          strip.x = strip.side === 'left' ? 0 : w - 92;
+          strip.y = h * 0.5 - vSpan * 0.5 - 14;
+        } else {
+          strip.w = hSpan + 48;
+          strip.h = strip.side === 'bottom' ? 42 : 40;
+          strip.x = w * 0.5 - hSpan * 0.5 - 24;
+          strip.y = strip.side === 'bottom' ? h - 42 : 0;
+        }
+        strip.canvas.width = Math.ceil(strip.w * dpr);
+        strip.canvas.height = Math.ceil(strip.h * dpr);
+        strip.canvas.style.width = `${strip.w}px`;
+        strip.canvas.style.height = `${strip.h}px`;
+        strip.canvas.style.transform = `translate(${strip.x}px, ${strip.y}px)`;
+      }
 
-    // Top Edge: Compass Heading (HDG 000°–359°)
-    this._drawHeadingTape(ctx, {
-      cx: w * 0.5,
-      span: hSpan,
-      headingDeg
-    });
+      // Draw in full-viewport coordinates, offset into this strip
+      const ctx = strip.ctx;
+      ctx.setTransform(dpr, 0, 0, dpr, -strip.x * dpr, -strip.y * dpr);
+      ctx.clearRect(strip.x, strip.y, strip.w, strip.h);
+
+      if (strip.side === 'left') {
+        this._drawVerticalCoordTape(ctx, { side: 'left', xEdge: 0, cy: h * 0.5, span: vSpan, value, pxPerUnit, label: 'X', accent: '#3ee6ff' });
+      } else if (strip.side === 'right') {
+        this._drawVerticalCoordTape(ctx, { side: 'right', xEdge: w, cy: h * 0.5, span: vSpan, value, pxPerUnit, label: 'Y', accent: '#ffaa2b' });
+      } else if (strip.side === 'bottom') {
+        this._drawHorizontalCoordTape(ctx, { side: 'bottom', yEdge: h, cx: w * 0.5, span: hSpan, value, pxPerUnit, label: 'Z', accent: '#44ff77' });
+      } else {
+        this._drawHeadingTape(ctx, { cx: w * 0.5, span: hSpan, headingDeg: value });
+      }
+    }
   }
 
   _drawVerticalCoordTape(ctx, { side, xEdge, cy, span, value, pxPerUnit, label, accent }) {
@@ -652,26 +644,31 @@ export class HudManager {
     ctx.textBaseline = 'middle';
     ctx.textAlign = isLeft ? 'left' : 'right';
 
+    // Batch all minor ticks into one path and all major ticks into another (2 strokes instead of ~70)
+    ctx.strokeStyle = 'rgba(180, 225, 255, 0.45)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
     for (let v = minVal; v <= maxVal; v += step) {
-      // Higher coordinate sits above center
+      if (Math.abs(v % 50) < 0.01) continue;
       const y = cy - (v - value) * pxPerUnit;
-      const isMajor = Math.abs(v % 50) < 0.01;
-      const isMed = !isMajor && Math.abs(v % 25) < 0.01;
-      const tickLen = isMajor ? 14 : isMed ? 9 : 5;
-
-      ctx.strokeStyle = isMajor ? accent : 'rgba(180, 225, 255, 0.45)';
-      ctx.lineWidth = isMajor ? 1.5 : 1;
-      ctx.beginPath();
+      const tickLen = Math.abs(v % 25) < 0.01 ? 9 : 5;
       ctx.moveTo(xEdge, y);
       ctx.lineTo(xEdge + dir * tickLen, y);
-      ctx.stroke();
-
-      if (isMajor) {
-        ctx.fillStyle = 'rgba(218, 242, 255, 0.9)';
-        const txt = v > 0 ? `+${v}` : `${v}`;
-        ctx.fillText(txt, xEdge + dir * 17, y);
-      }
     }
+    ctx.stroke();
+
+    ctx.strokeStyle = accent;
+    ctx.lineWidth = 1.5;
+    ctx.fillStyle = 'rgba(218, 242, 255, 0.9)';
+    ctx.beginPath();
+    for (let v = Math.ceil(minVal / 50) * 50; v <= maxVal; v += 50) {
+      // Higher coordinate sits above center
+      const y = cy - (v - value) * pxPerUnit;
+      ctx.moveTo(xEdge, y);
+      ctx.lineTo(xEdge + dir * 14, y);
+      ctx.fillText(v > 0 ? `+${v}` : `${v}`, xEdge + dir * 17, y);
+    }
+    ctx.stroke();
     ctx.restore();
 
     // Center pointer & live numeric readout (beside ticks so ticks remain visible)
@@ -726,25 +723,29 @@ export class HudManager {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'bottom';
 
+    ctx.strokeStyle = 'rgba(180, 245, 200, 0.45)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
     for (let v = minVal; v <= maxVal; v += step) {
+      if (Math.abs(v % 50) < 0.01) continue;
       const x = cx + (v - value) * pxPerUnit;
-      const isMajor = Math.abs(v % 50) < 0.01;
-      const isMed = !isMajor && Math.abs(v % 25) < 0.01;
-      const tickLen = isMajor ? 13 : isMed ? 8 : 5;
-
-      ctx.strokeStyle = isMajor ? accent : 'rgba(180, 245, 200, 0.45)';
-      ctx.lineWidth = isMajor ? 1.5 : 1;
-      ctx.beginPath();
+      const tickLen = Math.abs(v % 25) < 0.01 ? 8 : 5;
       ctx.moveTo(x, yEdge);
       ctx.lineTo(x, yEdge - tickLen);
-      ctx.stroke();
-
-      if (isMajor) {
-        ctx.fillStyle = 'rgba(220, 255, 232, 0.9)';
-        const txt = v > 0 ? `+${v}` : `${v}`;
-        ctx.fillText(txt, x, yEdge - 15);
-      }
     }
+    ctx.stroke();
+
+    ctx.strokeStyle = accent;
+    ctx.lineWidth = 1.5;
+    ctx.fillStyle = 'rgba(220, 255, 232, 0.9)';
+    ctx.beginPath();
+    for (let v = Math.ceil(minVal / 50) * 50; v <= maxVal; v += 50) {
+      const x = cx + (v - value) * pxPerUnit;
+      ctx.moveTo(x, yEdge);
+      ctx.lineTo(x, yEdge - 13);
+      ctx.fillText(v > 0 ? `+${v}` : `${v}`, x, yEdge - 15);
+    }
+    ctx.stroke();
     ctx.restore();
 
     // Center pointer & exact Z readout
@@ -793,27 +794,33 @@ export class HudManager {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'top';
 
+    ctx.strokeStyle = 'rgba(255, 240, 160, 0.42)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
     for (let d = minDeg; d <= maxDeg; d += step) {
-      const x = cx + (d - headingDeg) * pxPerDeg;
       const wrapped = ((Math.round(d * 10) / 10) % 360 + 360) % 360;
-      const isMajor = Math.abs(wrapped % 15) < 0.01;
-      const isMed = !isMajor && Math.abs(wrapped % 5) < 0.01;
-      const tickLen = isMajor ? 12 : isMed ? 8 : 4;
-
-      ctx.strokeStyle = isMajor ? '#ffe81f' : 'rgba(255, 240, 160, 0.42)';
-      ctx.lineWidth = isMajor ? 1.5 : 1;
-      ctx.beginPath();
+      if (Math.abs(wrapped % 15) < 0.01) continue;
+      const x = cx + (d - headingDeg) * pxPerDeg;
+      const tickLen = Math.abs(wrapped % 5) < 0.01 ? 8 : 4;
       ctx.moveTo(x, 0);
       ctx.lineTo(x, tickLen);
-      ctx.stroke();
-
-      if (isMajor) {
-        const degInt = Math.round(wrapped) % 360;
-        const lbl = cardinals[degInt] || String(degInt).padStart(3, '0');
-        ctx.fillStyle = cardinals[degInt] ? '#ffe81f' : 'rgba(240, 246, 255, 0.9)';
-        ctx.fillText(lbl, x, 14);
-      }
     }
+    ctx.stroke();
+
+    ctx.strokeStyle = '#ffe81f';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    for (let d = Math.ceil(minDeg / 15) * 15; d <= maxDeg; d += 15) {
+      const x = cx + (d - headingDeg) * pxPerDeg;
+      const wrapped = ((Math.round(d * 10) / 10) % 360 + 360) % 360;
+      ctx.moveTo(x, 0);
+      ctx.lineTo(x, 12);
+      const degInt = Math.round(wrapped) % 360;
+      const lbl = cardinals[degInt] || String(degInt).padStart(3, '0');
+      ctx.fillStyle = cardinals[degInt] ? '#ffe81f' : 'rgba(240, 246, 255, 0.9)';
+      ctx.fillText(lbl, x, 14);
+    }
+    ctx.stroke();
     ctx.restore();
 
     // Center lubber & live heading readout

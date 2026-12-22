@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeStaticMeshes } from './fx.js';
 
 /**
  * Shared materials cache for performance.
@@ -232,7 +233,7 @@ function getXWingAssets() {
  * additive plasma plumes, and KX9 laser cannons.
  * Forward direction is -Z.
  */
-export function createXWing() {
+export function createXWing({ boostLight: withBoostLight = true } = {}) {
   const root = new THREE.Group();
   const XMAT = getXWingAssets();
 
@@ -455,11 +456,14 @@ export function createXWing() {
   addBlueGlow(nose, noseGeo, 1.14);
   addBlueGlow(body, bodyGeo, 1.1);
 
-  const boostLight = new THREE.PointLight(0x44d8ff, 8, 22);
-  boostLight.position.set(0, 0.5, 0);
-  boostLight.visible = false;
-  root.add(boostLight);
-  boostGlowItems.push(boostLight);
+  // Boost light stays in the scene permanently (intensity 0 when idle) so toggling
+  // laser boost never changes the scene's light count (which would rebuild every lit shader).
+  let boostLight = null;
+  if (withBoostLight) {
+    boostLight = new THREE.PointLight(0x44d8ff, 0, 22);
+    boostLight.position.set(0, 0.5, 0);
+    root.add(boostLight);
+  }
 
   const plasmaCoreMat = new THREE.MeshBasicMaterial({
     color: 0xfff0e6,
@@ -485,6 +489,7 @@ export function createXWing() {
 
   wingConfigs.forEach((cfg) => {
     const pivot = new THREE.Group();
+    pivot.userData.mergeBoundary = true; // animated S-foil: merged on its own
     pivot.position.set(cfg.sx * 0.43, cfg.sy * 0.14, 1.85);
     pivot.rotation.z = cfg.angle;
 
@@ -649,20 +654,37 @@ export function createXWing() {
     wings.push(pivot);
   });
 
+  // Collapse ~110 static part meshes into one mesh per material (body + each S-foil):
+  // ~110 draw calls -> ~30, with identical visuals.
+  for (const pivot of wings) mergeStaticMeshes(pivot);
+  mergeStaticMeshes(root);
+
+  let glowActive = null;
+  let lastMuzzleHex = -1;
+  let lastMuzzleOpacity = -1;
   root.userData = {
     wings,
     engineFlames,
     muzzleOffsets,
+    boostLight,
     setMuzzleGlow(intensity, boosted = false) {
       const hex = boosted ? 0x55e2ff : 0xff4422;
+      const opacity = intensity * 0.85;
+      if (hex === lastMuzzleHex && opacity === lastMuzzleOpacity) return;
+      lastMuzzleHex = hex;
+      lastMuzzleOpacity = opacity;
       for (const tip of muzzleTips) {
         tip.material.color.setHex(hex);
-        tip.material.opacity = intensity * 0.85;
+        tip.material.opacity = opacity;
       }
     },
     setLaserBoostGlow(active, pulse = 1) {
-      for (const item of boostGlowItems) {
-        item.visible = active;
+      if (glowActive !== active) {
+        glowActive = active;
+        for (const item of boostGlowItems) {
+          item.visible = active;
+        }
+        if (boostLight) boostLight.intensity = active ? 8 : 0;
       }
       if (active) {
         outlineLineMat.opacity = 0.78 + Math.sin(pulse * 12) * 0.2;
@@ -674,11 +696,38 @@ export function createXWing() {
   return root;
 }
 
+// TIE variants: 'fighter', 'interceptor', 'bomber', 'vader'
+const _tieTemplates = new Map();
+
 /**
  * Builds an Imperial TIE-series starfighter.
- * Variants: 'fighter', 'interceptor', 'bomber', 'vader'
+ * Geometry is built & merged once per variant and shared by every ship of that
+ * variant (~4 draw calls per ship instead of ~20, and no per-spawn GPU uploads/leaks).
+ * Never dispose the returned meshes' geometry/material: they are shared.
  */
 export function createTieShip(variant = 'fighter') {
+  let tpl = _tieTemplates.get(variant);
+  if (!tpl) {
+    const src = buildTieTemplate(variant);
+    const muzzles = src.userData.muzzleOffsets.map((m) => m.position.clone());
+    for (const m of src.userData.muzzleOffsets) m.removeFromParent();
+    const meshes = mergeStaticMeshes(src);
+    tpl = { parts: meshes.map((m) => ({ geometry: m.geometry, material: m.material })), muzzles };
+    _tieTemplates.set(variant, tpl);
+  }
+  const root = new THREE.Group();
+  for (const part of tpl.parts) root.add(new THREE.Mesh(part.geometry, part.material));
+  const muzzleOffsets = tpl.muzzles.map((p) => {
+    const m = new THREE.Object3D();
+    m.position.copy(p);
+    root.add(m);
+    return m;
+  });
+  root.userData = { muzzleOffsets, variant, sharedGeometry: true };
+  return root;
+}
+
+function buildTieTemplate(variant = 'fighter') {
   const root = new THREE.Group();
   const muzzleOffsets = [];
 
@@ -1041,73 +1090,70 @@ export function createAsteroid(radius = 8) {
   return new THREE.Mesh(geo, mat);
 }
 
+let _powerupAssets = null;
+function getPowerupAssets() {
+  if (_powerupAssets) return _powerupAssets;
+  _powerupAssets = {
+    spireGeo: new THREE.ConeGeometry(1.15, 3.4, 6),
+    auraGeo: new THREE.OctahedronGeometry(2.0, 0),
+    gyro1Geo: new THREE.TorusGeometry(3.8, 0.24, 8, 28),
+    gyro2Geo: new THREE.TorusGeometry(4.5, 0.16, 8, 28),
+    shieldCoreGeo: new THREE.SphereGeometry(1.85, 14, 12),
+    torpCoreGeo: new THREE.OctahedronGeometry(2.1, 0),
+    ringGeo: new THREE.TorusGeometry(3.2, 0.22, 8, 24),
+    white: new THREE.MeshBasicMaterial({ color: 0xffffff }),
+    aura: new THREE.MeshBasicMaterial({
+      color: 0x44d8ff,
+      transparent: true,
+      opacity: 0.55,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false
+    }),
+    gyro1: new THREE.MeshBasicMaterial({ color: 0x38c8ff }),
+    gyro2: new THREE.MeshBasicMaterial({ color: 0xe6fbff }),
+    shieldCore: new THREE.MeshBasicMaterial({ color: 0x3ee6ff }),
+    torpCore: new THREE.MeshBasicMaterial({ color: 0xff4dff })
+  };
+  return _powerupAssets;
+}
+
 /**
  * Creates a collectible glowing power-up orb ('shield', 'torpedo', or 'laser').
- * Each type has a distinct 3D silhouette.
+ * Each type has a distinct 3D silhouette. Geometry & materials are shared across pickups
+ * (never dispose them). No PointLight: runtime lights would force shader recompiles.
  */
 export function createPowerupMesh(type) {
+  const A = getPowerupAssets();
   const group = new THREE.Group();
 
   if (type === 'laser') {
     // Distinct Twin-Gyro Kyber Crystal Spire in electric blue-white
-    const spireGeo = new THREE.ConeGeometry(1.15, 3.4, 6);
-    const topCone = new THREE.Mesh(spireGeo, new THREE.MeshBasicMaterial({ color: 0xffffff }));
+    const topCone = new THREE.Mesh(A.spireGeo, A.white);
     topCone.position.y = 1.7;
     group.add(topCone);
 
-    const botCone = new THREE.Mesh(spireGeo, new THREE.MeshBasicMaterial({ color: 0xffffff }));
+    const botCone = new THREE.Mesh(A.spireGeo, A.white);
     botCone.rotation.x = Math.PI;
     botCone.position.y = -1.7;
     group.add(botCone);
 
-    const auraCore = new THREE.Mesh(
-      new THREE.OctahedronGeometry(2.0, 0),
-      new THREE.MeshBasicMaterial({
-        color: 0x44d8ff,
-        transparent: true,
-        opacity: 0.55,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false
-      })
-    );
-    group.add(auraCore);
+    group.add(new THREE.Mesh(A.auraGeo, A.aura));
 
-    const gyro1 = new THREE.Mesh(
-      new THREE.TorusGeometry(3.8, 0.24, 8, 28),
-      new THREE.MeshBasicMaterial({ color: 0x38c8ff })
-    );
+    const gyro1 = new THREE.Mesh(A.gyro1Geo, A.gyro1);
     gyro1.rotation.x = Math.PI * 0.35;
     group.add(gyro1);
 
-    const gyro2 = new THREE.Mesh(
-      new THREE.TorusGeometry(4.5, 0.16, 8, 28),
-      new THREE.MeshBasicMaterial({ color: 0xe6fbff })
-    );
+    const gyro2 = new THREE.Mesh(A.gyro2Geo, A.gyro2);
     gyro2.rotation.y = Math.PI * 0.45;
     group.add(gyro2);
-
-    const glowLight = new THREE.PointLight(0x44ddff, 14, 55);
-    group.add(glowLight);
 
     group.userData = { isLaserBoost: true, gyro1, gyro2 };
     return group;
   }
 
   const isShield = type === 'shield';
-  const coreGeo = isShield
-    ? new THREE.SphereGeometry(1.85, 14, 12)
-    : new THREE.OctahedronGeometry(2.1, 0);
-  const coreColor = isShield ? 0x3ee6ff : 0xff4dff;
-
-  const core = new THREE.Mesh(coreGeo, new THREE.MeshBasicMaterial({ color: coreColor }));
-  group.add(core);
-
-  const ring = new THREE.Mesh(
-    new THREE.TorusGeometry(3.2, 0.22, 8, 24),
-    new THREE.MeshBasicMaterial({ color: 0xffffff })
-  );
-  group.add(ring);
-
+  group.add(new THREE.Mesh(isShield ? A.shieldCoreGeo : A.torpCoreGeo, isShield ? A.shieldCore : A.torpCore));
+  group.add(new THREE.Mesh(A.ringGeo, A.white));
   return group;
 }
 
@@ -1756,7 +1802,7 @@ const ATMO_EVAL_GLSL = `
  */
 export function createSkyBaker(renderer, backdropDome, nebulaDome) {
   if (!renderer || typeof renderer.setRenderTarget !== 'function') {
-    return { bakeNebula() {}, bakeAtmo() {} };
+    return { bakeNebula() {}, bakeAtmo() {}, prewarm() { return Promise.resolve(); } };
   }
 
   const makeTarget = (w, h) => {
@@ -1870,7 +1916,33 @@ export function createSkyBaker(renderer, backdropDome, nebulaDome) {
     renderer.toneMapping = prevTone;
   };
 
+  /**
+   * Compiles both bake shaders ahead of time (in parallel/off-thread where KHR_parallel_shader_compile
+   * is available). The atmosphere bake shader alone takes ~1.5 s to compile on Windows/ANGLE, which
+   * used to freeze the game the first time an atmospheric sector appeared.
+   */
+  const prewarm = () => {
+    if (typeof renderer.compileAsync !== 'function') return Promise.resolve();
+    const warmScene = new THREE.Scene();
+    warmScene.add(new THREE.Mesh(quadGeo, nebBakeMat));
+    warmScene.add(new THREE.Mesh(quadGeo, atmoBakeMat));
+    // Program parameters depend on the active render target & tone mapping: match the bake state
+    const prevTarget = renderer.getRenderTarget();
+    const prevTone = renderer.toneMapping;
+    renderer.toneMapping = THREE.NoToneMapping;
+    renderer.setRenderTarget(atmoRt);
+    let p;
+    try {
+      p = renderer.compileAsync(warmScene, bakeCam);
+    } finally {
+      renderer.setRenderTarget(prevTarget);
+      renderer.toneMapping = prevTone;
+    }
+    return p.catch(() => {});
+  };
+
   return {
+    prewarm,
     bakeNebula() {
       renderTarget(nebRt, nebBakeMat);
       nebU.uBakedNebula.value = nebRt.texture;
