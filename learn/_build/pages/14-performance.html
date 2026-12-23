@@ -1,0 +1,383 @@
+<!--
+title: Performance & Quality
+subtitle: How the game fits each frame into 16.7 ms on a modest laptop: quality tiers, fewer draw calls, no shader recompiles, no garbage, and how all of it was measured.
+minutes: 50
+-->
+<h2>What this system does</h2>
+<p>A game feels smooth when every <a class="term" href="glossary.html#frame">frame</a> is ready on time, and it feels broken when even a few frames are late. This lesson is about the code whose only job is to make frames cheap and <em>predictable</em>: <code>src/quality.js</code> (quality tiers, device detection, adaptive resolution) plus a set of techniques spread across <code>game.js</code>, <code>fx.js</code>, <code>models.js</code>, <code>environment.js</code> and <code>hud.js</code>.</p>
+<p>Most of it was added in one "performance pass" after the game was first written. That's lucky for you as a learner, because the before and after were measured on the same laptop (an Intel Iris Xe integrated GPU, which the game puts in its MEDIUM tier):</p>
+<table>
+  <thead><tr><th>Metric</th><th>Before</th><th>After</th></tr></thead>
+  <tbody>
+    <tr><td>Average FPS during combat (60 FPS cap)</td><td>41.8</td><td>~56–57</td></tr>
+    <tr><td>95th-percentile frame time (the slow frames)</td><td>33 ms</td><td>~17–19 ms</td></tr>
+    <tr><td>Draw calls per frame (average)</td><td>168</td><td>~75</td></tr>
+    <tr><td>Draw calls for the X-Wing alone</td><td>107</td><td>42</td></tr>
+    <tr><td>Shader programs linked <em>during play</em></td><td>98</td><td>0</td></tr>
+    <tr><td>Shader compile time at start-up</td><td>3.45 s</td><td>1.11 s</td></tr>
+    <tr><td>Worst frame right after the LAUNCH click</td><td>~470–820 ms</td><td>~80–150 ms</td></tr>
+    <tr><td>Backdrop images (download)</td><td>10 MB</td><td>2.1 MB</td></tr>
+    <tr><td>three.js download (gzip)</td><td>421 KB</td><td>190 KB</td></tr>
+  </tbody>
+</table>
+<aside class="callout analogy"><p>Think of a restaurant kitchen that must send out a plate every 16.7 ms. The <strong>CPU</strong> is the head chef who reads orders and tells the line cooks what to do; the <strong>GPU</strong> is a huge team of line cooks who do the actual cooking in parallel. A <a class="term" href="glossary.html#draw-call">draw call</a> is one order ticket. Sending 168 tiny tickets wastes the chef's time even if each dish is small; one ticket saying "500 identical dishes" is far quicker. A <a class="term" href="glossary.html#shader-compilation">shader compile</a> is a cook stopping to learn a brand-new recipe in the middle of service: everything waits. And a <a class="term" href="glossary.html#garbage-collection">garbage collection</a> is the dishwasher deciding to clean <em>now</em>, blocking the pass.</p></aside>
+
+<h2>The frame budget</h2>
+<p>At 60 FPS each frame has a <a class="term" href="glossary.html#frame-budget">frame budget</a> of 1000 / 60 ≈ <strong>16.7 ms</strong>. In that time the CPU runs your JavaScript (input, AI, physics, HUD) and issues draw calls; the GPU then shades millions of pixels. The two work in parallel on consecutive frames, so roughly:</p>
+<ul>
+  <li><strong>frame time ≈ max(CPU time, GPU time)</strong>, not the sum.</li>
+  <li>If CPU time is the larger, the game is <a class="term" href="glossary.html#cpu-bound">CPU-bound</a>: lowering resolution won't help; reducing draw calls, JavaScript work or DOM work will.</li>
+  <li>If GPU time is larger, it's <a class="term" href="glossary.html#gpu-bound">GPU-bound</a>: usually by <a class="term" href="glossary.html#fill-rate">fill rate</a> (too many pixels, too much overdraw from transparent particles, expensive shaders). Lower resolution helps a lot.</li>
+</ul>
+<p>There is one more twist: the browser shows frames in step with the display's refresh (<a class="term" href="glossary.html#vsync">vsync</a>). On a 60 Hz screen, a frame that takes 17 ms doesn't show at 17 ms; it misses the refresh and waits for the next one, at 33.3 ms. That's why "before" averaged 41.8 FPS: many frames were just over budget and were displayed at 30 FPS pace. It's also why the <a class="term" href="glossary.html#p95-frame-time">95th-percentile</a> frame time (the frame slower than 95 % of all frames) matters more than the average: players feel the slow frames.</p>
+<aside class="callout key"><p>Two different problems, two different fixes. <strong>Throughput</strong> (average frame cost) is fixed with fewer draw calls, cheaper shaders and fewer pixels. <strong>Hitches</strong> (single very slow frames: a <a class="term" href="glossary.html#hitch">hitch</a>) come from one-off work: shader compiles, texture uploads, garbage collection, first-time DOM layout. The performance pass attacked both.</p></aside>
+
+<h2>Measure before optimising</h2>
+<p>Guessing about performance is usually wrong. The game includes its own measuring tool: add <code>?perf</code> to the URL, or press the <kbd>`</kbd> (backquote) key at any time.</p>
+{{code:src/game.js|symbol=_updatePerfOverlay|hl=const info = this.renderer.info;info.render.triangles}}
+<ol class="annot">
+  <li>{{ln:src/game.js|find=if (this._perfAccum < 250) return;}} <b>Averaged over 250 ms</b>: a number that updated every frame would flicker unreadably.</li>
+  <li>{{ln:src/game.js|find=const info = this.renderer.info;}} <b><code>renderer.info</code></b> is Three.js's built-in counter: <code>render.calls</code> (draw calls in the last frame), <code>render.triangles</code>, <code>memory.geometries</code> / <code>memory.textures</code> (GPU resources alive) and <code>programs</code> (compiled shader programs). If <code>prog</code> grows during play, something is compiling shaders mid-game.</li>
+  <li>{{ln:src/game.js|find=this.renderer.getPixelRatio().toFixed(2)}} <b>Context</b>: the active quality tier and current pixel ratio, so a screenshot of the overlay says what was being measured.</li>
+</ol>
+<p>Beyond the overlay:</p>
+<ul>
+  <li><strong>DevTools → Performance panel</strong>: record a few seconds of combat. Long yellow blocks are JavaScript, purple is style/layout, green is paint, and the GPU row shows GPU work. Click a long frame to see exactly what ran.</li>
+  <li><strong><code>window.starfighter</code></strong>: <code>main.js</code> exposes the game object for debugging ({{ref:src/main.js|find=window.starfighter = game;}}), so in the console you can type <code>starfighter.renderer.info</code> or <code>starfighter.quality</code>.</li>
+  <li><strong>Repeatable runs</strong>: the numbers in the table were taken by an automated Chrome run on the real GPU, alternating before/after builds. FPS and start-up times are noisy (anything else running on the laptop affects them); draw-call and shader-link counts are exact, which is why they're the most trusted figures.</li>
+</ul>
+<aside class="callout why"><p>The performance pass also tried ideas that measurement then rejected, for example caching the HUD's coordinate-tape rulers (the cost turned out to be the browser's style recalculation, not the drawing) and moving some sky math to the vertices. Both were reverted because they didn't help. "Measure, change one thing, measure again" is the whole method.</p></aside>
+<aside class="callout try"><p>Open the game with <code>index.html?perf</code>, start a wave and watch <code>draws</code> while a few TIEs explode. Then reload with <code>?perf&amp;quality=low</code> and compare draws, triangles and the dpr value.</p></aside>
+
+<h2>Map of the techniques</h2>
+<figure class="diagram"><pre class="mermaid">
+flowchart TB
+  subgraph Startup["Start-up and menu (pay once, early)"]
+    Q["quality.js: pick a tier"] --> P["_prewarmShaders: compileAsync"]
+    P --> H["hud.prewarm, sound.prepare"]
+    M["minified three.js, smaller JPEG backdrops"]
+  end
+  subgraph CPU["Per frame: CPU"]
+    I["Instancing and merged meshes: fewer draw calls"]
+    O["Pools and scratch vectors: no garbage"]
+    D["Dirty-checked DOM HUD"]
+  end
+  subgraph GPU["Per frame: GPU"]
+    L["Fixed LightPool: no recompiles"]
+    R["AdaptiveResolution: fewer pixels"]
+    T["Only 2 backdrops resident in GPU memory"]
+  end
+  Startup --> CPU
+  CPU --> GPU
+</pre><figcaption>Where each technique pays off. The quality tier feeds settings into almost all of them.</figcaption></figure>
+
+<h2>Quality tiers</h2>
+<p>Not every device can afford the same effects. <code>quality.js</code> defines three <a class="term" href="glossary.html#quality-tier">quality tiers</a> as plain settings objects, and every system reads its numbers from the chosen one.</p>
+{{code:src/quality.js|find=const TIERS = {|after=24|hl=antialias: true;explosionLights: 2;hudFps: 60}}
+<p>The three tiers side by side (selected fields):</p>
+<table>
+  <thead><tr><th>Setting</th><th>high</th><th>medium</th><th>low</th><th>What it controls</th></tr></thead>
+  <tbody>
+    <tr><td><code>antialias</code></td><td>on</td><td>on</td><td>off</td><td>MSAA edge smoothing (fixed when the WebGL context is created)</td></tr>
+    <tr><td><code>maxPixelRatio</code> / <code>min</code></td><td>1.5 / 0.85</td><td>1.25 / 0.75</td><td>1.0 / 0.6</td><td>Resolution range for adaptive resolution</td></tr>
+    <tr><td><code>explosionLights</code></td><td>2</td><td>1</td><td>0</td><td>Size of the fixed light pool</td></tr>
+    <tr><td><code>starCount</code></td><td>4200</td><td>3200</td><td>2200</td><td>Background stars</td></tr>
+    <tr><td><code>sparkCapacity</code> / <code>emberCapacity</code></td><td>1400 / 2600</td><td>900 / 1600</td><td>500 / 700</td><td>Particle batch sizes</td></tr>
+    <tr><td><code>fxScale</code></td><td>1.0</td><td>0.75</td><td>0.5</td><td>How many particles effects spawn</td></tr>
+    <tr><td><code>warpOctaves</code></td><td>4</td><td>3</td><td>2</td><td>Noise layers in the hyperspace shader</td></tr>
+    <tr><td><code>hudDpr</code> / <code>hudFps</code></td><td>2 / 60</td><td>1.5 / 60</td><td>1 / 30</td><td>HUD canvas sharpness and radar redraw rate</td></tr>
+    <tr><td><code>lowFxCss</code></td><td>no</td><td>no</td><td>yes</td><td>Turns off costly CSS effects (see below)</td></tr>
+  </tbody>
+</table>
+
+<h3>Picking a tier automatically</h3>
+{{code:src/quality.js|symbol=detectAutoTier|hl=if (!webgl2 || softwareGpu;if (discrete) return 'high';return 'medium';}}
+<ol class="annot">
+  <li>{{ln:src/quality.js|find=readGpuRenderer();}} <b>Ask the GPU its name.</b> The <code>WEBGL_debug_renderer_info</code> extension exposes the real GPU string, e.g. "ANGLE (Intel, Intel(R) Iris(R) Xe Graphics Direct3D11 …)".</li>
+  <li>{{ln:src/quality.js|find=const cores = navigator.hardwareConcurrency || 4;}} <b>CPU cores and RAM</b> (<code>navigator.deviceMemory</code>, in GB, rounded by the browser).</li>
+  <li>{{ln:src/quality.js|find=const softwareGpu =}} <b>Pattern matching</b>: software renderers (SwiftShader, llvmpipe), known weak mobile/older Intel GPUs, and discrete GPUs (NVIDIA, Radeon RX, Intel Arc) are recognised by regular expressions.</li>
+  <li>{{ln:src/quality.js|find=if (!webgl2 || softwareGpu}} <b>Hard limits first</b>: no WebGL2, software rendering, ≤ 2 GB RAM or ≤ 2 cores → LOW.</li>
+  <li>{{ln:src/quality.js|find=return 'medium';}} <b>When unsure, MEDIUM.</b> Modern integrated GPUs like Iris Xe, Radeon iGPUs and Apple M-series land here.</li>
+</ol>
+<p>Two details make this cheap and controllable:</p>
+<ul>
+  <li><strong>Cached GPU info.</strong> To read the GPU name before the game's renderer exists, the code would have to create a throw-away WebGL context, which was measured at several hundred ms during start-up. So after the real renderer is created, <code>rememberGpuInfo</code> stores the GPU details in <a class="term" href="glossary.html#localstorage">localStorage</a> ({{ref:src/quality.js|symbol=rememberGpuInfo}}), and later visits read the cache instead ({{ref:src/quality.js|symbol=readGpuRenderer}}). Only the very first visit pays for the probe.</li>
+  <li><strong>Overrides.</strong> <code>?quality=low|medium|high</code> in the URL wins, then a stored choice from the QUALITY button on the launch screen ({{ref:src/quality.js|symbol=getQualityPreference}}). Changing the button reloads the page ({{ref:src/main.js|find=window.location.replace(url.toString());}}) because antialiasing can't be switched on an existing WebGL context.</li>
+</ul>
+<aside class="callout bug"><ul>
+  <li><code>navigator.deviceMemory</code> only exists in Chromium browsers; Firefox and Safari fall back to the default 8, so the "≤ 2 GB" rule never fires there.</li>
+  <li>GPU-name regular expressions age badly: new GPU names appear every year and some browsers hide or simplify the renderer string for privacy. The "unknown → MEDIUM" default is the safety net.</li>
+  <li>The tier is decided once at start-up. A laptop that switches from its fast GPU to a power-saving one won't be re-evaluated until reload (adaptive resolution partly compensates).</li>
+</ul></aside>
+
+<h2>Adaptive resolution and fill rate</h2>
+<p><a class="term" href="glossary.html#pixel-ratio">Pixel ratio</a> is how many real pixels the canvas renders per CSS pixel. At 1.5, a 1920×1080 window renders 2880×1620 = 4.7 million pixels; at 1.0 it renders 2.1 million: less than half the fragment-shader work. When the GPU is the bottleneck (fill-rate bound), this is the most powerful knob there is. <code>AdaptiveResolution</code> turns it automatically.</p>
+{{code:src/quality.js|find=  sample(frameMs) {|after=23|hl=this._avg += (frameMs - this._avg) * 0.05;this.pending = Math.max(this.min, target - 0.15);this.applyPending();}}
+<ol class="annot">
+  <li>{{ln:src/quality.js|find=this._avg += (frameMs - this._avg) * 0.05;}} <b>Smoothed frame time.</b> An exponential moving average: each frame moves the average 5 % towards the new value, so one slow frame barely changes it but a sustained slowdown does.</li>
+  <li>{{ln:src/quality.js|find=this._slowTime = this._avg > 22}} <b>"Slow for a while"</b>: the average must stay above 22 ms (below ~45 FPS) for 3 seconds before anything happens. Above 30 ms counts as severe.</li>
+  <li>{{ln:src/quality.js|find=this.pending = Math.max(this.min, target - 0.15);}} <b>Queue, don't apply.</b> The downgrade (−0.15) is stored in <code>pending</code>. Resizing the drawing buffer reallocates GPU memory and was measured to stall ~135 ms on the Iris Xe, so doing it mid-dogfight would cause the very hitch we're trying to avoid.</li>
+  <li>{{ln:src/quality.js|find=if (this._severeTime > 3 && this.pending !== null && this.pending < this.current) {}} <b>Except in an emergency</b>: severe slowness (below ~33 FPS for 3 s) applies the downgrade immediately.</li>
+  <li>{{ln:src/quality.js|find=else if (this._fastTime > 8}} <b>Upgrades need clear headroom</b> (average under 12.5 ms for 8 s) and stop after 3 downgrades, so the resolution doesn't oscillate up and down (<a class="term" href="glossary.html#hysteresis">hysteresis</a>).</li>
+</ol>
+<p>Queued changes are applied at calm moments: when the game is paused ({{ref:src/game.js|find=this.adaptiveRes.applyPending();}}) and at the start of each hyperspace jump, where the screen is a blur of streaks anyway.</p>
+<aside class="callout bug"><p><strong>On a 60 Hz display, resolution never comes back up.</strong> With vsync, frames arrive every 16.7 ms at best, so the average can never drop below the 12.5 ms upgrade threshold. Once the game lowers the pixel ratio (for example during a heavy wave), it stays lowered until you reload. The code comment admits upgrades are meant for "high-refresh displays". Measuring actual work time (e.g. <code>performance.now()</code> before and after the update and render calls) instead of time between frames would allow upgrades on 60 Hz screens too, at the cost of not seeing GPU time directly. Also, the constructor accepts an <code>onChange</code> callback that the game never passes.</p></aside>
+
+<h2>Draw calls: instancing and merging</h2>
+<p>Every visible <a class="term" href="glossary.html#mesh">mesh</a> normally costs one draw call: the CPU binds the mesh's shader, uploads its matrices and uniforms, and tells the GPU to draw. On integrated GPUs and in browsers (where WebGL adds validation on top), each call has a real CPU cost, so 168 small calls can take more time than drawing the triangles themselves. Two techniques collapse them.</p>
+
+<h3>Instancing: one mesh, many copies</h3>
+<p><a class="term" href="glossary.html#instancing">Instancing</a> draws the same geometry and material many times in <em>one</em> call, with a per-copy matrix (and optionally colour). All enemy laser bolts are one <code>InstancedMesh</code>:</p>
+{{code:src/game.js|find=// All enemy laser bolts share one InstancedMesh|after=5}}
+{{code:src/game.js|symbol=_syncLaserInstances}}
+<ol class="annot">
+  <li>{{ln:src/game.js|find=this.enemyLaserMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);}} <b>DynamicDrawUsage</b> tells WebGL this buffer changes every frame, so the driver can store it where updates are cheap.</li>
+  <li>{{ln:src/game.js|find=this.enemyLaserMesh.frustumCulled = false;}} <b>No culling</b>: an instanced mesh's bounding sphere would have to cover all bolts; it's simpler to always draw it (one call either way).</li>
+  <li>{{ln:src/game.js|find=this.enemyLaserMesh.setMatrixAt(i, this._laserMatrix);}} <b>Per frame</b>, each live bolt's position and rotation are packed into a matrix and written into slot <code>i</code>; <code>count = n</code> draws only the live ones.</li>
+</ol>
+<p>The same idea is used for asteroids (one <code>InstancedMesh</code> per rock shape, {{ref:src/environment.js|find=const inst = new THREE.InstancedMesh(}}), explosion debris (<code>DebrisSystem</code>), and all particles. <code>BillboardBatch</code> in <code>fx.js</code> draws thousands of sparks, smoke puffs and embers as instanced camera-facing quads with a custom shader: one draw call per batch. Its simulation lives in typed arrays ("struct of arrays"), and dead particles are removed with a <a class="term" href="glossary.html#swap-remove">swap-remove</a>:</p>
+{{code:src/fx.js|find=  _kill(i) {|after=16|hl=const last = --this.count;}}
+<p>Instead of shifting every later particle down one slot (slow, like <code>Array.splice</code>), the <em>last</em> live particle is copied into the dead one's slot and the count shrinks by one. Order doesn't matter for particles, so removal is O(1) and the live particles stay packed at the start of the arrays, ready to upload.</p>
+
+<h3>Merging: many meshes, one per material</h3>
+<p>The procedurally built X-Wing is made of about 110 small parts (panels, cannons, engines). Most never move relative to each other, so <code>mergeStaticMeshes</code> bakes them into one geometry per material at build time:</p>
+{{code:src/models.js|find=// Collapse ~110 static part meshes into one mesh per material|after=3}}
+<p>It walks the model, transforms each part's vertices into the container's space, groups them by material and concatenates them into a single <code>BufferGeometry</code> ({{ref:src/fx.js|symbol=mergeStaticMeshes}}). Parts that must move independently (the S-foil wing pivots, flagged with <code>mergeBoundary</code>) are merged separately, and transparent parts are skipped because they need sorting. Measured result: the X-Wing went from 107 to 42 draw calls. TIE fighters go further: each variant is built and merged <em>once</em>, and every ship of that variant shares the merged geometry ({{ref:src/models.js|symbol=createTieShip}}). See <a href="08-procedural-models.html">Procedural Models</a> for the details.</p>
+<aside class="callout alt"><p>Instancing and merging solve the same problem in different situations. <strong>Instancing</strong>: many copies of one shape that move independently (bolts, rocks, particles). <strong>Merging</strong>: many different shapes that move together (ship parts). The cost of merging is flexibility: you can't hide or move one merged part any more. A third option, texture atlases plus a shared material, lets different-looking parts merge too.</p></aside>
+
+<h3>Try it: 500 meshes vs one InstancedMesh</h3>
+<p>This demo draws 500 spinning rocks with the same geometry and material, first as 500 <code>Mesh</code> objects and then as one <code>InstancedMesh</code>. Watch the <code>draws</code> readout (from <code>renderer.info.render.calls</code>, the same counter as the game's perf overlay).</p>
+<div class="demo" data-title="Draw calls: 500 Mesh vs 1 InstancedMesh" data-height="340"><textarea class="demo-code" spellcheck="false">
+import * as THREE from 'three';
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setSize(innerWidth, innerHeight);
+document.body.appendChild(renderer.domElement);
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.1, 500);
+camera.position.set(0, 0, 60);
+scene.add(new THREE.HemisphereLight(0xbfe3ff, 0x202030, 2.5));
+const COUNT = 500;
+const geo = new THREE.IcosahedronGeometry(0.8, 0);
+const mat = new THREE.MeshStandardMaterial({ color: 0x9aa7b8, flatShading: true });
+const pos = [], spin = [];
+for (let i = 0; i &lt; COUNT; i++) {
+  pos.push(new THREE.Vector3((Math.random() - 0.5) * 80, (Math.random() - 0.5) * 44, (Math.random() - 0.5) * 40));
+  spin.push(Math.random() * 2);
+}
+// A: 500 separate Mesh objects (500 draw calls)
+const groupA = new THREE.Group();
+for (let i = 0; i &lt; COUNT; i++) { const m = new THREE.Mesh(geo, mat); m.position.copy(pos[i]); groupA.add(m); }
+// B: one InstancedMesh (1 draw call), set up like the game's enemyLaserMesh
+const inst = new THREE.InstancedMesh(geo, mat, COUNT);
+inst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+inst.frustumCulled = false;
+const dummy = new THREE.Object3D();
+let instanced = false;
+scene.add(groupA);
+const ui = document.createElement('div');
+ui.style.cssText = 'position:fixed;left:8px;top:8px;font:13px monospace;color:#9effc8;background:rgba(0,10,20,.75);padding:6px 9px;white-space:pre';
+const btn = document.createElement('button');
+btn.textContent = 'Switch to InstancedMesh';
+btn.style.cssText = 'position:fixed;right:8px;top:8px;font:13px sans-serif';
+btn.onclick = () => {
+  instanced = !instanced;
+  scene.remove(instanced ? groupA : inst);
+  scene.add(instanced ? inst : groupA);
+  btn.textContent = instanced ? 'Switch to 500 meshes' : 'Switch to InstancedMesh';
+};
+document.body.append(ui, btn);
+let frames = 0, acc = 0, last = performance.now();
+renderer.setAnimationLoop((now) => {
+  const t = now / 1000;
+  for (let i = 0; i &lt; COUNT; i++) {
+    const r = t * spin[i];
+    if (instanced) {
+      dummy.position.copy(pos[i]); dummy.rotation.set(r, r * 0.7, 0); dummy.updateMatrix();
+      inst.setMatrixAt(i, dummy.matrix);
+    } else groupA.children[i].rotation.set(r, r * 0.7, 0);
+  }
+  if (instanced) inst.instanceMatrix.needsUpdate = true;
+  renderer.render(scene, camera);
+  frames++; acc += now - last; last = now;
+  if (acc > 500) {
+    ui.textContent = `mode   ${instanced ? '1 InstancedMesh' : '500 Mesh objects'}\n` +
+      `draws  ${renderer.info.render.calls}\ntris   ${renderer.info.render.triangles}\n` +
+      `frame  ${(acc / frames).toFixed(1)} ms (vsync-limited)`;
+    frames = 0; acc = 0;
+  }
+});
+</textarea></div>
+<aside class="callout try"><p>On a fast PC both modes may show the same frame time, because the display caps it at 16.7 ms. Change <code>COUNT</code> to 5000 and run again: the 5000-mesh version will likely drop frames while the instanced one stays smooth. The draw-call count is the honest metric; frame time only shows the problem once you exceed the budget.</p></aside>
+
+<h2>Lights and shader compilation</h2>
+<h3>Why adding a light can freeze the game</h3>
+<p>Three.js generates the GLSL code for lit materials (like <code>MeshStandardMaterial</code>) with the <em>number of lights baked in</em>: a loop over exactly N point lights. If the scene's light count changes, every lit material's shader is out of date and must be regenerated, compiled and linked by the GPU driver, which takes tens to hundreds of milliseconds per program. The original game added a <code>PointLight</code> for each explosion and removed it afterwards, so explosions caused shader recompiles: 98 program links during a measured play session.</p>
+<p>The fix is a <strong>fixed light pool</strong>: create all the lights you'll ever need up front, never add or remove them, and only change their intensity and position.</p>
+{{code:src/fx.js|symbol=LightPool|hl=scene.add(light);if (!best || l.intensity < best.intensity) best = l;light.intensity = 0;}}
+<ol class="annot">
+  <li>{{ln:src/fx.js|find=const light = new THREE.PointLight(0xffffff, 0, 100);}} <b>Created at start-up, intensity 0.</b> A light at zero intensity still counts as a light for shader purposes, so the count never changes. The pool size is the tier's <code>explosionLights</code> (2 / 1 / 0).</li>
+  <li>{{ln:src/fx.js|find=if (!best || l.intensity < best.intensity) best = l;}} <b>Light stealing.</b> If all lights are busy, a brighter new explosion takes over the dimmest light (and tells its previous owner it lost it); a dimmer one simply gets no light.</li>
+  <li>{{ln:src/fx.js|find=light.intensity = 0;}} <b>Release = switch off</b>, not remove.</li>
+</ol>
+<p>On the LOW tier the pool is empty and the Jedi light is replaced by <code>createNullLight()</code>, a plain object with the same fields, so calling code can set <code>.intensity</code> without checking ({{ref:src/fx.js|symbol=createNullLight}}). This is the <em>null object</em> pattern.</p>
+<aside class="callout warn"><p>The same trap exists for anything that changes a material's shader: toggling <code>material.fog</code>, adding a <code>map</code> to a material that had none, changing <code>flatShading</code>, or switching shadow settings. In Three.js, anything that changes <code>material.needsUpdate</code>-level state may trigger a recompile. Decide such things at load time.</p></aside>
+
+<h3>Compiling everything while the menu is up</h3>
+<p>Even with a fixed light count, each <em>new</em> material combination needs one compile the first time it's drawn: the first Vader TIE, the first EMP spark, the first power-up. <code>_prewarmShaders</code> draws one of everything, far below the scene, while the menu is showing:</p>
+{{code:src/game.js|symbol=_prewarmShaders|hl=warm.position.set(0, -5000, 0);this.renderer.compileAsync(this.scene, this.camera).then(done, done);}}
+<ol class="annot">
+  <li>{{ln:src/game.js|find=warm.position.set(0, -5000, 0);}} <b>A hidden group</b> 5000 units below the scene holds every TIE variant, every power-up type, a missile, the shield bubble, and the EMP line and sprite materials.</li>
+  <li>{{ln:src/game.js|find=this.renderer.compileAsync(this.scene, this.camera).then(done, done);}} <b><code>compileAsync</code></b> compiles every material in the scene. Where the browser supports <code>KHR_parallel_shader_compile</code>, the driver compiles in the background and the promise resolves when done, so the menu keeps animating instead of freezing.</li>
+  <li>{{ln:src/game.js|find=this.scene.remove(warm);}} <b>Clean up</b>: remove the decoys and dispose the temporary materials; the <em>compiled programs</em> stay cached in the renderer and are reused by the real objects later.</li>
+</ol>
+<p>Similarly, all four proton-torpedo rigs are created in the constructor ({{ref:src/game.js|find=for (let i = 0; i < 4; i++) this._torpedoRigs.push(this._createTorpedoRig());}}) "so their shaders compile with everything else at load". Start-up compile time fell from 3.45 s to 1.11 s (fewer distinct programs after merging, and parallel compilation), and shader links during play fell from 98 to 0.</p>
+
+<h2>Garbage, pools and scratch vectors</h2>
+<p>JavaScript frees memory automatically with a <a class="term" href="glossary.html#garbage-collection">garbage collector</a> (GC). Every <code>new THREE.Vector3()</code>, object literal or array you create and drop becomes garbage. Small amounts are collected cheaply, but a game that creates thousands of short-lived objects per second makes the GC run often, and some collections pause your code for several milliseconds: an unpredictable hitch. Games avoid creating garbage in the frame loop.</p>
+<h3>Object pools</h3>
+<p>An <a class="term" href="glossary.html#object-pooling">object pool</a> keeps finished objects for reuse instead of creating new ones. Enemy missiles use the simplest possible pool:</p>
+{{code:src/game.js|find=  _acquirePooled(pool, geo, mat) {|after=14}}
+<p>A pooled mesh is never removed from the scene: it's hidden (<code>visible = false</code>) and pushed onto an array; the next missile pops it and makes it visible again. That avoids garbage <em>and</em> avoids the cost of adding/removing scene objects and re-uploading their data to the GPU. Torpedo rigs (core, halo, corona, ribbon trail) work the same way via <code>_torpedoRigs</code>, explosion shockwave rings via <code>CombatVfx.rigs</code>, and HUD brackets via <code>_bracketPool</code> (see <a href="11-hud-and-cockpit.html">HUD &amp; Cockpit</a>).</p>
+
+<h3>Scratch vectors, and the bug they caused</h3>
+<p>For temporary math, the game allocates a set of <a class="term" href="glossary.html#scratch-vector">scratch vectors</a> once (<code>_tmpVec</code>, <code>_tmpVec2</code>, … {{ref:src/game.js|find=this._tmpVec = new THREE.Vector3();}}) and reuses them every frame. That creates no garbage, but it has a sharp edge: a scratch vector is shared, so anything that <em>keeps</em> a reference to it will see its value change later.</p>
+<p>That is exactly what happened in the original enemy-laser code. It computed the firing direction in <code>this._tmpVec</code> and stored <em>that same vector object</em> as every new bolt's velocity. The next time anything used <code>_tmpVec</code> (later that frame, for an unrelated calculation), every bolt in flight changed direction. Bolts veered randomly, which looked like bad aim. The fixed code:</p>
+{{code:src/game.js|find=const dir = leadPos.sub(startPos).normalize();|after=12|hl=vel: dir.clone().multiplyScalar(lSpeed),}}
+<p><code>leadPos</code> <em>is</em> <code>this._tmpVec</code> (see {{ref:src/game.js|find=const leadPos = this._tmpVec}}), so <code>dir</code> is the scratch vector too. <code>dir.clone()</code> gives each bolt its own vector. The fix had a gameplay side effect worth knowing: with bolts finally flying straight, enemies became much deadlier, so balance knobs <code>ENEMY_AIM_SPREAD_SCALE</code> and <code>ENEMY_LASER_DAMAGE_SCALE</code> were added (see <a href="06-enemies-and-ai.html">Enemies &amp; AI</a>).</p>
+<aside class="callout warn"><p><strong>Rule for scratch objects:</strong> use them only for values you finish with before calling anything else, and never store them. Look at <code>_updateTorpedoes</code>: <code>prevPos</code> is <code>this._tmpVec</code>, and further down the asteroid branch reuses <code>this._tmpVec</code> as <code>torpDir</code> ({{ref:src/game.js|find=const torpDir = this._tmpVec.copy(t.vel).normalize();}}). It's safe only because the code <code>break</code>s right after and <code>prevPos</code> is re-copied at the start of the next iteration. One innocent edit (using <code>prevPos</code> after that point) would reintroduce the same class of bug. Separate, well-named scratch vectors per function are safer.</p></aside>
+<aside class="callout note"><p>Some allocation remains: each enemy bolt still creates a <code>Vector3</code> and a <code>Quaternion</code> (<code>startPos</code>, <code>quat</code>), and removed bolts use <code>splice</code>. A few objects per shot is fine; it's per-frame, per-entity allocation that hurts. The exercises page has a challenge to pool them anyway.</p></aside>
+
+<h2>GPU memory: textures</h2>
+<p>A JPEG is compressed on disk, but on the GPU a texture is stored uncompressed: width × height × 4 bytes, plus about a third more for mipmaps. The 18 painted sector backdrops were all kept on the GPU at once (about 97 MB). Now only the active one and the next queued one stay resident:</p>
+{{code:src/environment.js|symbol=trimBackdropGpu|hl=tex.dispose(); // GPU memory only}}
+<ul>
+  <li><code>tex.dispose()</code> frees the GPU copy only; the decoded image stays in RAM, so if that sector returns, re-uploading it is quick.</li>
+  <li>Beyond 4 decoded images, the least recently used ones are dropped entirely (a <code>Map</code> keeps insertion order, used as an LRU list) and would be re-fetched from the browser cache.</li>
+  <li>The next backdrop is uploaded deliberately at a calm moment, the start of a hyperspace jump, with <code>renderer.initTexture</code> ({{ref:src/environment.js|symbol=prepareQueuedBackdrop}}), so the mid-warp sector swap doesn't stall.</li>
+  <li>Images are decoded <em>and flipped</em> off the main thread with <code>createImageBitmap(blob, { imageOrientation: 'flipY' })</code> ({{ref:src/environment.js|symbol=loadBackdropBitmap}}). Uploading an <code>&lt;img&gt;</code> with Three.js's default <code>flipY</code> made Chrome flip it synchronously: about 30 ms on the Iris Xe at every jump.</li>
+</ul>
+<p>The JPEG files themselves were re-encoded, from 10 MB to 2.1 MB in total, which mostly speeds up the first load.</p>
+
+<h2>Start-up: smaller downloads, warm-ups</h2>
+<p>Three.js r187 ships as two large module files (~2.1 MB of JavaScript). A tiny build script bundles and minifies them into one file:</p>
+{{code:tools/build-three.mjs|find=// Builds vendor/three/three.module.min.js|after=15}}
+<p>The import map in <code>index.html</code> points <code>'three'</code> at <code>vendor/three/three.module.min.js</code>. The game's own code is still unbundled ES modules (no build step for you), only the library is pre-built. Gzipped download went from 421 KB to 190 KB, and there's less JavaScript to parse.</p>
+<p>The rest of start-up work is about <em>when</em> things happen rather than how much: shaders compile asynchronously during the menu, the audio device opens 600 ms into the menu (<a href="12-audio.html">Audio</a>), and the HUD is laid out and painted invisibly under the menu (<a href="11-hud-and-cockpit.html">HUD &amp; Cockpit</a>). Together they cut the worst frame after the LAUNCH click from ~470–820 ms to ~80–150 ms.</p>
+<aside class="callout bug"><p>An open item from the performance pass: there are still about 3 seconds of start-up freeze before the menu animates (it was also there in the original). Holding back the first render until shaders finished compiling was tried and reverted because it gave no net gain. If you want a real-world optimisation project, this is it: profile the start-up in the Performance panel and see what dominates.</p></aside>
+
+<h2>CSS can cost GPU time too</h2>
+<p>Some CSS effects are surprisingly expensive when they sit over a constantly changing WebGL canvas. The LOW tier adds a <code>low-fx</code> class to <code>&lt;body&gt;</code> ({{ref:src/game.js|find=document.body.classList.toggle('low-fx', this.quality.lowFxCss);}}) which switches them off:</p>
+{{code:styles.css|find=body.low-fx .overlay {|before=4|after=19}}
+<p><code>backdrop-filter: blur()</code> must re-blur whatever is behind the overlay, and behind it is a canvas that changes every frame, so it's recomputed every frame. Animating a large inset <code>box-shadow</code> (the screen-edge hit flash) repaints the whole viewport on each transition step. On a strong GPU you'd never notice; on a weak one these are measurable.</p>
+
+<h2>Interactive: a frame-budget model</h2>
+<p>This toy model ties the ideas together. Costs are made-up but plausible, loosely calibrated to the measured numbers. Each frame costs <strong>max(CPU, GPU)</strong>, rounded up to the next 16.7 ms vsync slot. Explosions happen every second or so. Switch techniques off and watch the average FPS, the 95th-percentile frame time and the spikes.</p>
+<div class="viz" id="budget-viz">
+  <canvas width="800" height="300"></canvas>
+  <div class="controls">
+    <label><input type="checkbox" data-k="batch" checked> Instancing + merging</label>
+    <label><input type="checkbox" data-k="lights" checked> Fixed light pool</label>
+    <label><input type="checkbox" data-k="prewarm" checked> Shader prewarm</label>
+    <label><input type="checkbox" data-k="pool" checked> Pools (no garbage)</label>
+    <label>Pixel ratio <input type="range" data-k="dpr" min="0.6" max="2" step="0.05" value="1.25"><output>1.25</output></label>
+    <button data-k="reset">Restart (new session)</button>
+  </div>
+  <div class="readout bv-out"></div>
+</div>
+<script>(function(){
+  const root = document.getElementById('budget-viz');
+  const c = root.querySelector('canvas'); const g = c.getContext('2d');
+  const out = root.querySelector('.bv-out');
+  const on = (k) => root.querySelector('[data-k="' + k + '"]').checked;
+  const dprIn = root.querySelector('[data-k="dpr"]'); const dprOut = dprIn.parentElement.querySelector('output');
+  const VSYNC = 1000 / 60;
+  let hist = [], firstUses = 0, simT = 0, nextBoom = 1, nextGC = 3, lastFrame = null;
+  function reset() { hist = []; firstUses = 0; simT = 0; nextBoom = 1; nextGC = 3; }
+  root.querySelector('[data-k="reset"]').addEventListener('click', reset);
+  function noise() { return (Math.random() - 0.5) * 2.4; }
+  function step() {
+    const dpr = +dprIn.value; dprOut.textContent = dpr.toFixed(2);
+    const draws = on('batch') ? 75 : 168;
+    const cpu = { logic: 6 + noise() * 0.4, draws: draws * 0.06, hud: 1.0 };
+    let gpu = 11 * Math.pow(dpr / 1.25, 2) + noise() * 0.5;
+    let spike = 0, why = '';
+    const frameDt = hist.length ? hist[hist.length - 1].shown / 1000 : 1 / 60;
+    simT += frameDt;
+    if (simT > nextBoom) {
+      nextBoom = simT + 0.6 + Math.random() * 0.9;
+      if (!on('prewarm') && firstUses < 8) { firstUses++; spike += 60 + Math.random() * 140; why = 'first use of a material: shader compile'; }
+      if (!on('lights') && Math.random() < 0.6) { spike += 40 + Math.random() * 80; why = 'light added/removed: lit shaders recompile'; }
+    }
+    if (!on('pool') && simT > nextGC) { nextGC = simT + 2.5 + Math.random() * 2; spike += 12 + Math.random() * 20; why = why || 'garbage collection pause'; }
+    const cpuMs = cpu.logic + cpu.draws + cpu.hud + spike;
+    const work = Math.max(cpuMs, gpu);
+    const shown = Math.ceil(work / VSYNC - 0.02) * VSYNC;
+    const f = { cpu, gpu, spike, work, shown, why, bound: cpuMs >= gpu ? 'CPU' : 'GPU', draws };
+    hist.push(f); if (hist.length > 240) hist.shift();
+    lastFrame = f;
+  }
+  function draw() {
+    for (let i = 0; i < 2; i++) step(); // simulate faster than real time
+    const W = c.width, H = c.height; g.clearRect(0, 0, W, H);
+    const text = Academy.css('--text'), muted = Academy.css('--muted'), acc = Academy.css('--accent'), acc2 = Academy.css('--accent-2'), bug = Academy.css('--bug'), border = Academy.css('--border');
+    // --- top: stacked bars for the current frame
+    const f = lastFrame; const scale = (W - 140) / 50; // 50 ms full width
+    g.font = '12px monospace'; g.fillStyle = muted; g.fillText('CPU', 8, 26); g.fillText('GPU', 8, 54);
+    let x = 50; const segs = [['logic', f.cpu.logic, acc], ['draw calls', f.cpu.draws, acc2], ['HUD', f.cpu.hud, muted], ['spike', f.spike, bug]];
+    for (const [name, ms, colr] of segs) { if (ms <= 0) continue; g.fillStyle = colr; g.fillRect(x, 14, ms * scale, 18); x += ms * scale; }
+    g.fillStyle = acc2; g.globalAlpha = 0.6; g.fillRect(50, 42, f.gpu * scale, 18); g.globalAlpha = 1;
+    g.strokeStyle = text; g.setLineDash([4, 3]);
+    for (const ms of [VSYNC, VSYNC * 2]) { g.beginPath(); g.moveTo(50 + ms * scale, 8); g.lineTo(50 + ms * scale, 66); g.stroke(); }
+    g.setLineDash([]); g.fillStyle = muted;
+    g.fillText('16.7 ms', 50 + VSYNC * scale + 4, 76); g.fillText('33.3 ms', 50 + VSYNC * 2 * scale + 4, 76);
+    g.fillText('logic | draw calls | HUD' + (f.spike ? ' | SPIKE' : ''), W - 300 > 0 ? W - 300 : 0, 90);
+    // --- bottom: frame-time history
+    const top = 100, bh = H - top - 10, maxMs = 120;
+    const y = (ms) => top + bh - Math.min(ms, maxMs) / maxMs * bh;
+    g.strokeStyle = border; g.strokeRect(0.5, top + 0.5, W - 1, bh);
+    for (const ms of [VSYNC, VSYNC * 2]) { g.strokeStyle = border; g.beginPath(); g.moveTo(0, y(ms)); g.lineTo(W, y(ms)); g.stroke(); }
+    const bw = W / 240;
+    hist.forEach((h, i) => { g.fillStyle = h.shown > VSYNC + 0.1 ? bug : acc; g.fillRect(i * bw, y(h.shown), Math.max(1, bw - 0.5), top + bh - y(h.shown)); });
+    g.fillStyle = muted; g.fillText('frame time shown on screen (last 240 frames, red = missed 60 FPS)', 6, top + 14);
+    // --- stats
+    const shownArr = hist.map((h) => h.shown).sort((a, b) => a - b);
+    const avg = shownArr.reduce((s, v) => s + v, 0) / shownArr.length;
+    const p95 = shownArr[Math.floor(shownArr.length * 0.95)] || 0;
+    const big = hist.filter((h) => h.spike > 0).slice(-1)[0];
+    out.textContent = `avg ${(1000 / avg).toFixed(1)} FPS   p95 ${p95.toFixed(1)} ms   draw calls ${f.draws}   bound by ${f.bound}` +
+      (big ? `\nlast spike: ${big.why} (+${big.spike.toFixed(0)} ms)` : '\nno spikes in this window');
+    requestAnimationFrame(draw);
+  }
+  step(); requestAnimationFrame(draw);
+})();</script>
+<aside class="callout try"><p>Experiments: (1) Turn off instancing + merging: the CPU bar crosses 16.7 ms and most frames turn red, so average FPS drops towards 30–40 even with no spikes, just like the "before" measurement. (2) Turn it back on and drag pixel ratio to 2.0: now the GPU bar is the long one and the game is GPU-bound; batching more wouldn't help, lowering resolution does. (3) Turn off the light pool: average FPS barely changes but p95 and the spikes explode. That's why averages alone lie.</p></aside>
+
+<h2>Pitfalls and weak spots</h2>
+<aside class="callout bug"><ul>
+  <li><strong>Adaptive resolution can't recover on 60 Hz displays</strong> (upgrade threshold below the vsync floor); <code>onChange</code> is never used.</li>
+  <li><strong>Device detection</strong> relies on GPU-name regexes and Chromium-only <code>deviceMemory</code>.</li>
+  <li><strong>Scratch-vector aliasing</strong> (<code>prevPos</code>/<code>torpDir</code> both <code>_tmpVec</code>) is a latent bug waiting for an innocent edit.</li>
+  <li><strong>Hard-coded light budget assumptions</strong>: anything that adds a light at runtime (a new power-up glow, say) silently reintroduces recompiles. Route new lights through <code>LightPool</code> or create them at start-up.</li>
+  <li><strong>The ~3 s start-up freeze</strong> is still there.</li>
+  <li><strong>No automated performance tests</strong> in the repository: the measurement harness lived outside it, so regressions can creep back unnoticed. Even a simple "draw calls in the first wave must stay under 100" check would help.</li>
+</ul></aside>
+<aside class="callout key"><p>The checklist this game follows, useful for any WebGL game: <strong>measure first</strong>; <strong>count draw calls</strong> and batch them (instancing, merging, shared templates); <strong>never change light counts or material features at runtime</strong>; <strong>compile and upload during loading</strong>; <strong>don't allocate in the frame loop</strong> (pools, scratch objects, reused state); <strong>scale resolution</strong> to the device; <strong>keep only what's visible in GPU memory</strong>.</p></aside>
+
+<h2>Recap</h2>
+<ul>
+  <li>Budget: 16.7 ms per frame at 60 Hz; frame time ≈ max(CPU, GPU), then rounded up to vsync, so slightly-too-slow frames cost a lot. Watch p95, not just averages.</li>
+  <li><code>quality.js</code> picks HIGH/MEDIUM/LOW from GPU name, cores and memory (cached GPU info, <code>?quality=</code> override); every system reads its limits from the tier.</li>
+  <li><code>AdaptiveResolution</code> lowers the pixel ratio after sustained slowness, applying changes at calm moments.</li>
+  <li>Instanced meshes (bolts, rocks, debris, particles) and merged static meshes cut draw calls from 168 to ~75.</li>
+  <li>A fixed <code>LightPool</code> plus <code>compileAsync</code> prewarm means zero shader compiles during play.</li>
+  <li>Pools and scratch vectors avoid garbage; scratch vectors must never be stored (the enemy-laser bug).</li>
+  <li>Only two backdrops stay in GPU memory; images decode off-thread; three.js is minified; HUD and audio warm up under the menu.</li>
+</ul>
+
+<h2>Where to look next</h2>
+<ul>
+  <li><a href="03-game-loop.html">The Game Loop</a>: where <code>adaptiveRes.sample</code> and the perf overlay hook into each frame.</li>
+  <li><a href="10-visual-effects.html">Visual Effects</a>: <code>CombatVfx</code>, <code>BillboardBatch</code> and the particle shaders in depth.</li>
+  <li><a href="08-procedural-models.html">Procedural Models</a>: how the ships are built before they're merged.</li>
+  <li><a href="11-hud-and-cockpit.html">HUD &amp; Cockpit</a>: the browser-side (DOM) half of performance.</li>
+</ul>

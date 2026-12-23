@@ -1,0 +1,587 @@
+<!--
+title: Weapons & Collisions
+subtitle: How the X-Wing's beams, torpedoes and the TIEs' bolts and missiles find their targets: rays, spheres, swept segments, pooling, and what happens when something gets hit.
+minutes: 45
+-->
+<h2>What this system does</h2>
+<p>A space shooter is, underneath, a machine for answering one question thousands of times a second: <b>did this thing touch that
+thing?</b> This lesson covers every weapon in the game and the maths that decides whether it hit:</p>
+<table>
+  <thead><tr><th>Weapon</th><th>Who</th><th>Kind</th><th>Main code</th></tr></thead>
+  <tbody>
+    <tr><td>Quad laser beam</td><td>X-Wing (left mouse / Space)</td><td><a class="term" href="glossary.html#hitscan">Hitscan</a> ray, damage per second</td><td>{{ref:src/game.js|symbol=_updatePlayerBeams}}</td></tr>
+    <tr><td>Proton torpedo</td><td>X-Wing (right mouse / X / R)</td><td>Homing <a class="term" href="glossary.html#projectile">projectile</a></td><td>{{ref:src/game.js|symbol=fireTorpedo}}</td></tr>
+    <tr><td>Green blaster bolt</td><td>All TIEs</td><td>Straight projectile</td><td>{{ref:src/game.js|symbol=_updateLasers}}</td></tr>
+    <tr><td>Homing missile</td><td>Bombers and Vader (wave 4+)</td><td>Homing projectile</td><td>{{ref:src/game.js|symbol=_updateEnemyMissiles}}</td></tr>
+    <tr><td>Ramming / asteroids</td><td>Everyone</td><td>Ship-vs-object overlap</td><td><code>_updateEnemies</code>, <code>_updatePlayer</code></td></tr>
+  </tbody>
+</table>
+<p>When something <em>is</em> hit, two functions take over: {{ref:src/game.js|symbol=_damagePlayer}} (shields, hull, death) and
+{{ref:src/game.js|symbol=_destroyEnemy}} (score, explosion, power-up drop).</p>
+<aside class="callout analogy"><p>A <b>hitscan</b> weapon is a laser pointer: the moment you press the button, the dot is already on the wall.
+A <b>projectile</b> is a thrown tennis ball: it takes time to arrive, the target can move out of the way, and you have to check where the
+ball is every moment of its flight. The X-Wing has a laser pointer; the TIEs throw very fast tennis balls.</p></aside>
+
+<h2>How it connects</h2>
+<figure class="diagram"><pre class="mermaid">
+flowchart LR
+  IN["Input: mouse, Space, X/R, Tab"] --> PB["_updatePlayerBeams"]
+  IN --> FT["fireTorpedo"]
+  TG["_updateTargeting"] --> PB
+  TG --> FT
+  FT --> UT["_updateTorpedoes"]
+  UE["_updateEnemies (AI)"] --> FL["_fireEnemyLaser"]
+  UE --> FM["_fireEnemyMissile"]
+  FL --> UL["_updateLasers"]
+  FM --> UM["_updateEnemyMissiles"]
+  PB --> DE["_destroyEnemy"]
+  UT --> DE
+  UL --> DP["_damagePlayer"]
+  UM --> DP
+  UE --> DP
+  DP --> BD["_beginPlayerDeath"]
+  DE --> PU["power-up, explosion, score"]
+</pre><figcaption>Left: what starts a shot. Middle: the per-frame updaters that move shots and test hits. Right: the two "something got hit" functions.</figcaption></figure>
+<p>All of this runs inside the playing branch of the frame loop, in this order: player (which fires the beams) → targeting → enemies (which
+fire bolts) → lasers → torpedoes → missiles. See {{ref:src/game.js|find=this._updateLasers(dt);}}.</p>
+
+<h2>Collision detection in one page</h2>
+<p><b>Collision detection</b> means deciding whether two shapes overlap. Real 3D models have thousands of triangles, and testing triangles
+against triangles is expensive. Almost every game therefore cheats: each object gets a simple invisible stand-in shape. This game uses the
+simplest one there is, a <a class="term" href="glossary.html#bounding-sphere">bounding sphere</a>: a centre (the object's position) and a radius.</p>
+<p>Two spheres overlap when the distance between their centres is smaller than the sum of their radii. That's one subtraction, one length,
+one comparison. Every collision in the game is a variation of that test:</p>
+<table>
+  <thead><tr><th>What</th><th>Against</th><th>Test</th><th>Radius used</th></tr></thead>
+  <tbody>
+    <tr><td>Player beam</td><td>TIEs, asteroids</td><td>Ray vs sphere</td><td><code>hitRadius + 2</code> (boosted +4); asteroid radius (boosted +1.2)</td></tr>
+    <tr><td>Enemy bolt</td><td>Player</td><td>Swept segment vs sphere</td><td>3.6</td></tr>
+    <tr><td>Enemy bolt</td><td>Asteroids</td><td>Swept segment vs sphere</td><td>asteroid radius</td></tr>
+    <tr><td>Torpedo</td><td>TIEs</td><td>Point vs sphere</td><td><code>hitRadius + 4</code></td></tr>
+    <tr><td>Torpedo</td><td>Asteroids</td><td>Swept segment vs sphere</td><td>asteroid radius + 2.4</td></tr>
+    <tr><td>Enemy missile</td><td>Player / asteroids</td><td>Point vs sphere</td><td>4.5 / asteroid radius + 1.2</td></tr>
+    <tr><td>TIE</td><td>Player (ramming)</td><td>Point vs sphere</td><td><code>hitRadius + 3</code></td></tr>
+    <tr><td>Player</td><td>Asteroids</td><td>Point vs sphere, then push out</td><td>asteroid radius + 3.2</td></tr>
+    <tr><td>Jedi wave</td><td>TIEs, missiles, small asteroids</td><td>Sphere vs sphere</td><td>wave radius + object radius</td></tr>
+  </tbody>
+</table>
+<aside class="callout key"><p>Notice the "+ 2", "+ 4", "+ 1.8" paddings everywhere. Hit radii in games are a <b>feel</b> setting, not a physics
+fact. A bigger radius on enemies makes the player feel like a crack shot; a smaller radius on the player makes near misses feel thrilling.
+The X-Wing's 3.6-unit hit sphere is smaller than its wingspan on purpose.</p></aside>
+<h3>Broad phase vs narrow phase</h3>
+<p>Big engines split collision detection in two. The <a class="term" href="glossary.html#broad-phase">broad phase</a> quickly throws away pairs
+that are obviously far apart (using a grid, a tree, or sorted lists). The <a class="term" href="glossary.html#narrow-phase">narrow phase</a> runs the
+exact test on the few pairs that are left. This game has <b>no broad phase</b>: every bolt is tested against every asteroid, every frame.
+That's O(n·m), "n times m" work:</p>
+<ul>
+  <li>Worst case: 256 enemy bolts × 42 asteroids ≈ 10,750 segment tests, plus 256 player tests.</li>
+  <li>Typical: 20–60 bolts in flight, so about 1,000–2,500 tests. Each is a dozen multiplications. A modern CPU does that in well under a millisecond.</li>
+</ul>
+<aside class="callout why"><p><b>Why no broad phase?</b> Because the numbers are small. A spatial grid costs code, memory and time to rebuild
+every frame; for a few thousand cheap tests it can easily be <em>slower</em> than the brute-force loop. The right moment to add one is when
+profiling shows collision loops near the top, typically once you have thousands of objects (bullet-hell games, particle physics).
+The last exercise of this lesson builds one so you can measure the difference yourself.</p></aside>
+
+<h2>The X-Wing's lasers: hitscan beams</h2>
+<p>Earlier versions fired individual red bolts; the current X-Wing fires a <b>continuous beam</b> from all four wingtip cannons. Each frame
+the trigger is held, the game casts one invisible ray forward, finds the nearest thing it hits, stretches four glowing cylinders from the
+muzzles to that point, and deals damage proportional to <code>dt</code>. There is no bolt to move, so there is nothing to miss or tunnel.</p>
+<h3>Energy and overheat</h3>
+{{code:src/game.js|find=const wantsFire = this.mouseDownLeft|after=19|hl=this.laserEnergy = Math.min(100, this.laserEnergy + 34 * dt);;this.laserEnergy = Math.max(0, this.laserEnergy - 18 * dt);}}
+<ol class="annot">
+  <li>{{ln:src/game.js|find=const wantsFire = this.mouseDownLeft}} The trigger is either mouse button or Space; input handlers just set flags that are read here (see <a href="05-input-and-controls.html">Input &amp; Controls</a>).</li>
+  <li>{{ln:src/game.js|find=if (this.beamOverheated && this.laserEnergy >= 18) {}} <b>Overheat with hysteresis.</b> Once the energy hits zero
+    the guns lock (<code>beamOverheated</code>) and stay locked until energy recovers to 18, not just above zero. Without that gap the
+    beam would stutter on and off every frame at empty.</li>
+  <li>{{ln:src/game.js|find=this.laserEnergy = Math.min(100, this.laserEnergy + 34 * dt);}} Not firing: recharge 34 per second.</li>
+  <li>{{ln:src/game.js|find=this.laserEnergy = Math.max(0, this.laserEnergy - 18 * dt);}} Firing: drain 18 per second, so a full bar lasts about
+    5.5 s of continuous fire and refills from empty in about 3 s. During a Laser Boost power-up, the top of the function pins energy at 100.</li>
+</ol>
+<h3>Where the beam points</h3>
+{{code:src/game.js|find=const rayOrigin = this.playerRoot.position;|before=1|after=13|hl=if (this._forward.dot(toEnemy) > aimDotMin) {}}
+<p>The ray starts at the ship's centre and points straight ahead. If auto-aim is on (toggle with <kbd>T</kbd>) and a target is locked,
+and that target is within a narrow cone (dot product above 0.965, about 15°; 0.94 or about 20° when boosted), the ray is bent to point
+<em>exactly</em> at the target. That is "aim assist": you only need to be roughly on target. Since the beam hits instantly, there is no
+need to lead the target, which is why <code>_updateTargeting</code> sets the "lead" marker right on the target's centre.</p>
+<h3>Finding the closest hit</h3>
+{{code:src/game.js|find=// Find closest enemy or asteroid along the continuous ray|after=36|hl=const t = this._raySphereIntersect(rayOrigin, rayDir, e.mesh.position, e.hitRadius + enemyHitPad);;continue;}}
+<ol class="annot">
+  <li>{{ln:src/game.js|find=let closestDist = maxRange;}} Start with "nothing hit until 750 units" and shrink <code>closestDist</code> every time something
+    nearer is found. This "keep the minimum" loop is the standard way to find the <em>first</em> thing a ray hits.</li>
+  <li>{{ln:src/game.js|find=const t = this._raySphereIntersect(rayOrigin, rayDir, e.mesh.position, e.hitRadius + enemyHitPad);}} Each TIE
+    is a sphere of <code>hitRadius + 2</code> (boosted: + 4). <code>t</code> is the distance along the ray to where it enters that sphere, or −1 for a miss.</li>
+  <li>{{ln:src/game.js|find=const t = this._raySphereIntersect(rayOrigin, rayDir, ast.mesh.position}} Asteroids are tested with the same function, so a rock between you
+    and a TIE blocks the beam: the rock is closer, so it wins.</li>
+  <li>{{ln:src/game.js|find=if (boosted && ast.radius <= SMALL_ASTEROID_MAX_RADIUS) {}} Boosted beams vaporise small rocks and
+    <code>continue</code> without updating <code>closestDist</code>: the beam punches straight through and can still hit the TIE behind.</li>
+  <li>{{ln:src/game.js|find=const beamEnd = this._tmpVec4}} The hit point is <code>origin + direction × distance</code>; the four visible beams are
+    stretched from each muzzle to this point (<code>beamCyl.scale.set(pulse, pulse, len)</code> stretches a 1-unit cylinder to the right length).</li>
+</ol>
+<h3>The maths: ray vs sphere</h3>
+<p>This is a <a class="term" href="glossary.html#ray-sphere-intersection">ray–sphere intersection</a> test, the workhorse of the whole weapon system.</p>
+{{code:src/game.js|symbol=_raySphereIntersect}}
+<p>A ray is every point <code>origin + t·dir</code> for <code>t ≥ 0</code>. A sphere is every point at distance <code>radius</code> from
+<code>center</code>. Plug the first into the second and you get a quadratic equation in <code>t</code>. Because <code>dir</code> has length 1,
+it simplifies to the four lines you see:</p>
+<ol class="annot">
+  <li>{{ln:src/game.js|find=const oc = this._tmpVec3.copy(origin).sub(center);}} <code>oc</code>: vector from the sphere's centre to the ray's start.</li>
+  <li>{{ln:src/game.js|find=const b = oc.dot(dir);}} <code>b</code>: how far along the ray the centre lies, negated. <code>−b</code> is the distance to the
+    point on the ray closest to the centre.</li>
+  <li>{{ln:src/game.js|find=const c = oc.lengthSq() - radius * radius;}} <code>c</code>: negative if the origin is <em>inside</em> the sphere.</li>
+  <li>{{ln:src/game.js|find=const disc = b * b - c;}} The <b>discriminant</b>. Negative means the ray's line passes the sphere entirely: miss.</li>
+  <li>{{ln:src/game.js|find=const t = -b - Math.sqrt(disc);}} The nearer of the two crossing points (entry). If it is ahead of us (≥ 0), that's the hit.</li>
+  <li>{{ln:src/game.js|find=const t2 = -b + Math.sqrt(disc);}} Otherwise we may be <em>inside</em> the sphere: the far crossing (exit) is ahead, so report it.
+    If both are behind us, the sphere is behind the ray: −1.</li>
+</ol>
+<p>Drag the sphere and turn the ray to see every case, with the same formula:</p>
+<div class="viz" id="ray-viz">
+  <canvas width="800" height="300"></canvas>
+  <div class="controls">
+    <label>Ray angle <input data-k="ang" type="range" min="-40" max="40" step="1" value="4"><output>4</output>°</label>
+    <label>Sphere radius <input data-k="rad" type="range" min="10" max="120" step="1" value="55"><output>55</output></label>
+    <span>Drag the circle (it can swallow the ray's origin).</span>
+  </div>
+  <div class="readout"></div>
+</div>
+<script>(function(){
+  const root = document.getElementById('ray-viz');
+  const c = root.querySelector('canvas'); const ctx = c.getContext('2d');
+  const col = (v) => (window.Academy ? Academy.css(v) : '') || '#888';
+  const q = (k) => root.querySelector('[data-k="' + k + '"]');
+  root.querySelectorAll('input[type=range]').forEach(function (inp) {
+    const out = inp.nextElementSibling; const upd = function () { out.textContent = inp.value; draw(); };
+    inp.addEventListener('input', upd); out.textContent = inp.value;
+  });
+  const readout = root.querySelector('.readout');
+  const W = c.width, H = c.height, O = { x: 70, y: 150 };
+  const C = { x: 470, y: 175 };
+  let dragging = false;
+  function toCanvas(e) { const r = c.getBoundingClientRect(); return { x: (e.clientX - r.left) * W / r.width, y: (e.clientY - r.top) * H / r.height }; }
+  c.addEventListener('pointerdown', function (e) { const p = toCanvas(e); if (Math.hypot(p.x - C.x, p.y - C.y) < +q('rad').value + 10) { dragging = true; c.setPointerCapture(e.pointerId); } });
+  c.addEventListener('pointermove', function (e) { if (!dragging) return; const p = toCanvas(e); C.x = Math.max(0, Math.min(W, p.x)); C.y = Math.max(0, Math.min(H, p.y)); draw(); });
+  c.addEventListener('pointerup', function () { dragging = false; });
+  function dot(x, y, r, color) { ctx.fillStyle = color; ctx.beginPath(); ctx.arc(x, y, r, 0, 6.283); ctx.fill(); }
+  function draw() {
+    const a = +q('ang').value * Math.PI / 180, R = +q('rad').value;
+    const d = { x: Math.cos(a), y: Math.sin(a) };
+    const ocx = O.x - C.x, ocy = O.y - C.y;
+    const b = ocx * d.x + ocy * d.y, cc = ocx * ocx + ocy * ocy - R * R, disc = b * b - cc;
+    let t1 = NaN, t2 = NaN, result = -1, why;
+    if (disc < 0) why = 'disc < 0: the ray line misses the sphere -> return -1';
+    else {
+      t1 = -b - Math.sqrt(disc); t2 = -b + Math.sqrt(disc);
+      if (t1 >= 0) { result = t1; why = 't1 >= 0: hit on the way in -> return t1'; }
+      else if (t2 >= 0) { result = t2; why = 't1 < 0 but t2 >= 0: origin is INSIDE the sphere -> return t2 (exit point)'; }
+      else why = 'both behind the origin: sphere is behind the ray -> return -1';
+    }
+    ctx.fillStyle = col('--code-bg'); ctx.fillRect(0, 0, W, H);
+    ctx.lineWidth = 2; ctx.strokeStyle = col('--accent-2');
+    ctx.fillStyle = result >= 0 ? 'rgba(127,127,127,0.12)' : 'rgba(127,127,127,0.06)';
+    ctx.beginPath(); ctx.arc(C.x, C.y, R, 0, 6.283); ctx.fill(); ctx.stroke();
+    dot(C.x, C.y, 3, col('--accent-2'));
+    ctx.strokeStyle = col('--accent'); ctx.beginPath(); ctx.moveTo(O.x, O.y); ctx.lineTo(O.x + d.x * 1000, O.y + d.y * 1000); ctx.stroke();
+    dot(O.x, O.y, 5, col('--accent'));
+    ctx.fillStyle = col('--text'); ctx.font = '12px sans-serif'; ctx.fillText('origin', O.x - 18, O.y - 10);
+    const fx = O.x - b * d.x, fy = O.y - b * d.y; // closest point on the ray line (t = -b)
+    ctx.setLineDash([4, 4]); ctx.strokeStyle = col('--muted'); ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(fx, fy); ctx.lineTo(C.x, C.y); ctx.stroke(); ctx.setLineDash([]);
+    dot(fx, fy, 3, col('--muted')); ctx.fillStyle = col('--muted'); ctx.fillText('t = -b', fx + 5, fy - 6);
+    if (disc >= 0) {
+      dot(O.x + d.x * t1, O.y + d.y * t1, 5, t1 >= 0 ? col('--try') : col('--muted'));
+      dot(O.x + d.x * t2, O.y + d.y * t2, 5, t1 < 0 && t2 >= 0 ? col('--try') : col('--muted'));
+      ctx.fillStyle = col('--text');
+      ctx.fillText('t1', O.x + d.x * t1 - 6, O.y + d.y * t1 + 18); ctx.fillText('t2', O.x + d.x * t2 - 6, O.y + d.y * t2 + 18);
+    }
+    if (result >= 0) { ctx.strokeStyle = col('--bug'); ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(O.x + d.x * result, O.y + d.y * result, 9, 0, 6.283); ctx.stroke(); }
+    const f = (v) => (isNaN(v) ? '-' : v.toFixed(1));
+    readout.textContent = 'b = oc·dir = ' + f(b) + '    c = |oc|² - r² = ' + f(cc) + '    disc = b² - c = ' + f(disc) +
+      '\nt1 = ' + f(t1) + '    t2 = ' + f(t2) + '    returns ' + (result >= 0 ? result.toFixed(1) : '-1') + '\n' + why;
+  }
+  draw();
+  if (window.Academy && Academy.onTheme) Academy.onTheme(function () { setTimeout(draw, 0); });
+})();</script>
+<aside class="callout warn"><p>The simplified formula is only correct when <code>dir</code> has length 1 (the full quadratic has an
+<code>a = dir·dir</code> term that was dropped). Every caller in the game passes a normalised direction, but nothing enforces it. If you ever
+call <code>_raySphereIntersect</code> with an unnormalised vector, you'll get wrong distances and no error. A short comment or an
+<code>assert</code> would protect future-you. Also note it writes into <code>this._tmpVec3</code>: don't pass <code>_tmpVec3</code> in as an argument.</p></aside>
+<h3>Damage over time</h3>
+{{code:src/game.js|find=// Impact flare, sparks, and continuous DPS|after=18|hl=enemy.hp -= dps * dt;}}
+<p>A beam has no "shots", so damage is a rate: 105 <a class="term" href="glossary.html#hit-points">hp</a> per second (315 when boosted),
+multiplied by <code>dt</code> every frame. A wave-1 fighter (40 hp) melts in 0.38 s of steady contact; a bomber (115 hp) in about 1.1 s.
+<code>_getWeaponDamageScale</code> ({{ref:src/game.js|symbol=_getWeaponDamageScale}}) adds 8% every five waves (capped at +64%) so your
+guns keep up with tougher TIEs. Because the damage is multiplied by <code>dt</code>, it is
+<a class="term" href="glossary.html#frame-rate-independence">frame-rate independent</a>: one second of beam does the same damage at 30 and 144 fps.
+The spark and sound effects use their own small countdown timers for the same reason.</p>
+<aside class="callout alt"><p><b>Hitscan vs projectiles for the player.</b> Hitscan is precise, cheap, and immune to tunnelling, and with
+aim assist it feels great with a mouse. Its downside is that there is no travel time to judge, so no skill in leading targets, and no visible
+bolt for enemies to dodge. The TIEs use projectiles precisely so <em>you</em> can dodge. Many games mix both exactly like this: hitscan for
+the player's primary weapon, projectiles for enemies and heavy weapons.</p></aside>
+
+<h2>Target lock</h2>
+<p>Two features depend on which TIE is "locked": beam aim assist and torpedo homing. {{ref:src/game.js|symbol=_updateTargeting}} picks it.</p>
+{{code:src/game.js|find=let best = this.enemies.includes|after=16|hl=const score = dot * 2.2 - dist * 0.0012;}}
+<ol class="annot">
+  <li>{{ln:src/game.js|find=let best = this.enemies.includes}} Keep the current target if it still exists and isn't EMP'd. But once
+    the manual-target timer has expired, re-pick anyway.</li>
+  <li>{{ln:src/game.js|find=const score = dot * 2.2 - dist * 0.0012;}} <b>A scoring function.</b> Every enemy is scored: "how centred is it"
+    (dot product with your nose, −1..1, weighted 2.2) minus "how far is it" (0.0012 per unit). A TIE dead ahead at 500 units scores 1.6;
+    one 30° off at 100 units scores 1.79. Tuning two weights is much easier than writing a tangle of <code>if</code>s.</li>
+  <li>{{ln:src/game.js|find=const inLockCone =}} Lock progress fills at 2.1 per second while the target is within ~25° (dot &gt; 0.90) and
+    580 units, and drains slowly otherwise. Torpedoes only home if progress is at least 0.6.</li>
+  <li>{{ln:src/game.js|find=this.manualTargetTimer = 5.0;}} <kbd>Tab</kbd> calls {{ref:src/game.js|symbol=_cycleTarget}}, which picks the next
+    enemy in the array and pins it for 5 seconds before auto-targeting takes over again.</li>
+</ol>
+
+<h2>Enemy blaster bolts: pooled projectiles</h2>
+<p>TIE bolts are real projectiles: they have a position, a velocity and a lifetime, and they move every frame. With up to 16 ships firing
+bursts, dozens can be in flight at once. Two performance techniques keep them cheap.</p>
+<h3>One mesh for every bolt (instancing)</h3>
+{{code:src/game.js|find=// All enemy laser bolts share one InstancedMesh|after=5}}
+<p>Each bolt is <em>not</em> its own Three.js object. Instead, one <a class="term" href="glossary.html#instanced-mesh">InstancedMesh</a> holds up to
+<code>ENEMY_LASER_CAPACITY</code> (256) copies of the bolt shape, each with its own transform matrix. The GPU draws all of them in one
+<a class="term" href="glossary.html#draw-call">draw call</a>. The bolts themselves are plain records in <code>this.lasers</code>:
+<code>{ pos, quat, vel, harmless, damage, life }</code>. After moving them, {{ref:src/game.js|symbol=_syncLaserInstances}} copies each record into the
+instanced mesh:</p>
+{{code:src/game.js|symbol=_syncLaserInstances}}
+<p><code>compose(pos, quat, scale)</code> builds a 4×4 matrix from position, rotation and scale; <code>setMatrixAt(i, m)</code> writes it into slot
+<code>i</code>; setting <code>count = n</code> tells the GPU to draw only the first <code>n</code> slots; <code>needsUpdate = true</code> re-uploads the
+matrices. <code>frustumCulled = false</code> is required because Three.js would otherwise judge visibility by the bounding sphere of the
+<em>original</em> geometry at the mesh's origin, and cull bolts that are on screen.</p>
+<aside class="callout why"><p><b>Why it's done this way.</b> In the original code, every bolt was a separate <code>Mesh</code> added to and removed
+from the scene: dozens of draw calls and scene-graph changes per second. The performance pass moved bolts to plain records + one instanced
+mesh, which is both faster to draw and creates no Three.js objects while playing. This is a form of
+<a class="term" href="glossary.html#object-pool">object pooling</a>: a fixed block of slots, reused forever. The <code>capacity</code> check in
+{{ref:src/game.js|find=if (this.lasers.length >= ENEMY_LASER_CAPACITY) return;}} simply drops shots if the pool is full.</p></aside>
+<h3>Moving bolts and the swept test</h3>
+{{code:src/game.js|symbol=_updateLasers|hl=prevPos.copy(l.pos);;if (this._distSqPointToSegment(this.playerRoot.position, prevPos, l.pos) <= 3.6 * 3.6) {;this._syncLaserInstances();}}
+<ol class="annot">
+  <li>{{ln:src/game.js|find=for (let i = this.lasers.length - 1; i >= 0; i--) {}} Loop <b>backwards</b> so <code>splice(i, 1)</code> doesn't skip the next bolt.</li>
+  <li>{{ln:src/game.js|find=prevPos.copy(l.pos);}} Remember where the bolt <em>was</em>, then move it by <code>vel × dt</code>. Now the bolt covered the segment
+    <code>prevPos → pos</code> during this frame.</li>
+  <li>{{ln:src/game.js|find=if (!remove && l.isPlayer) {}} A branch for <em>player</em> bolts hitting enemies. Since the X-Wing switched to hitscan
+    beams, nothing creates a laser with <code>isPlayer: true</code>: this is <a class="term" href="glossary.html#dead-code">dead code</a> left over from
+    the old weapon.</li>
+  <li>{{ln:src/game.js|find=else if (!remove && !l.isPlayer && !l.harmless) {}} Enemy bolts only hurt you if they aren't <code>harmless</code>
+    (the off-screen fairness rule from <a href="06-enemies-and-ai.html">Enemies &amp; AI</a>).</li>
+  <li>{{ln:src/game.js|find=if (this._distSqPointToSegment(this.playerRoot.position, prevPos, l.pos) <= 3.6 * 3.6) {}} <b>The swept test.</b> Instead of asking
+    "is the bolt inside the player's sphere <em>now</em>?", ask "did the segment it travelled this frame pass within 3.6 units of the player's centre?".
+    Comparing squared distances avoids a square root.</li>
+  <li>{{ln:src/game.js|find=if (this._distSqPointToSegment(ast.mesh.position, prevPos, l.pos) <= ast.radius * ast.radius) {}} Same swept test against every
+    asteroid. Harmless bolts still splash on rocks, so they look real.</li>
+  <li>{{ln:src/game.js|find=this._syncLaserInstances();}} Finally, push all surviving bolts to the GPU.</li>
+</ol>
+{{code:src/game.js|symbol=_distSqPointToSegment}}
+<p>This is the classic "closest point on a segment" calculation: project <code>p</code> onto the line through <code>a</code> and <code>b</code>
+(<code>t = (ap · ab) / |ab|²</code>), clamp <code>t</code> to 0..1 so the point stays on the segment, and measure the distance to that closest point.
+The <code>abLenSq &lt; 1e-6</code> guard handles a bolt that didn't move (e.g. <code>dt</code> = 0).</p>
+
+<h2>Tunnelling: why the swept test matters</h2>
+<p><a class="term" href="glossary.html#tunnelling">Tunnelling</a> is when a fast object passes completely through a thin target between two
+frames, so a "where is it now?" check never sees the overlap. Do the maths with this game's numbers: TIE bolts fly at 235–330 units per second.
+At 60 fps (<code>dt</code> ≈ 0.0167 s) that's 4–5.5 units per frame; when the game is struggling and <code>dt</code> hits its 0.05 s clamp,
+it's 12–16.5 units per frame. The player's hit sphere is only 7.2 units across. A point check would miss a large fraction of real hits, and
+<em>more</em> of them on slow computers. The <a class="term" href="glossary.html#swept-collision">swept test</a> catches every one.</p>
+<div class="viz" id="tunnel-viz">
+  <canvas width="800" height="260"></canvas>
+  <div class="controls">
+    <label>Bolt speed <input data-k="speed" type="range" min="100" max="600" step="5" value="280"><output>280</output></label>
+    <label>Frame time (ms) <input data-k="dt" type="range" min="4" max="50" step="1" value="17"><output>17</output></label>
+    <label><input type="radio" name="tun-mode" value="point" checked> Point check</label>
+    <label><input type="radio" name="tun-mode" value="swept"> Swept segment check</label>
+    <button type="button" data-k="batch">Fire 2,000 test shots</button>
+  </div>
+  <div class="readout"></div>
+</div>
+<script>(function(){
+  const root = document.getElementById('tunnel-viz');
+  const c = root.querySelector('canvas'); const ctx = c.getContext('2d');
+  const col = (v) => (window.Academy ? Academy.css(v) : '') || '#888';
+  const q = (k) => root.querySelector('[data-k="' + k + '"]');
+  root.querySelectorAll('input[type=range]').forEach(function (inp) {
+    const out = inp.nextElementSibling; const upd = function () { out.textContent = inp.value; };
+    inp.addEventListener('input', upd); upd();
+  });
+  const readout = root.querySelector('.readout');
+  const W = c.width, H = c.height, S = 6; // px per world unit
+  const TX = 80, R = 3.6, LANE = 130;      // target x (units), player hit radius, lane length
+  const mode = () => root.querySelector('input[name="tun-mode"]:checked').value;
+  function stepLen() { return +q('speed').value * (+q('dt').value / 1000); }
+  function distSqPointToSegment(px, py, ax, ay, bx, by) {
+    const abx = bx - ax, aby = by - ay, ll = abx * abx + aby * aby;
+    let t = ll < 1e-6 ? 0 : ((px - ax) * abx + (py - ay) * aby) / ll; t = Math.max(0, Math.min(1, t));
+    const cx = ax + abx * t - px, cy = ay + aby * t - py; return cx * cx + cy * cy;
+  }
+  function detect(m, prev, cur, off) {
+    if (m === 'point') return (cur - TX) * (cur - TX) + off * off <= R * R;
+    return distSqPointToSegment(TX, 0, prev, off, cur, off) <= R * R;
+  }
+  let shot, fired = 0, caught = 0, hold = 0, batchText = '';
+  function newShot() {
+    const s = stepLen();
+    shot = { off: (Math.random() * 2 - 1) * 3.4, xs: [-Math.random() * s], done: false, hit: false };
+  }
+  newShot();
+  q('batch').addEventListener('click', function () {
+    const s = stepLen(); let p = 0, w = 0; const N = 2000;
+    for (let i = 0; i < N; i++) {
+      const off = (Math.random() * 2 - 1) * 3.4; let x = -Math.random() * s, hp = false, hs = false;
+      while (x < LANE) { const nx = x + s; if (!hp && detect('point', x, nx, off)) hp = true; if (!hs && detect('swept', x, nx, off)) hs = true; x = nx; }
+      if (hp) p++; if (hs) w++;
+    }
+    batchText = '\nBatch of ' + N + ' shots at ' + s.toFixed(1) + ' units/frame: point check caught ' + (100 * p / N).toFixed(1) + '%, swept check caught ' + (100 * w / N).toFixed(1) + '%';
+  });
+  root.querySelectorAll('input').forEach(function (i) { i.addEventListener('input', function () { fired = 0; caught = 0; newShot(); }); });
+  let acc = 0, last = performance.now(), visible = true;
+  if ('IntersectionObserver' in window) new IntersectionObserver(function (es) { visible = es[0].isIntersecting; }).observe(c);
+  function tick() {
+    if (shot.done) { hold -= 1; if (hold <= 0) newShot(); return; }
+    const s = stepLen(), xs = shot.xs, prev = xs[xs.length - 1], cur = prev + s;
+    xs.push(cur);
+    if (detect(mode(), prev, cur, shot.off)) { shot.hit = true; shot.done = true; fired++; caught++; hold = 4; }
+    else if (cur > LANE) { shot.done = true; fired++; hold = 4; }
+  }
+  function draw() {
+    const m = mode(), s = stepLen(), cy = H / 2, X = (x) => 40 + x * S, Y = (y) => cy + y * S;
+    ctx.fillStyle = col('--code-bg'); ctx.fillRect(0, 0, W, H);
+    ctx.strokeStyle = col('--border'); ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(X(0), Y(0)); ctx.lineTo(X(LANE), Y(0)); ctx.stroke();
+    ctx.fillStyle = shot.done && shot.hit ? col('--try') : 'rgba(127,127,127,0.18)';
+    ctx.strokeStyle = col('--accent-2'); ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(X(TX), Y(0), R * S, 0, 6.283); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = col('--text'); ctx.font = '12px sans-serif'; ctx.fillText('player hit sphere (r = 3.6)', X(TX) - 70, Y(0) - R * S - 8);
+    const xs = shot.xs;
+    if (m === 'swept') {
+      ctx.strokeStyle = col('--accent'); ctx.lineWidth = 2; ctx.beginPath();
+      for (let i = 0; i < xs.length; i++) { const x = Math.min(xs[i], LANE + 5); if (i === 0) ctx.moveTo(X(x), Y(shot.off)); else ctx.lineTo(X(x), Y(shot.off)); }
+      ctx.stroke();
+    }
+    for (let i = 0; i < xs.length; i++) {
+      if (xs[i] > LANE + 5) continue;
+      ctx.fillStyle = i === xs.length - 1 ? col('--bug') : col('--muted');
+      ctx.beginPath(); ctx.arc(X(xs[i]), Y(shot.off), i === xs.length - 1 ? 5 : 3, 0, 6.283); ctx.fill();
+    }
+    if (shot.done) {
+      ctx.fillStyle = shot.hit ? col('--try') : col('--bug'); ctx.font = 'bold 15px sans-serif';
+      ctx.fillText(shot.hit ? 'HIT DETECTED' : 'MISSED: the bolt tunnelled through', X(TX) - 90, H - 18);
+    }
+    readout.textContent = 'Step per frame = speed × dt = ' + s.toFixed(1) + ' units   (target diameter 7.2)   mode: ' + m +
+      '\nEvery shot really passes through the sphere. Detected ' + caught + ' of ' + fired + (fired ? ' (' + (100 * caught / fired).toFixed(0) + '%)' : '') + batchText;
+  }
+  function frame(now) {
+    const el = now - last; last = now;
+    if (visible) { acc += el; while (acc > 220) { acc -= 220; tick(); } draw(); } else acc = 0;
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+})();</script>
+<aside class="callout try"><p>Leave "Point check" selected and set the frame time to 50 ms (the game's <code>dt</code> clamp) and speed to
+330 (wave-10 bolts): most hits vanish. Click <b>Fire 2,000 test shots</b> to see the numbers. Then switch to "Swept segment check": 100%,
+at any speed. In the game, set <code>3.6 * 3.6</code> in {{ref:src/game.js|find=<= 3.6 * 3.6) {}} to <code>1 * 1</code> to feel how a
+tiny hit sphere changes the fight (and set it back!).</p></aside>
+<aside class="callout alt"><p><b>Other answers to tunnelling.</b> (1) <b>Sub-stepping</b>: move fast objects in several small steps per frame
+(simple, but multiplies the cost). (2) <b>Continuous collision detection (CCD)</b> in physics engines such as Rapier, Cannon-es or Ammo.js:
+the general, expensive version of the swept test. (3) <b>Make it hitscan</b>, as the X-Wing does. (4) <b>Fixed timestep</b>
+(see <a href="03-game-loop.html">The Game Loop</a>) bounds the step length but doesn't remove the problem for very fast bullets.
+A segment-vs-sphere test is the sweet spot for small fast bullets against round-ish targets.</p></aside>
+
+<h2>Proton torpedoes: homing projectiles</h2>
+{{code:src/game.js|symbol=fireTorpedo|hl=const rig = this._torpedoRigs.pop();const target = this.lockProgress >= 0.6}}
+<ol class="annot">
+  <li>{{ln:src/game.js|find=if (this.torpedoes <= 0}} Ammo and a 0.65 s cooldown. You carry six;
+    one regenerates every 3.5 s (in <code>_updatePlayer</code>) and torpedo power-ups add two.</li>
+  <li>{{ln:src/game.js|find=const rig = this._torpedoRigs.pop()}} <b>Pooling, the classic way.</b> Four torpedo "rigs" (core sphere, glowing
+    sprites, ribbon trail; built by {{ref:src/fx.js|symbol=createTorpedoRig}}) are created at start-up. Firing pops one off the pool; a new one is
+    created only if all are in use. When a torpedo ends, {{ref:src/game.js|symbol=_releaseTorpedoRig}} hides it and pushes it back.</li>
+  <li>{{ln:src/game.js|find=const target = this.lockProgress >= 0.6}} Only a solid lock (≥ 60%) gives the torpedo a target. Otherwise it flies straight.</li>
+  <li>{{ln:src/game.js|find=damage: Math.round(140 * this._getWeaponDamageScale())}} 140 damage: one-shots any fighter, interceptor or early
+    bomber, but not Vader (290+ hp).</li>
+</ol>
+{{code:src/game.js|find=// Homing steering|after=6|hl=curDir.lerp(desired, Math.min(1, dt * 5.2)).normalize();}}
+<p><a class="term" href="glossary.html#homing">Homing</a> is the same "turn part of the way" trick as the TIE AI, but on a direction vector instead of a quaternion: blend the current
+direction toward the target direction by <code>dt × 5.2</code> (about five times the turn eagerness of a TIE fighter), re-normalise,
+and set the speed to 195. A torpedo without a target keeps its launch speed of 175. If the target dies, <code>enemies.includes</code> fails and the
+torpedo just continues straight.</p>
+{{code:src/game.js|find=let hit = t.life <= 0;|after=13}}
+<p>Torpedo vs TIE is a plain point-in-sphere test with a generous <code>hitRadius + 4</code> (about 9–10 units). At 195 units per second the
+torpedo moves 3.3 units per 60-fps frame, so a direct hit can't tunnel. Torpedo vs asteroid, below, uses the swept test.</p>
+{{code:src/game.js|find=// Meteoroid collision: destroy small ones|after=24|hl=this._deflectAsteroid(ast, torpDir, 44, t.mesh.position);}}
+<p>Small rocks (radius ≤ 10.5) shatter; big ones get shoved by {{ref:src/game.js|symbol=_deflectAsteroid}}:</p>
+{{code:src/game.js|symbol=_deflectAsteroid}}
+<p>This is a tiny piece of fake physics. <code>massScale = 10 / radius</code> makes big rocks move less (bigger means heavier). The push direction
+is mostly along the shot, plus a bit away from the impact point (so an off-centre hit nudges the rock sideways). Speed is capped at 75, and a
+random tumble is added. The asteroid's movement itself is applied elsewhere (<a href="09-environment-and-sky.html">Environment &amp; Sky</a>).
+The player's beam calls the same function every frame with an impulse multiplied by <code>dt</code>, so holding the beam on a rock slowly pushes it.</p>
+
+<h2>Enemy missiles</h2>
+{{code:src/game.js|find=// Gentle homing steering|after=6}}
+<p>Missiles use the same homing recipe with a much lazier turn (<code>dt × 1.35</code>) and a slow speed (86–108), so boosting or a hard turn
+shakes them off. Their meshes come from a simple pool via {{ref:src/game.js|symbol=_acquirePooled}} /
+{{ref:src/game.js|symbol=_releasePooled}}: hide instead of delete, reuse on the next launch.</p>
+{{code:src/game.js|find=let remove = m.life <= 0;|after=16}}
+<p>Hits are point-in-sphere: within 4.5 units of the player, or inside an asteroid (+1.2). At 108 units per second and a worst-case 0.05 s frame
+the step is 5.4 units, smaller than the 9-unit sphere, so tunnelling isn't a practical risk here.</p>
+<aside class="callout note"><p>The exhaust trail is a nice example of fixing frame-rate dependence: sparks are emitted at a fixed rate
+(<code>trailAcc += dt * 42</code>, emit one per whole unit) instead of "on 70% of frames", which used to produce 2.4× more particles at 144 Hz
+(the code comment says so).</p></aside>
+
+<h2>Taking damage: shields, hull and death</h2>
+{{code:src/game.js|symbol=_damagePlayer|hl=this.shieldRegenDelay = 3.6;;const absorbed = Math.min(this.shield, amount);;const leftover = amount - absorbed;}}
+<ol class="annot">
+  <li>{{ln:src/game.js|find=_damagePlayer(amount, hitPos = null) {}} Guard: no damage outside <code>'playing'</code> mode or during the
+    2.5 s grace period after "Continue".</li>
+  <li>{{ln:src/game.js|find=this.shieldFx.hit(hitPos, 1.25);}} <b>Jedi <a class="term" href="glossary.html#invulnerability">invulnerability</a>.</b>
+    After a Jedi blast, every hit just flashes the shield bubble and does nothing until the next wave.</li>
+  <li>{{ln:src/game.js|find=this.shieldRegenDelay = 3.6;}} Any hit pauses shield regeneration for 3.6 s. The regen itself (7.5 per second) lives in
+    {{ref:src/game.js|find=if (this.shieldRegenDelay > 0) {}}. This "recharge only after you stop taking hits" rule (made famous by Halo) rewards
+    breaking off from a fight.</li>
+  <li>{{ln:src/game.js|find=const absorbed = Math.min(this.shield, amount);}} <b>Shield first, hull second.</b> The shield absorbs as much as it has;
+    any leftover goes to the hull. A 30-damage hit with 20 shield left: shield → 0, hull −10.</li>
+  <li>{{ln:src/game.js|find=if (hadShield) this.shieldFx.hit(hitPos}} The <code>ShieldBubble</code> (from <code>src/fx.js</code>) lights up at the
+    impact direction, brighter for bigger hits. Hull hits shake the camera harder (0.9 vs 0.5) so you <em>feel</em> the difference.</li>
+  <li>{{ln:src/game.js|find=this._beginPlayerDeath();}} Hull at zero: death.</li>
+</ol>
+{{code:src/game.js|symbol=_beginPlayerDeath|max=12}}
+<p>Death is a short state of its own: <code>mode = 'dying'</code>, a big explosion, the X-Wing hidden, controls cleared, and
+<code>_deathTimer = 0.5</code>. The world keeps updating during those half-second (TIEs fly, the blast plays), then the frame loop calls
+<code>_gameOver()</code>. Making death a <em>transition</em> rather than an instant screen swap is a small touch with a big payoff in game feel.</p>
+<h3>Bumping into asteroids</h3>
+{{code:src/game.js|find=// Asteroid collision check|after=9}}
+<p>If the X-Wing's centre gets within <code>radius + 3.2</code> of a rock, it is <b>pushed out</b> to <code>radius + 3.8</code> along the line from
+the rock's centre, and takes 18 damage. Pushing out (called <a class="term" href="glossary.html#collision-resolution">collision resolution</a>) is what stops the same overlap from being detected
+again next frame. Compare this with ramming a TIE (previous lesson), where nothing separates the ships and damage repeats every frame.</p>
+
+<h2>Destroying an enemy</h2>
+{{code:src/game.js|symbol=_destroyEnemy|hl=this.scene.remove(e.mesh);;this.enemies.splice(index, 1);}}
+<ol class="annot">
+  <li>{{ln:src/game.js|find=this.score += e.score;}} Score and kills go up; a new high score is written to
+    <a class="term" href="glossary.html#localstorage">localStorage</a> immediately (synchronous, but small; it happens at most once per kill).</li>
+  <li>{{ln:src/game.js|find=const scale = e.variant === 'vader' ? 2.2}} Bigger ships, bigger explosion, louder sound, more camera shake.
+    <code>blueBlast</code> gives the Force-blue explosion for Jedi kills and boosted-laser kills.</li>
+  <li>{{ln:src/game.js|find=// Drop random powerups}} Bombers and Vader always drop a <a class="term" href="glossary.html#power-up">power-up</a>; others 32% of
+    the time. Type odds: 45% shield, 35% torpedoes, 20% laser boost.</li>
+  <li>{{ln:src/game.js|find=// TIE geometry/materials are shared per variant}} TIE geometry and materials are shared by every ship of the same variant, so
+    removing the ship from the scene is enough; disposing them would break every other TIE.</li>
+</ol>
+<aside class="callout warn"><p><code>_destroyEnemy</code> is called from inside other loops (<code>_updateEnemies</code>, <code>_updateTorpedoes</code>,
+<code>_updatePlayerBeams</code>) and it <code>splice</code>s <code>this.enemies</code>. That's safe only because those loops either iterate backwards
+or <code>break</code> right after. If you ever add a forward <code>for</code> loop over enemies that can kill one, you'll silently skip the next enemy.</p></aside>
+
+<h2>Try it: instanced, pooled bolts with swept hits</h2>
+<p>This live demo rebuilds the enemy-bolt system in miniature: plain records in an array, one <code>InstancedMesh</code> with capacity 256 drawn in
+a single draw call, the game's bolt speed (235), lifetime (2.2 s), spread (8.5 × 2) and player hit radius (3.6), and the same swept test.
+Edit <code>SPREAD</code>, or replace the swept test with a point test, and watch the hit counter.</p>
+<div class="demo" data-title="Instanced enemy bolts" data-height="320"><textarea class="demo-code" spellcheck="false">
+import * as THREE from 'three';
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setSize(innerWidth, innerHeight);
+document.body.appendChild(renderer.domElement);
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.1, 600);
+camera.position.set(0, 60, 150); camera.lookAt(0, 0, 0);
+const target = new THREE.Mesh(new THREE.SphereGeometry(3.6, 20, 14), new THREE.MeshBasicMaterial({ color: 0x3399ff, wireframe: true }));
+scene.add(target);
+const CAPACITY = 256, SPEED = 235, SPREAD = 8.5 * 2.0;
+const geo = new THREE.CylinderGeometry(0.42, 0.42, 10.2, 6).rotateX(Math.PI / 2);
+const bolts = new THREE.InstancedMesh(geo, new THREE.MeshBasicMaterial({ color: 0x2bff4f }), CAPACITY);
+bolts.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+bolts.frustumCulled = false;
+bolts.count = 0;
+scene.add(bolts);
+const lasers = [];
+const zNeg = new THREE.Vector3(0, 0, -1), ONE = new THREE.Vector3(1, 1, 1), m = new THREE.Matrix4();
+const prev = new THREE.Vector3(), ab = new THREE.Vector3(), ap = new THREE.Vector3();
+let shots = 0, hits = 0, fireTimer = 0, flash = 0;
+const info = document.body.appendChild(document.createElement('div'));
+info.style.cssText = 'position:fixed;left:8px;top:8px;color:#cfe;font:13px monospace';
+function fire() {
+  if (lasers.length >= CAPACITY) return;
+  const a = Math.random() * Math.PI * 2;
+  const pos = new THREE.Vector3(Math.cos(a) * 200, (Math.random() - 0.5) * 60, Math.sin(a) * 200);
+  const aim = new THREE.Vector3((Math.random() - 0.5) * SPREAD, (Math.random() - 0.5) * SPREAD, (Math.random() - 0.5) * SPREAD);
+  const dir = aim.sub(pos).normalize();
+  lasers.push({ pos, quat: new THREE.Quaternion().setFromUnitVectors(zNeg, dir), vel: dir.clone().multiplyScalar(SPEED), life: 2.2 });
+  shots++;
+}
+function distSqPointToSegment(p, a, b) {
+  ab.copy(b).sub(a); ap.copy(p).sub(a);
+  const len = ab.lengthSq();
+  if (len &lt; 1e-6) return ap.lengthSq();
+  const t = THREE.MathUtils.clamp(ap.dot(ab) / len, 0, 1);
+  return p.distanceToSquared(ab.multiplyScalar(t).add(a));
+}
+const clock = new THREE.Clock();
+renderer.setAnimationLoop(() => {
+  const dt = Math.min(clock.getDelta(), 0.05);
+  fireTimer -= dt;
+  while (fireTimer &lt;= 0) { fire(); fireTimer += 0.04; }
+  for (let i = lasers.length - 1; i >= 0; i--) {
+    const l = lasers[i];
+    l.life -= dt;
+    prev.copy(l.pos);
+    l.pos.addScaledVector(l.vel, dt);
+    let remove = l.life &lt;= 0;
+    if (!remove &amp;&amp; distSqPointToSegment(target.position, prev, l.pos) &lt;= 3.6 * 3.6) { hits++; flash = 1; remove = true; }
+    if (remove) lasers.splice(i, 1);
+  }
+  for (let i = 0; i &lt; lasers.length; i++) { m.compose(lasers[i].pos, lasers[i].quat, ONE); bolts.setMatrixAt(i, m); }
+  bolts.count = lasers.length;
+  bolts.instanceMatrix.needsUpdate = true;
+  flash = Math.max(0, flash - dt * 4);
+  target.material.color.setRGB(0.2 + flash * 0.8, 0.6 + flash * 0.4, 1 - flash * 0.7);
+  info.textContent = 'bolts in flight: ' + lasers.length + '  shots: ' + shots + '  hits: ' + hits + ' (' + (100 * hits / Math.max(1, shots)).toFixed(1) + '%)  draw calls: ' + renderer.info.render.calls;
+  renderer.render(scene, camera);
+});
+</textarea></div>
+<aside class="callout try"><p>In the demo: (1) set <code>SPREAD = 0</code> and almost every bolt hits; (2) change the hit test to
+<code>l.pos.distanceToSquared(target.position) &lt;= 3.6 * 3.6</code> (a point test) and watch the hit rate drop; (3) notice the
+"draw calls" counter stays at 2 (the sphere plus all the bolts), however many bolts are flying.</p></aside>
+
+<h2>Why it's built this way</h2>
+<aside class="callout why"><p><b>Hitscan for the player, projectiles for enemies</b> makes the player feel powerful and precise while giving
+them something to dodge. <b>Bounding spheres everywhere</b> because space ships are roughly round from a distance and spheres are
+rotation-independent (no need to update the shape when a ship turns). <b>Swept tests only where needed</b>: on the fast, small bolts and on
+torpedoes vs large rocks; point tests are enough for slow missiles. <b>Pools and instancing</b> came from the performance pass, to stop
+creating Three.js objects mid-fight (each new mesh or material can cost a shader compile and garbage-collector work later).</p></aside>
+<aside class="callout alt"><p><b>Alternatives.</b> Three.js's own <code>Raycaster</code> can test rays against real triangles
+(pixel-accurate, but far slower and needs world matrices to be up to date); this game deliberately uses its own sphere maths instead. A physics
+engine (Rapier, Cannon-es) would give you shapes, broad phase, CCD and collision callbacks for free, at the cost of a big dependency and
+having to sync two worlds. A spatial hash grid or a BVH (bounding volume hierarchy) would scale to thousands of objects.
+For this game's object counts, hand-written sphere tests are the simplest thing that works.</p></aside>
+
+<h2>Pitfalls and weak spots</h2>
+<ul>
+  <li><b>Dead code</b>: the <code>l.isPlayer</code> branch in <code>_updateLasers</code> (no player bolts exist any more) and
+    <code>this.fireCooldown</code>, which is counted down every frame ({{ref:src/game.js|find=this.fireCooldown = Math.max}}) but never read.</li>
+  <li><b>Inconsistent tests</b>: torpedo vs TIE is a point test, torpedo vs asteroid is swept. Fine at 60 fps with a 9-unit radius, but a grazing
+    pass at a low frame rate could slip through.</li>
+  <li><b>Missiles ignore the fairness rule</b>: an off-screen Vader's missile can hit you. The lock beep is your warning.</li>
+  <li><b>Garbage per shot</b>: each enemy bolt allocates a <code>Vector3</code>, a <code>Quaternion</code> and a cloned velocity. Small, but the
+    records could be pooled too, like the matrices already are.</li>
+  <li><b><code>splice</code> in hot loops</b> shifts the rest of the array each time. With ≤ 256 bolts it's negligible; with thousands, a
+    "swap with last and pop" removal would be O(1).</li>
+  <li><b><code>_raySphereIntersect</code> silently requires a unit-length direction</b> and writes into <code>_tmpVec3</code>.</li>
+  <li><b>Scratch-vector juggling</b>: <code>_updateTorpedoes</code> keeps <code>prevPos</code> in <code>this._tmpVec</code>, then reuses
+    <code>this._tmpVec</code> for <code>torpDir</code> inside the asteroid loop. It works only because the loop <code>break</code>s right after.
+    The same pattern caused the original enemy-laser bug (see <a href="06-enemies-and-ai.html">Enemies &amp; AI</a>).</li>
+  <li><b>Ramming damage repeats every frame</b> while ships overlap (covered in the previous lesson).</li>
+  <li><b>Duplicated in the simulator</b>: {{ref:src/simulator.js|find=_raySphereIntersect(origin, dir, center, radius) {}} and its beam code are copies.</li>
+</ul>
+
+<h2>Recap</h2>
+<ul>
+  <li>Everything collides as <b>spheres</b>; radii are tuned for feel. There is no broad phase because the object counts are small.</li>
+  <li>The X-Wing's beam is <b>hitscan</b>: one ray per frame, nearest ray–sphere hit wins, damage = DPS × <code>dt</code>; energy drains and
+    overheats with hysteresis; auto-aim bends the ray onto a locked target inside a small cone.</li>
+  <li>TIE bolts are <b>projectiles</b> stored as plain records, drawn by one <b>InstancedMesh</b>, and tested with a <b>swept segment</b> so fast
+    bolts can't tunnel through you.</li>
+  <li>Torpedoes and missiles <b>home</b> by lerping their direction toward the target; their visuals are <b>pooled</b>.</li>
+  <li><code>_damagePlayer</code> drains shield before hull and delays shield regen; <code>_beginPlayerDeath</code> plays a half-second death
+    before game over; <code>_destroyEnemy</code> awards score, spawns effects and power-ups.</li>
+</ul>
+
+<h2>Where to look next</h2>
+<ul>
+  <li><a href="06-enemies-and-ai.html">Enemies &amp; AI</a>: who fires the bolts and missiles, and how they aim.</li>
+  <li><a href="10-visual-effects.html">Visual Effects</a>: explosions, sparks, the shield bubble and the torpedo rig in detail.</li>
+  <li><a href="14-performance.html">Performance</a>: instancing, pooling and the other tricks from the performance pass.</li>
+  <li><a href="3d-math-primer.html">3D Math Primer</a>: dot products and vector projection behind the ray and segment tests.</li>
+</ul>

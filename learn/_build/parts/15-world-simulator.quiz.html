@@ -1,0 +1,35 @@
+<div class="quiz-q" data-correct="1">
+  <p class="prompt">The mouse is at pixel (0, 0), the top-left corner of a full-window canvas. What are its NDC coordinates?</p>
+  <ul class="choices"><li>(0, 0)</li><li>(-1, +1)</li><li>(-1, -1)</li><li>(+1, -1)</li></ul>
+  <div class="explain"><code>_clientToNdc</code> computes x = 0/width·2 − 1 = −1 and y = −(0/height·2) + 1 = +1. NDC y points <em>up</em>, so the top edge is +1; forgetting the minus sign is the classic picking bug.</div>
+</div>
+<div class="quiz-q" data-correct="3">
+  <p class="prompt">Why doesn't the World Builder use <code>raycaster.intersectObjects()</code> on its layer meshes?</p>
+  <ul class="choices"><li>Raycasting doesn't work with ShaderMaterial</li><li>It would be too slow for 20 layers</li><li>Three.js can't raycast transparent objects</li><li>The curved sky shape only exists in the vertex shader; on the CPU each layer is a flat 1×1 plane, so triangle tests would miss. An angle test in the layer's frame is correct and cheaper</li></ul>
+  <div class="explain">Raycasting tests CPU-side geometry. <code>LAYER_VERT</code> bends the shared plane onto a sphere of radius ~7,000 on the GPU. Since layers surround the viewer, only the ray direction matters, so <code>_pickLayerAtEvent</code> compares azimuth/elevation with the layer's angular size.</div>
+</div>
+<div class="quiz-q" data-correct="0">
+  <p class="prompt">You drag a layer, then resize it with the mouse wheel, then press Ctrl+Z. What happens?</p>
+  <ul class="choices"><li>The layer returns to where it was before the drag, because the wheel resize never pushed its own undo snapshot</li><li>Only the resize is undone</li><li>Nothing: undo is disabled after a wheel event</li><li>The whole world is cleared</li></ul>
+  <div class="explain"><code>handleWheel</code> calls <code>_saveAutosave</code> but not <code>_pushUndo</code>. The last snapshot was pushed at the start of the drag, so undo restores the state from before the drag, losing both the move and the resize.</div>
+</div>
+<div class="quiz-q" data-correct="2">
+  <p class="prompt">What does the 300 ms debounce in <code>_saveAutosave</code> achieve?</p>
+  <ul class="choices"><li>It saves every 300 ms no matter what</li><li>It delays the first save after page load</li><li>A burst of edits (e.g. a drag firing dozens of times per second) produces a single localStorage write once edits pause for 300 ms</li><li>It limits undo history to 300 entries</li></ul>
+  <div class="explain">Each call clears the pending timer and starts a new one, so the write only happens after 300 ms of quiet. A <code>pagehide</code> listener flushes it immediately if the tab closes first.</div>
+</div>
+<div class="quiz-q" data-correct="1">
+  <p class="prompt">Why can the simulator scrub the warp effect with a slider while the game can't?</p>
+  <ul class="choices"><li>The simulator uses a different shader</li><li>The simulator separates advancing <code>progress</code> (<code>_updateWarp</code>) from drawing the state at a given progress (<code>_applyWarpVisuals</code>); the game does both inside <code>_updateHyperspace</code></li><li>The game's warp is a pre-recorded video</li><li>Scrubbing needs a fixed timestep, which only the simulator has</li></ul>
+  <div class="explain"><code>_scrubWarpProgress</code> just sets <code>ws.progress</code> and calls <code>_applyWarpVisuals(progress, 0.016)</code>. A "state at time t" function is what makes a timeline scrubbable.</div>
+</div>
+<div class="quiz-q" data-correct="3">
+  <p class="prompt">Which of these is evidence that duplicated code between <code>game.js</code> and <code>simulator.js</code> has drifted?</p>
+  <ul class="choices"><li>Both import <code>environment.js</code></li><li>Both call <code>requestAnimationFrame</code></li><li><code>_raySphereIntersect</code> is identical in both files</li><li>The simulator's chase camera still uses <code>lerp(target, dt * 24)</code>, while the game was fixed to frame-rate-independent <code>1 - Math.exp(-30 * dt)</code></li></ul>
+  <div class="explain">Sharing modules is good, and identical copies haven't drifted (yet). The camera is the drift: the fix landed in one copy only. Other drift: warp speed 420 vs 380, and slightly different enemy stats.</div>
+</div>
+<div class="quiz-q" data-correct="0">
+  <p class="prompt">You upload <code>my_planet.png</code>, place it as a layer, and reload the page. What does the autosaved layer show?</p>
+  <ul class="choices"><li>The Nebula Ribbon image: the autosave keeps the layer data but not the uploaded image, and <code>_createLayerFromData</code> falls back to <code>'pack:nebula_ribbon'</code></li><li>Your planet, restored from localStorage</li><li>Nothing: the layer is dropped</li><li>An error dialog</li></ul>
+  <div class="explain">Snapshots store <code>assetId: 'custom_1'</code>, but uploaded textures and blob URLs die with the page. The missing asset silently becomes the default Nebula Ribbon.</div>
+</div>

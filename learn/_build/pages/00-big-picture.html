@@ -1,0 +1,198 @@
+<!--
+title: The Big Picture
+subtitle: A map of the whole project: which files exist, who calls whom, where the game's state lives, and what happens in a single frame.
+minutes: 30
+-->
+<h2>What you built</h2>
+<p><em>Star Wars: Rogue Starfighter</em> is a 3D space-combat game that runs in a web browser. You fly a T-65 X-Wing against waves of
+TIE fighters across 18 painted "sectors" (deep-space vistas and planetary skies), jump to hyperspace between waves, and can unleash a
+Jedi shockwave. Everything you see is drawn with <a class="term" href="glossary.html#threejs">Three.js</a>, a JavaScript library that
+talks to the graphics card through <a class="term" href="glossary.html#webgl">WebGL</a>.</p>
+<figure class="diagram"><img src="../assets/gameplay.gif" alt="Gameplay: an X-Wing chasing TIE fighters" loading="lazy" style="width:100%;border-radius:8px"><figcaption>The game in motion (this GIF lives in the project's <code>assets/</code> folder).</figcaption></figure>
+<p>Three facts shape the whole codebase:</p>
+<ul>
+  <li><b>No framework, no bundler for game code.</b> The browser loads plain JavaScript <a class="term" href="glossary.html#es-module">ES modules</a> straight from <code>src/</code>. The only build step in the repo is an optional one that minifies Three.js.</li>
+  <li><b>No 3D model or sound-effect files (almost).</b> Ships are assembled from boxes and cylinders in code, and most sounds are synthesised live. The exceptions: 18 background paintings, two small noise textures, a music MP3, and one explosion recording.</li>
+  <li><b>One big class runs the game.</b> <code>StarfighterGame</code> in <code>src/game.js</code> (about 3,400 lines) owns almost everything. It's a classic <a class="term" href="glossary.html#god-class">god class</a>: easy to start with, harder to grow. We'll be honest about that throughout the course.</li>
+</ul>
+<aside class="callout analogy"><p>Think of the game as a theatre production. <code>index.html</code> is the building, <code>main.js</code> is the front door,
+<code>StarfighterGame</code> is the director who tells everyone what to do 60 times a second, the Three.js <code>Scene</code> is the stage,
+the camera is the audience's seat, and the renderer is the lighting crew that turns the stage into a picture every frame.</p></aside>
+
+<h2>The folder map</h2>
+<table>
+  <thead><tr><th>Path</th><th>What it is</th><th>Lesson</th></tr></thead>
+  <tbody>
+    <tr><td><code>index.html</code></td><td>The game page: canvas, HUD markup, menus, import map, loads <code>src/main.js</code></td><td>this one, <a href="01-web-and-js-foundations.html">01</a></td></tr>
+    <tr><td><code>styles.css</code></td><td>All HUD, menu and cockpit styling</td><td><a href="11-hud-and-cockpit.html">11</a></td></tr>
+    <tr><td><code>src/main.js</code></td><td>Entry point: creates the game, wires menu buttons</td><td>this one</td></tr>
+    <tr><td><code>src/game.js</code></td><td><code>StarfighterGame</code>: state, frame loop, flight, AI, weapons, waves, hyperspace, camera</td><td><a href="03-game-loop.html">03</a>–<a href="07-weapons-and-collisions.html">07</a>, <a href="13-game-flow-and-levels.html">13</a></td></tr>
+    <tr><td><code>src/models.js</code></td><td>Builds the X-Wing, TIEs, power-ups, sky domes from code</td><td><a href="08-procedural-models.html">08</a></td></tr>
+    <tr><td><code>src/environment.js</code></td><td>18 sector themes, sky, stars, galaxies, asteroids, background loading</td><td><a href="09-environment-and-sky.html">09</a></td></tr>
+    <tr><td><code>src/fx.js</code></td><td>Particles, explosions, debris, light pool, shield bubble, bolts, trails</td><td><a href="10-visual-effects.html">10</a></td></tr>
+    <tr><td><code>src/hud.js</code>, <code>src/cockpit.js</code></td><td>Heads-up display and cockpit instruments</td><td><a href="11-hud-and-cockpit.html">11</a></td></tr>
+    <tr><td><code>src/audio.js</code></td><td><code>SoundEngine</code>: synthesised effects, music, explosion sample</td><td><a href="12-audio.html">12</a></td></tr>
+    <tr><td><code>src/quality.js</code></td><td>Quality tiers and adaptive resolution</td><td><a href="14-performance.html">14</a></td></tr>
+    <tr><td><code>simulator.html</code>, <code>src/sim-main.js</code>, <code>src/simulator.js</code>, <code>src/world-builder.js</code>, <code>src/sim-vfx.js</code></td><td>A second app: the sector designer / sandbox</td><td><a href="15-world-simulator.html">15</a></td></tr>
+    <tr><td><code>vendor/three/</code></td><td>A copy of Three.js r187 (plus a minified bundle)</td><td><a href="02-threejs-fundamentals.html">02</a></td></tr>
+    <tr><td><code>assets/</code></td><td>Background paintings, sky noise PNGs, music, explosion WAV, World Builder stamps, README GIFs</td><td><a href="09-environment-and-sky.html">09</a>, <a href="12-audio.html">12</a></td></tr>
+    <tr><td><code>tools/</code></td><td>Dev scripts: build the minified Three.js, bake sky noise, shrink PNGs</td><td><a href="14-performance.html">14</a></td></tr>
+    <tr><td><code>server.py</code></td><td>Tiny local web server (modules don't load from <code>file://</code>)</td><td><a href="01-web-and-js-foundations.html">01</a></td></tr>
+  </tbody>
+</table>
+
+<h2>How the modules depend on each other</h2>
+<p>An arrow means "imports". Notice that everything funnels through <code>game.js</code> for the game, and that the simulator reuses
+the same environment, HUD, models and effects modules.</p>
+<figure class="diagram"><pre class="mermaid">
+flowchart TD
+  HTML["index.html"] --> MAIN["main.js"]
+  MAIN --> GAME["game.js · StarfighterGame"]
+  MAIN --> Q["quality.js"]
+  GAME --> AUDIO["audio.js · SoundEngine"]
+  GAME --> ENV["environment.js"]
+  GAME --> HUD["hud.js · HudManager"]
+  GAME --> COCK["cockpit.js · CockpitOverlay"]
+  GAME --> MODELS["models.js"]
+  GAME --> FX["fx.js · CombatVfx, LightPool…"]
+  GAME --> Q
+  ENV --> MODELS
+  MODELS --> FX
+  SIMHTML["simulator.html"] --> SIMMAIN["sim-main.js"]
+  SIMMAIN --> SIM["simulator.js · WorldSimulator"]
+  SIM --> WB["world-builder.js"]
+  SIM --> SIMVFX["sim-vfx.js"]
+  SIMVFX --> FX
+  SIM --> ENV
+  SIM --> HUD
+  SIM --> MODELS
+  SIM --> AUDIO
+</pre><figcaption>Every module also imports <code>three</code> (left out to keep the picture readable).</figcaption></figure>
+<aside class="callout key"><p>The arrows only point "down": low-level modules (<code>fx.js</code>, <code>models.js</code>) never import
+<code>game.js</code>. That's a healthy shape: you can reuse <code>fx.js</code> in another project without dragging the whole game along.
+The simulator proves it by reusing most of them.</p></aside>
+
+<h2>From page load to the menu</h2>
+<p>The browser reads <code>index.html</code>. Before any game code runs, an <a class="term" href="glossary.html#import-map">import map</a>
+tells it where the bare name <code>'three'</code> lives:</p>
+{{code:index.html|find=<script type="importmap">|after=8|title=The import map}}
+<p>At the very bottom of the page, one line starts everything: {{ref:index.html|find=src="./src/main.js"}}. <code>main.js</code> is short:
+it creates the game and connects menu buttons to game methods.</p>
+{{code:src/main.js|find=import { StarfighterGame }|after=12|hl=new StarfighterGame;game.startNewGame}}
+<ol class="annot">
+  <li>{{ln:src/main.js|find=const game = new StarfighterGame(canvas)}} <b>Creating the game</b> runs the huge constructor: renderer, scene, camera, environment, ships, effects, sound, HUD, all built here.</li>
+  <li>{{ln:src/main.js|find=window.starfighter = game}} <b>A debugging handle.</b> Type <code>starfighter</code> in the browser console to poke at the live game (<code>starfighter.renderer.info</code>, <code>starfighter.enemies</code>…).</li>
+  <li>{{ln:src/main.js|find=game.sound.init();}} <b>Audio starts on a click.</b> Browsers refuse to play sound until the user interacts with the page, so the LAUNCH click is where audio is unlocked (see <a href="12-audio.html">Audio</a>).</li>
+</ol>
+<p>The constructor begins like this:</p>
+{{code:src/game.js|find=  constructor(canvas) {|after=24|title=The start of StarfighterGame's constructor}}
+<p>…and about 400 lines later it ends by starting the <a class="term" href="glossary.html#game-loop">game loop</a>:</p>
+{{code:src/game.js|find=this._animate = this._animate.bind(this);|before=8|after=3}}
+<figure class="diagram"><pre class="mermaid">
+sequenceDiagram
+  participant B as Browser
+  participant M as main.js
+  participant G as StarfighterGame
+  participant R as Renderer
+  B->>B: parse index.html + import map
+  B->>M: run module
+  M->>G: new StarfighterGame(canvas)
+  G->>G: quality tier, sound, HUD, cockpit
+  G->>R: WebGLRenderer, Scene, Camera
+  G->>G: environment, X-Wing, VFX pools, pre-compile shaders
+  G->>B: requestAnimationFrame(_animate)
+  loop every frame (~60×/s)
+    B->>G: _animate(now)
+    G->>R: render(scene, camera)
+  end
+  B->>M: user clicks LAUNCH
+  M->>G: sound.init() then startNewGame()
+  Note over G: mode becomes 'playing'
+</pre><figcaption>Startup: the loop is already running behind the menu before you press LAUNCH.</figcaption></figure>
+
+<h2>Where the game's state lives</h2>
+<p>Almost all state is stored as fields on the one <code>StarfighterGame</code> object (<code>this.something</code>). There's no
+separate "world" or "store" object. A field-by-field tour of the important ones:</p>
+<table>
+  <thead><tr><th>Kind of state</th><th>Fields (on <code>this</code>)</th><th>Changed by</th></tr></thead>
+  <tbody>
+    <tr><td>Game mode</td><td><code>mode</code> ('menu', 'playing', 'paused', 'dying', 'gameover'), <code>isWarping</code>, <code>awaitingNextWave</code></td><td><a href="13-game-flow-and-levels.html">Game flow</a></td></tr>
+    <tr><td>Player stats</td><td><code>shield</code>, <code>hull</code>, <code>laserEnergy</code>, <code>boostEnergy</code>, <code>torpedoes</code>, <code>jediBlasts</code>, <code>speed</code></td><td>flight, damage, power-ups</td></tr>
+    <tr><td>Score</td><td><code>score</code>, <code>kills</code>, <code>wave</code>, <code>highScore</code> (also in <a class="term" href="glossary.html#localstorage">localStorage</a>)</td><td><code>_destroyEnemy</code>, waves</td></tr>
+    <tr><td>Things in the world (<a class="term" href="glossary.html#entity">entities</a>)</td><td>arrays: <code>enemies</code>, <code>lasers</code>, <code>torpedoesList</code>, <code>enemyMissiles</code>, <code>powerups</code>, <code>jediBlastWaves</code></td><td>spawned and removed every few frames</td></tr>
+    <tr><td>3D objects</td><td><code>renderer</code>, <code>scene</code>, <code>camera</code>, <code>playerRoot</code> (where the ship is), <code>playerModel</code> (how it looks)</td><td>flight, camera</td></tr>
+    <tr><td>Helper systems</td><td><code>sound</code>, <code>hud</code>, <code>cockpit</code>, <code>env</code>, <code>vfx</code>, <code>lightPool</code>, <code>adaptiveRes</code></td><td>created once in the constructor</td></tr>
+    <tr><td>Input</td><td><code>keys</code> (a <code>Set</code> of held keys), <code>mouseDelta</code>, <code>mouseDownLeft</code>…</td><td><a href="05-input-and-controls.html">Input</a></td></tr>
+    <tr><td>Scratch space</td><td><code>_tmpVec</code>, <code>_tmpVec2</code> … <code>_tmpVec6</code></td><td>reused every frame to avoid creating garbage</td></tr>
+  </tbody>
+</table>
+<p>Each entity is a plain JavaScript object, not a class instance. An enemy, for example, is a bag of fields such as <code>mesh</code>, <code>hp</code>,
+<code>aiMode</code>, <code>fireTimer</code>… created in {{ref:src/game.js|symbol=_spawnWave}}.</p>
+<aside class="callout why"><p>Plain objects in arrays are the simplest possible entity system: no inheritance, no framework, easy to
+log in the console. Bigger games move to an <em>Entity Component System</em> (ECS) or at least per-entity classes, which make it easier to
+share behaviour and to find "everything that can be damaged". With ~10–30 entities alive at a time, plain arrays are perfectly fast here.</p></aside>
+<aside class="callout warn"><p><b>Scratch vectors are shared.</b> <code>this._tmpVec</code> is one object reused by many functions to avoid
+allocating new vectors every frame. That's a real performance trick, but if a function <em>keeps</em> a reference to it, another function
+will silently overwrite the value. The original game had exactly this bug: every enemy bolt stored <code>_tmpVec</code> as its velocity,
+so bolts were flung off course every frame and almost never hit. You'll meet it again in <a href="01-web-and-js-foundations.html">lesson 01</a> and
+<a href="06-enemies-and-ai.html">lesson 06</a>.</p></aside>
+
+<h2>The lifecycle of one frame</h2>
+<p>About 60 times a second the browser calls <code>_animate(now)</code>. In <code>'playing'</code> mode one frame does this:</p>
+<figure class="diagram"><pre class="mermaid">
+flowchart LR
+  A(["Browser: next screen refresh"]) --> B["_animate(now)"]
+  B --> C{"mode?"}
+  C -- "paused / gameover" --> P["draw once, stop"]
+  C -- "menu" --> MN["animate menu ship"] --> R
+  C -- "playing / dying" --> D["dt = time since last frame (max 0.05 s)"]
+  D --> E["_updatePlayer + _updateTargeting"]
+  E --> F["_updateEnemies"]
+  F --> G["_updateLasers / Torpedoes / Missiles"]
+  G --> H["_updatePowerups + _updateJediBlasts"]
+  H --> I["_updateParticles (VFX)"]
+  I --> J["_updateCamera"]
+  J --> K["wave / hyperspace bookkeeping"]
+  K --> L["hud.update + cockpit.update"]
+  L --> R["renderer.render(scene, camera)"]
+  R --> A
+</pre><figcaption>Update everything, then draw. Lesson 03 walks through this code line by line.</figcaption></figure>
+<p>Data flows in one direction each frame: <b>input</b> (the <code>keys</code> set and mouse deltas) → <b>update</b> (each system changes
+fields and moves Three.js objects) → <b>HUD</b> (a summary object <code>_hudState</code> is filled and handed to <code>hud.update</code>) →
+<b>render</b> (Three.js draws the scene graph). Nothing "pushes" changes to the screen as they happen; the frame loop pulls everything
+together once per frame. That's the heart of how almost every real-time game works.</p>
+<aside class="callout key"><p>A game is a loop that repeatedly answers two questions: "what is true now?" (update) and "what does that look like?" (render).
+Every system in this course is just one part of the update step.</p></aside>
+
+<h2>Honest notes before you dive in</h2>
+<aside class="callout bug"><p><b>The god class.</b> <code>src/game.js</code> mixes flight physics, AI, weapons, waves, hyperspace,
+camera, Jedi effects and power-ups in one class with more than 60 methods. To find something, search for the method name
+(<code>_updateEnemies</code>, <code>_fireEnemyLaser</code>…). A natural future refactor would split it into modules like
+<code>player.js</code>, <code>enemies.js</code>, <code>weapons.js</code>, each with an <code>update(dt)</code>.</p></aside>
+<aside class="callout bug"><p><b>Copy-pasted code.</b> The simulator (<code>src/simulator.js</code>) re-implements flight, camera, warp,
+the Jedi blast and enemy behaviour instead of sharing the game's code. Fixes made in one copy don't reach the other.
+<a href="15-world-simulator.html">Lesson 15</a> compares them.</p></aside>
+<aside class="callout bug"><p><b>Magic numbers and no tests.</b> Tuning values such as <code>46</code> (cruise speed) or <code>0.025</code>
+(camera pull-back per unit of speed) are written inline. There are no automated tests; correctness was checked by playing and by
+browser-automation scripts during the performance work.</p></aside>
+<aside class="callout note"><p>Despite this, the structure is very readable for a beginner: one loop, clearly named <code>_update…</code>
+methods, plain objects, and lots of explanatory comments, many of them added during the performance pass.</p></aside>
+
+<h2>How to read this codebase</h2>
+<ol class="path-steps">
+  <li>Open <code>src/main.js</code> (40 lines of real logic). It's the front door.</li>
+  <li>Skim the constructor of <code>StarfighterGame</code> ({{ref:src/game.js|find=  constructor(canvas) {}}) to see every subsystem being created.</li>
+  <li>Read <code>_animate</code> ({{ref:src/game.js|symbol=_animate}}) carefully. It's the table of contents of the game. Lesson 03 does it with you.</li>
+  <li>Pick one <code>_update…</code> method that interests you and follow it into its lesson.</li>
+  <li>Use the browser console (<code>starfighter.…</code>) and the <code>?perf</code> overlay (open the game with <code>?perf</code> in the URL, or press the backquote key <kbd>`</kbd> in flight) to watch values change live.</li>
+</ol>
+
+<h2>Recap</h2>
+<ul>
+  <li>Two apps share one codebase: the game (<code>index.html</code>) and the sector simulator (<code>simulator.html</code>).</li>
+  <li><code>main.js</code> creates <code>StarfighterGame</code>; its constructor builds everything and starts a <code>requestAnimationFrame</code> loop.</li>
+  <li>State lives in fields of that one object; entities are plain objects in arrays.</li>
+  <li>Every frame: compute delta time → update systems in a fixed order → update HUD → render.</li>
+</ul>
+<p><b>Where to look next:</b> if JavaScript modules, classes or <code>bind</code> feel shaky, read <a href="01-web-and-js-foundations.html">Web &amp; JavaScript Foundations</a>.
+Otherwise jump to <a href="02-threejs-fundamentals.html">Three.js Fundamentals</a>, then <a href="03-game-loop.html">The Game Loop</a>.</p>

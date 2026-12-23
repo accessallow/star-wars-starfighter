@@ -1,0 +1,93 @@
+<article class="exercise" data-level="easy">
+  <h3>Tune the X-Wing's speeds</h3>
+  <p>Make the X-Wing cruise faster (say 60) and boost harder (say 140), then fly a wave and notice how the field of view reacts.
+  Where: {{ref:src/game.js|find=this.cruiseSpeed = 46;}}</p>
+  <details class="hint"><summary>Hint 1</summary><p>All four speeds sit next to each other in the constructor's "Flight state" block. <code>this.speed = 46</code> just above them is only the starting value.</p></details>
+  <details class="hint"><summary>Hint 2</summary><p>You don't need to touch the camera: <code>_updateCamera</code> computes the FOV from <code>(speed - minSpeed) / (boostSpeed - minSpeed)</code>, so it adapts automatically.</p></details>
+  <details class="solution"><summary>Show solution</summary>
+    <pre class="code" data-lang="js">this.speed = 60;
+this.minSpeed = 20;
+this.cruiseSpeed = 60;
+this.maxSpeed = 90;
+this.boostSpeed = 140;</pre>
+    <p>Keep <code>minSpeed &lt; cruiseSpeed &lt; maxSpeed &lt; boostSpeed</code>. Reload and launch: the cruise FOV is now about 72°, and the chase camera sits a little further back (<code>speed * 0.025</code>). Note that the hyperspace speed (<code>cruiseSpeed + warpCurve * 420</code>) also changes slightly, and enemies may now feel slow; their speeds are in <code>ENEMY_SPECS</code>.</p>
+  </details>
+</article>
+
+<article class="exercise" data-level="medium">
+  <h3>Stop the afterburner sputtering (hysteresis)</h3>
+  <p>Holding Shift on an empty tank makes boost flicker on and off every frame. Make boost cut out at 0 energy and only become available again once the
+  tank is back to 25. Where: {{ref:src/game.js|find=const isBoosting = (this.keys.has('ShiftLeft')}}. For inspiration see how the lasers do it:
+  {{ref:src/game.js|find=if (this.beamOverheated && this.laserEnergy >= 18) {}}.</p>
+  <details class="hint"><summary>Hint 1</summary><p>You need one extra boolean that remembers "the tank ran dry", like <code>beamOverheated</code>. Create it in the constructor.</p></details>
+  <details class="hint"><summary>Hint 2</summary><p>Set it when energy reaches (near) zero, clear it when energy is at least 25, and only allow boosting when it is false.</p></details>
+  <details class="solution"><summary>Show solution</summary>
+    <p>In the constructor, next to <code>this.boostEnergy = 100;</code>:</p>
+    <pre class="code" data-lang="js">this.boostExhausted = false;</pre>
+    <p>In <code>_updatePlayer</code>, replace the <code>isBoosting</code> line:</p>
+    <pre class="code" data-lang="js">const wantsBoost = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight');
+if (this.boostEnergy &lt;= 0.5) this.boostExhausted = true;
+else if (this.boostExhausted &amp;&amp; this.boostEnergy &gt;= 25) this.boostExhausted = false;
+const isBoosting = wantsBoost &amp;&amp; !this.boostExhausted;</pre>
+    <p>Verify: hold Shift until the bar empties and keep holding. The boost should stop cleanly, then return about 1.4 s later (25 energy at 18 per second).
+    <code>startNewGame</code> and <code>continueGame</code> refill energy to 100, which clears the flag on the next frame.</p>
+  </details>
+</article>
+
+<article class="exercise" data-level="medium">
+  <h3>Make all the damping frame-rate independent</h3>
+  <p>The camera uses the exact <code>1 - Math.exp(-k * dt)</code>, but turning, rolling, banking and speed use <code>Math.min(1, dt * k)</code>. Convert the ones in
+  <code>_updatePlayer</code> to the exact form. Start at {{ref:src/game.js|find=const dampSpeed = this.autoStab ? 12 : 7;}}.</p>
+  <details class="hint"><summary>Hint 1</summary><p>Three.js already ships the helper: <code>THREE.MathUtils.damp(current, target, lambda, dt)</code> is <code>lerp(current, target, 1 - Math.exp(-lambda * dt))</code>.</p></details>
+  <details class="hint"><summary>Hint 2</summary><p>Search <code>_updatePlayer</code> for <code>Math.min(1, dt *</code>. There are six: yawVel, pitchVel, roll, visualBank, speed and the wing angles (which use plain <code>dt * 8</code>).</p></details>
+  <details class="solution"><summary>Show solution</summary>
+    <pre class="code" data-lang="js">this.yawVel = THREE.MathUtils.damp(this.yawVel, targetYawRate, dampSpeed, dt);
+this.pitchVel = THREE.MathUtils.damp(this.pitchVel, targetPitchRate, dampSpeed, dt);
+// roll auto-level
+this.roll = THREE.MathUtils.damp(this.roll, 0, 6.5, dt);
+// banking
+this.visualBank = THREE.MathUtils.damp(this.visualBank, targetBank, 7, dt);
+// speed
+this.speed = THREE.MathUtils.damp(this.speed, targetSpeed, 4.5, dt);
+// wings
+wings[i].rotation.z = THREE.MathUtils.damp(wings[i].rotation.z, wingAngles[i], 8, dt);</pre>
+    <p>The feel at 60 fps changes very slightly (the exact form is a bit softer: 0.18 instead of 0.2 per frame for k = 12). If you want the old 60 fps feel exactly,
+    use <code>k' = -60 * Math.log(1 - k / 60)</code>, e.g. 13.4 instead of 12. Verify by opening the game with <code>?perf</code>: turning should feel identical whether the overlay shows 30 or 144 fps.</p>
+  </details>
+</article>
+
+<article class="exercise" data-level="hard">
+  <h3>Hold V to look behind</h3>
+  <p>Add a "rear-view" key: while V is held in chase view, the camera sits in <em>front</em> of the X-Wing looking back at it (great for spotting TIEs on your tail).
+  Where: the chase branch of {{ref:src/game.js|symbol=_updateCamera}}. V is unused in the game (the simulator uses it, but that is a separate app).</p>
+  <details class="hint"><summary>Hint 1</summary><p>You don't need a new event: the key is already recorded in <code>this.keys</code>, so poll <code>this.keys.has('KeyV')</code> in <code>_updateCamera</code>.</p></details>
+  <details class="hint"><summary>Hint 2</summary><p>Flip the sign of the Z offset (<code>-back</code>) and of the look-ahead point (<code>+220</code>). Without care, the smoothed offset will swing the camera <em>through</em> the ship
+  when you press V. Remember the flag that makes the camera snap.</p></details>
+  <details class="hint"><summary>Hint 3</summary><p>Store the previous frame's state (<code>this._lookBack</code>) and set <code>this._camOffsetValid = false</code> when it changes.</p></details>
+  <details class="solution"><summary>Show solution</summary>
+    <p>In the chase branch of <code>_updateCamera</code>, replace the offset and look-ahead lines with:</p>
+    <pre class="code" data-lang="js">const lookBack = this.mode === 'playing' &amp;&amp; this.keys.has('KeyV');
+if (lookBack !== this._lookBack) {
+  this._lookBack = lookBack;
+  this._camOffsetValid = false;           // snap instead of swinging through the ship
+}
+const dir = lookBack ? -1 : 1;
+const back = chaseBack + this.speed * 0.025 + (this.mode === 'dying' ? 22 : 0);
+const desiredOffset = this._camTargetPos.set(0, 2.7, back * dir).applyQuaternion(this.playerRoot.quaternion);
+if (!this._camOffsetValid) {
+  this._camOffset.copy(desiredOffset);
+  this._camOffsetValid = true;
+} else {
+  this._camOffset.lerp(desiredOffset, 1 - Math.exp(-30 * dt));
+}
+this.camera.position.copy(this.playerRoot.position).add(this._camOffset);
+
+const lookAhead = this._camLookTarget
+  .set(0, 2.7, -220 * dir)
+  .applyQuaternion(this.playerRoot.quaternion)
+  .add(this.playerRoot.position);</pre>
+    <p>Verify: hold V in flight; you should see the X-Wing's nose and the TIEs chasing you; release and the normal view snaps back. Extras: hide the reticle while looking back
+    (the HUD would otherwise suggest you can aim), add V to the README controls table, and consider the input lesson's advice about stuck keys (a stuck V would leave you
+    looking backwards).</p>
+  </details>
+</article>

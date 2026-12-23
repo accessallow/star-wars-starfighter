@@ -1,0 +1,76 @@
+<div class="quiz-q" data-correct="2">
+  <p class="prompt">How does <code>BillboardBatch</code> draw hundreds of particles cheaply?</p>
+  <ul class="choices">
+    <li>One <code>THREE.Sprite</code> per particle, recycled from a pool</li>
+    <li>A <code>THREE.Points</code> object with one vertex per particle</li>
+    <li>One quad drawn with instancing: per-particle position, size, colour and rotation live in instanced attributes, so the whole batch is one draw call</li>
+    <li>It renders particles into a texture once and reuses it</li>
+  </ul>
+  <div class="explain"><code>InstancedBufferGeometry</code> + <code>InstancedBufferAttribute</code>s (<code>iPos</code>, <code>iSize</code>, <code>iColor</code>, <code>iRot</code>): one draw call per batch, about 9 for all combat VFX.</div>
+</div>
+
+<div class="quiz-q" data-correct="0">
+  <p class="prompt">In <code>update()</code>, after <code>this._kill(i)</code> the loop does <code>continue</code> <em>without</em> <code>i++</code>. Why?</p>
+  <ul class="choices">
+    <li>Swap-remove moved the last live particle into slot <code>i</code>, and that particle still needs updating this frame</li>
+    <li>To retry killing the same particle in case it failed</li>
+    <li>Because <code>count</code> already went up by one</li>
+    <li>It's a bug: one particle per kill is skipped</li>
+  </ul>
+  <div class="explain">Swap-remove fills the hole with the last element. Incrementing <code>i</code> would skip that moved particle for one frame. Not incrementing is the correct pattern when deleting from a packed array while iterating.</div>
+</div>
+
+<div class="quiz-q" data-correct="3">
+  <p class="prompt">Before the fix, the streak shader used <code>side = vec2(-d.y, d.x)</code> and no streak spark was ever visible. What was the cause?</p>
+  <ul class="choices">
+    <li>The streaks were stretched to zero length</li>
+    <li>The streak batch was never added to the scene</li>
+    <li>The colour ramp made them black</li>
+    <li>The (side, d) basis was a mirror (determinant −1), which flipped every triangle's winding to clockwise, so back-face culling discarded them</li>
+  </ul>
+  <div class="explain">A rotation keeps counter-clockwise triangles counter-clockwise; a mirror flips them. Default <code>FrontSide</code> materials cull back faces. <code>vec2(d.y, -d.x)</code> makes the basis a rotation (det +1).</div>
+</div>
+
+<div class="quiz-q" data-correct="1">
+  <p class="prompt">Fire puffs use <code>blendSrc = One</code>, <code>blendDst = OneMinusSrcAlpha</code> and output <code>(rgb·a, a·occlusion)</code>. What happens with <code>occlusion = 0</code> and with <code>occlusion = 1</code>?</p>
+  <ul class="choices">
+    <li>0 = invisible, 1 = fully opaque white</li>
+    <li>0 = pure additive glow, 1 = ordinary alpha blending; values between glow <em>and</em> hide part of the background</li>
+    <li>0 = normal blending, 1 = additive</li>
+    <li>It only changes the particle's size</li>
+  </ul>
+  <div class="explain">result = rgb·a + dst·(1 − a·occlusion). With 0 the background is untouched (additive). With 1 it becomes classic alpha blending (smoke uses that). The fireball's 0.55 keeps fire visible over bright atmospheric skies.</div>
+</div>
+
+<div class="quiz-q" data-correct="2">
+  <p class="prompt">Why does the game use a fixed <code>LightPool</code> instead of creating a <code>PointLight</code> per explosion?</p>
+  <ul class="choices">
+    <li>Point lights are not supported by <code>MeshStandardMaterial</code></li>
+    <li>To limit the explosion's brightness</li>
+    <li>Three.js compiles the light count into every lit shader, so adding or removing lights forces all lit materials to recompile: a stutter on every explosion</li>
+    <li>Because lights cannot be moved after creation</li>
+  </ul>
+  <div class="explain">Lights are created once with intensity 0 and reused (the dimmest can be stolen), so the count never changes. The original game did create a light per explosion. On LOW the pool is empty.</div>
+</div>
+
+<div class="quiz-q" data-correct="0">
+  <p class="prompt">How does an explosion make its smoke appear 0.1–0.28 s after the flash, without any timer?</p>
+  <ul class="choices">
+    <li>The smoke particle is spawned immediately with a negative age (<code>age = -delay</code>); while the age is negative it has size 0 and alpha 0</li>
+    <li>With <code>setTimeout</code> for each smoke puff</li>
+    <li>The smoke batch is updated only every few frames</li>
+    <li>Smoke is spawned by the fireball particles when they die</li>
+  </ul>
+  <div class="explain"><code>spawn(..., delay)</code> stores <code>this.age[i] = -delay</code>. The particle ages normally and becomes visible at age 0. Secondary detonations of big ships use the same trick.</div>
+</div>
+
+<div class="quiz-q" data-correct="3">
+  <p class="prompt">In the shield bubble shader, what does <code>pow(1.0 - facing, 2.2)</code> (with <code>facing = |dot(normal, viewDir)|</code>) produce?</p>
+  <ul class="choices">
+    <li>A bright spot at the impact point</li>
+    <li>The expanding ripple ring</li>
+    <li>A uniform glow over the whole bubble</li>
+    <li>A fresnel rim: dark where the bubble faces the camera, bright at its silhouette edges</li>
+  </ul>
+  <div class="explain">Where the surface faces you, <code>facing</code> ≈ 1, so the rim term ≈ 0; at grazing angles it approaches 1. The impact spot and ripple come from the angle to <code>uHitDir[i]</code> instead.</div>
+</div>

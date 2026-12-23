@@ -1,0 +1,70 @@
+<div class="quiz-q" data-correct="2">
+  <p class="prompt"><code>_updateTargeting</code> treats a target as "in the lock cone" when <code>this._forward.dot(dirToTarget) &gt; 0.90</code>. What does that mean geometrically?</p>
+  <ul class="choices">
+    <li>The target is less than 0.90 units away.</li>
+    <li>The target is more than 90° off the nose.</li>
+    <li>The angle between the ship's nose and the target is under about 25.8° (cos 25.8° ≈ 0.90).</li>
+    <li>The target is moving at 90% of the player's speed.</li>
+  </ul>
+  <div class="explain">For two unit vectors the dot product is the cosine of the angle between them. <code>acos(0.90)</code> ≈ 25.8°, so the test is a cone around the nose, with no trigonometry at runtime.</div>
+</div>
+<div class="quiz-q" data-correct="0">
+  <p class="prompt">Why does the player's pitch get clamped to ±1.32 radians?</p>
+  <ul class="choices">
+    <li>To stay away from ±90° pitch, where YXZ Euler angles hit gimbal lock and yaw and roll rotate around the same axis.</li>
+    <li>Because Three.js cannot render a camera pointing straight up.</li>
+    <li>Because the radar can only show enemies within ±1.32 rad.</li>
+    <li>To convert radians into degrees.</li>
+  </ul>
+  <div class="explain">1.32 rad ≈ 75.6°. Near ±90° the YXZ representation degenerates (gimbal lock): small inputs can cause violent spins. Clamping is the simple fix; using quaternions for steering would be the thorough one.</div>
+</div>
+<div class="quiz-q" data-correct="3">
+  <p class="prompt">What does <code>this._forward.set(0, 0, -1).applyQuaternion(this.playerRoot.quaternion)</code> compute?</p>
+  <ul class="choices">
+    <li>The ship's position one unit ahead.</li>
+    <li>The inverse of the ship's rotation.</li>
+    <li>The camera's field of view.</li>
+    <li>The ship's current nose direction in world space: the unrotated forward arrow (−Z) rotated the way the ship is rotated.</li>
+  </ul>
+  <div class="explain">Ships are modelled facing −Z. Rotating that unit arrow by the ship's quaternion gives "forward" in the world, which is then used to move the ship (<code>addScaledVector(this._forward, this.speed * dt)</code>) and for aim/lock tests.</div>
+</div>
+<div class="quiz-q" data-correct="1">
+  <p class="prompt">Why does the chase camera use <code>1 - Math.exp(-30 * dt)</code> as its lerp factor instead of <code>dt * 24</code>?</p>
+  <ul class="choices">
+    <li>Because <code>Math.exp</code> is faster than multiplication.</li>
+    <li>The exponential form depends only on total elapsed time, so the camera's lag is identical at any frame rate or frame-time jitter; <code>dt * 24</code> only approximates that, which made the ship shake on screen.</li>
+    <li>Because <code>dt * 24</code> can be negative.</li>
+    <li>To make the camera move faster when the game runs slowly.</li>
+  </ul>
+  <div class="explain">Keeping <code>e^(−k·dt)</code> of the gap each frame multiplies out to <code>e^(−k·elapsed)</code> regardless of how frames were split. With <code>dt × k</code>, the result depends on frame timing (and at under 24 FPS the factor even reaches 1, snapping the camera).</div>
+</div>
+<div class="quiz-q" data-correct="2">
+  <p class="prompt">Enemy bolts are tested with <code>_distSqPointToSegment(player, prevPos, l.pos)</code> rather than just the distance from <code>l.pos</code> to the player. Why?</p>
+  <ul class="choices">
+    <li>Because the bolt's position is stored in a scratch vector.</li>
+    <li>To make the hit radius larger for harmless bolts.</li>
+    <li>A fast bolt can jump past the ship between two frames (tunnelling); testing the whole segment it travelled this frame catches those hits.</li>
+    <li>Because squared distances are always more accurate.</li>
+  </ul>
+  <div class="explain">At 235 units/s and 30 FPS a bolt moves ~7.8 units per frame, more than the ship's hit diameter (7.2). Point-only tests would miss some real hits; the swept test can't.</div>
+</div>
+<div class="quiz-q" data-correct="0">
+  <p class="prompt"><code>_isOnScreen</code> projects a position with <code>.project(this.camera)</code> and returns <code>p.z &lt; 1 &amp;&amp; |p.x| ≤ 1 &amp;&amp; |p.y| ≤ 1</code>. What is the <code>p.z &lt; 1</code> part for?</p>
+  <ul class="choices">
+    <li>To reject points behind the camera (after the perspective divide they come out with z &gt; 1), which could otherwise have x and y inside ±1.</li>
+    <li>To reject points closer than one unit.</li>
+    <li>To check the point is above the horizon.</li>
+    <li>To convert NDC into pixels.</li>
+  </ul>
+  <div class="explain">Projection maps the visible volume into the −1…+1 cube. A point behind the camera can project to a mirrored x/y inside the screen range, but its z ends up above 1, so the z test filters it out.</div>
+</div>
+<div class="quiz-q" data-correct="3">
+  <p class="prompt">An Interceptor dodges along <code>e.evadeDir.crossVectors(refDir, this._up)</code>. Why a cross product?</p>
+  <ul class="choices">
+    <li>It returns the angle between the threat and up.</li>
+    <li>It points straight at the threat.</li>
+    <li>It averages the two directions.</li>
+    <li>It gives a direction perpendicular to both the threat direction and up: a horizontal sidestep out of the threat's path.</li>
+  </ul>
+  <div class="explain">The cross product of two vectors is perpendicular to both. Crossing with "up" yields a sideways horizontal vector. If the threat comes from straight above or below, the result collapses toward zero, hence the <code>lengthSq() &lt; 0.05</code> fallback.</div>
+</div>

@@ -1,0 +1,737 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Glossary · Starfighter Academy</title>
+<meta name="color-scheme" content="light dark">
+<script>(function(){var r=document.documentElement;try{var t=localStorage.getItem('swsf-learn-theme');if(t)r.dataset.theme=t;}catch(e){}
+var ls=[];window.Academy={theme:function(){return r.dataset.theme||(window.matchMedia&&matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');},
+onTheme:function(cb){ls.push(cb);},_listeners:ls,css:function(n){return getComputedStyle(r).getPropertyValue(n).trim();}};})();</script>
+<style>:root {
+  --bg: #f6f7fb; --panel: #ffffff; --panel-2: #eef1f7; --text: #1b2230; --muted: #5b6577; --border: #d9dee8;
+  --accent: #c48a00; --accent-2: #0a7ea4; --link: #0a6c8f; --code-bg: #f3f5f9; --code-text: #1f2633;
+  --hl-bg: rgba(255, 200, 40, 0.22); --shadow: 0 1px 2px rgba(16, 24, 40, 0.06), 0 4px 16px rgba(16, 24, 40, 0.06);
+  --tk-k: #8a2fb8; --tk-s: #0b7a3e; --tk-n: #b15a00; --tk-c: #7a8494; --tk-f: #1c5fd6; --tk-t: #a3157a; --tk-p: #0f6f8a; --tk-lib: #c0392b;
+  --key: #0a7ea4; --warn: #c27c00; --try: #18864b; --why: #6b4fd6; --bug: #c43c3c; --analogy: #b35b9e; --alt: #4f6bd6; --note: #5b6577;
+  --radius: 10px; --sidebar-w: 270px; --font: system-ui, -apple-system, 'Segoe UI', Roboto, Ubuntu, sans-serif;
+  --mono: 'Cascadia Code', 'JetBrains Mono', Consolas, 'SF Mono', Menlo, monospace;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0b0f17; --panel: #121826; --panel-2: #182033; --text: #e3e8f2; --muted: #95a0b5; --border: #263049;
+    --accent: #ffcc33; --accent-2: #4fd1ff; --link: #6cc8ff; --code-bg: #0e1422; --code-text: #dde4f0;
+    --hl-bg: rgba(255, 204, 51, 0.16); --shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 6px 20px rgba(0, 0, 0, 0.35);
+    --tk-k: #c792ea; --tk-s: #a5e075; --tk-n: #f7a35c; --tk-c: #6b7790; --tk-f: #82aaff; --tk-t: #ffcb6b; --tk-p: #89ddff; --tk-lib: #ff7a7a;
+    --key: #4fc3f7; --warn: #ffb74d; --try: #66d18f; --why: #b39dff; --bug: #ff7b7b; --analogy: #f48fd6; --alt: #8fa8ff; --note: #95a0b5;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0b0f17; --panel: #121826; --panel-2: #182033; --text: #e3e8f2; --muted: #95a0b5; --border: #263049;
+  --accent: #ffcc33; --accent-2: #4fd1ff; --link: #6cc8ff; --code-bg: #0e1422; --code-text: #dde4f0;
+  --hl-bg: rgba(255, 204, 51, 0.16); --shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 6px 20px rgba(0, 0, 0, 0.35);
+  --tk-k: #c792ea; --tk-s: #a5e075; --tk-n: #f7a35c; --tk-c: #6b7790; --tk-f: #82aaff; --tk-t: #ffcb6b; --tk-p: #89ddff; --tk-lib: #ff7a7a;
+  --key: #4fc3f7; --warn: #ffb74d; --try: #66d18f; --why: #b39dff; --bug: #ff7b7b; --analogy: #f48fd6; --alt: #8fa8ff; --note: #95a0b5;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+html { scroll-padding-top: 72px; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.65 var(--font); -webkit-font-smoothing: antialiased; }
+a { color: var(--link); text-underline-offset: 2px; }
+a:hover { text-decoration-thickness: 2px; }
+.skip { position: absolute; left: -999px; top: 8px; background: var(--panel); padding: 6px 12px; z-index: 100; }
+.skip:focus { left: 8px; }
+:focus-visible { outline: 2px solid var(--accent-2); outline-offset: 2px; border-radius: 4px; }
+
+/* ---------- top bar ---------- */
+.topbar { position: sticky; top: 0; z-index: 30; display: flex; align-items: center; gap: 12px; height: 56px; padding: 0 16px;
+  background: color-mix(in srgb, var(--panel) 88%, transparent); backdrop-filter: blur(8px); border-bottom: 1px solid var(--border); }
+.brand { font-weight: 800; letter-spacing: 0.02em; color: var(--text); text-decoration: none; white-space: nowrap; }
+.brand .logo { color: var(--accent); }
+.crumb { color: var(--muted); font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.crumb::before { content: '/'; margin-right: 10px; opacity: 0.5; }
+.spacer { flex: 1; }
+.progress-pill { font-size: 13px; color: var(--muted); border: 1px solid var(--border); border-radius: 999px; padding: 2px 10px; white-space: nowrap; }
+.progress-pill .pp-n { color: var(--accent); font-weight: 700; }
+.theme-toggle, .sb-toggle { background: var(--panel-2); color: var(--text); border: 1px solid var(--border); border-radius: 8px; width: 36px; height: 34px; cursor: pointer; font-size: 16px; }
+.sb-toggle { display: none; }
+
+/* ---------- layout ---------- */
+.layout { display: grid; grid-template-columns: var(--sidebar-w) minmax(0, 1fr); }
+.sidebar { position: sticky; top: 56px; height: calc(100vh - 56px); overflow-y: auto; padding: 18px 12px 40px; border-right: 1px solid var(--border); background: var(--panel); }
+.sidebar ul { list-style: none; margin: 0 0 6px; padding: 0; }
+.sidebar a { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: 8px; color: var(--text); text-decoration: none; font-size: 14px; line-height: 1.35; }
+.sidebar a:hover { background: var(--panel-2); }
+.sidebar a[aria-current="page"] { background: color-mix(in srgb, var(--accent) 16%, transparent); font-weight: 650; }
+.sb-num { color: var(--muted); font: 12px var(--mono); min-width: 18px; }
+.sb-done { margin-left: auto; color: var(--try); font-weight: 800; opacity: 0; }
+.sidebar a.done .sb-done { opacity: 1; }
+.sb-group { margin: 16px 10px 6px; font-size: 11px; text-transform: uppercase; letter-spacing: 0.12em; color: var(--muted); font-weight: 700; }
+main { min-width: 0; }
+.page { max-width: 900px; margin: 0 auto; padding: 32px 28px 60px; }
+.page-head h1 { font-size: clamp(28px, 4vw, 40px); line-height: 1.15; margin: 4px 0 10px; letter-spacing: -0.01em; }
+.eyebrow { margin: 0; color: var(--accent); font-weight: 700; font-size: 13px; text-transform: uppercase; letter-spacing: 0.12em; }
+.lede { font-size: 19px; color: var(--muted); margin: 0 0 18px; }
+.content h2 { font-size: 26px; margin: 46px 0 12px; padding-top: 6px; border-top: 1px solid var(--border); letter-spacing: -0.01em; }
+.content h3 { font-size: 20px; margin: 30px 0 8px; }
+.content h4 { font-size: 16px; margin: 22px 0 6px; }
+.content p, .content li { max-width: 74ch; }
+.content img, .content svg { max-width: 100%; }
+.content table { border-collapse: collapse; width: 100%; margin: 14px 0 20px; font-size: 15px; }
+.content th, .content td { border: 1px solid var(--border); padding: 7px 10px; text-align: left; vertical-align: top; }
+.content th { background: var(--panel-2); }
+.content code { font: 0.88em var(--mono); background: var(--code-bg); border: 1px solid var(--border); border-radius: 5px; padding: 1px 5px; }
+kbd { font: 12px var(--mono); border: 1px solid var(--border); border-bottom-width: 2px; border-radius: 5px; padding: 1px 6px; background: var(--panel); }
+.small { font-size: 14px; font-weight: 400; }
+hr { border: 0; border-top: 1px solid var(--border); margin: 30px 0; }
+
+/* ---------- table of contents ---------- */
+.toc { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: 12px 18px; margin: 10px 0 24px; box-shadow: var(--shadow); }
+.toc-title { margin: 0 0 4px; font-weight: 700; font-size: 13px; text-transform: uppercase; letter-spacing: 0.1em; color: var(--muted); }
+.toc ol { margin: 0; padding-left: 20px; columns: 2; column-gap: 28px; font-size: 15px; }
+.toc li { break-inside: avoid; }
+
+/* ---------- code ---------- */
+.codeblock { margin: 16px 0 22px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--code-bg); overflow: hidden; box-shadow: var(--shadow); }
+.codeblock figcaption { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 7px 12px; font-size: 13px; border-bottom: 1px solid var(--border); background: var(--panel-2); }
+.codeblock .path { font: 600 13px var(--mono); color: var(--accent-2); }
+.codeblock .range { color: var(--muted); font: 12px var(--mono); }
+.codeblock .ctitle { font-weight: 600; }
+.codeblock .ext { font-size: 12px; color: var(--muted); text-decoration: none; border: 1px solid var(--border); border-radius: 6px; padding: 1px 7px; }
+.codeblock .ext:hover { color: var(--text); }
+.copy { font-size: 12px; background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 2px 9px; cursor: pointer; }
+.codeblock pre { margin: 0; padding: 10px 0; overflow-x: auto; max-height: 560px; }
+.content .codeblock code, .codeblock code { font: 13.5px/1.55 var(--mono); color: var(--code-text); display: block; min-width: max-content; border: 0; padding: 0; background: none; border-radius: 0; }
+.codeblock .line { display: block; padding: 0 14px 0 0; }
+.codeblock .line .ln { display: inline-block; width: 4.2em; padding-right: 1em; text-align: right; color: var(--tk-c); user-select: none; opacity: 0.8; }
+.codeblock.snippet .line { padding-left: 14px; }
+.codeblock .line.hl { background: var(--hl-bg); box-shadow: inset 3px 0 0 var(--accent); }
+.codeblock .line.flash { background: color-mix(in srgb, var(--accent-2) 22%, transparent); }
+.tk-k { color: var(--tk-k); } .tk-s { color: var(--tk-s); } .tk-n { color: var(--tk-n); } .tk-c { color: var(--tk-c); font-style: italic; }
+.tk-f { color: var(--tk-f); } .tk-t { color: var(--tk-t); } .tk-p { color: var(--tk-p); } .tk-lib { color: var(--tk-lib); font-weight: 600; }
+a.ref { text-decoration: none; }
+a.ref code { color: var(--accent-2); }
+.lnref { font: 600 12px var(--mono); color: var(--panel); background: var(--accent-2); border-radius: 5px; padding: 1px 6px; cursor: pointer; white-space: nowrap; }
+.annot { list-style: none; padding: 0; margin: 8px 0 22px; }
+.annot li { margin: 8px 0; padding-left: 4px; }
+.build-error { color: #fff; background: #c43c3c; padding: 4px 8px; border-radius: 6px; font: 13px var(--mono); }
+
+/* ---------- callouts ---------- */
+.callout { --c: var(--note); margin: 18px 0; padding: 12px 16px 12px 18px; border: 1px solid color-mix(in srgb, var(--c) 40%, var(--border)); border-left: 4px solid var(--c); border-radius: var(--radius); background: color-mix(in srgb, var(--c) 8%, var(--panel)); }
+.callout > .label { margin: 0 0 4px; font-weight: 800; font-size: 13px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--c); }
+.callout > :last-child { margin-bottom: 0; }
+.callout.key { --c: var(--key); } .callout.warn { --c: var(--warn); } .callout.try { --c: var(--try); } .callout.why { --c: var(--why); }
+.callout.bug { --c: var(--bug); } .callout.analogy { --c: var(--analogy); } .callout.alt { --c: var(--alt); }
+.callout.key .label::before { content: '💡 '; } .callout.warn .label::before { content: '⚠️ '; } .callout.try .label::before { content: '🧪 '; }
+.callout.why .label::before { content: '🤔 '; } .callout.bug .label::before { content: '🐞 '; } .callout.analogy .label::before { content: '🔭 '; }
+.callout.alt .label::before { content: '⚖️ '; }
+
+/* ---------- diagrams & figures ---------- */
+.diagram { margin: 18px 0 24px; padding: 14px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); box-shadow: var(--shadow); overflow-x: auto; }
+.diagram figcaption, .diagram .cap { font-size: 14px; color: var(--muted); margin-top: 8px; text-align: center; }
+pre.mermaid { background: transparent; border: 0; margin: 0; text-align: center; font-family: var(--font); }
+pre.mermaid:not([data-processed]) { color: var(--muted); font: 13px var(--mono); white-space: pre; text-align: left; }
+.viz { margin: 18px 0 24px; padding: 16px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); box-shadow: var(--shadow); }
+.viz canvas { width: 100%; display: block; border-radius: 8px; background: var(--code-bg); }
+.viz .controls { display: flex; flex-wrap: wrap; gap: 10px 20px; align-items: center; margin-top: 12px; font-size: 14px; }
+.viz label { display: inline-flex; align-items: center; gap: 8px; }
+.viz input[type=range] { width: 160px; accent-color: var(--accent); }
+.viz output, .viz .val { font: 13px var(--mono); color: var(--accent-2); min-width: 4ch; display: inline-block; }
+.viz button, .demo button, .quiz button.reset { font: 14px var(--font); background: var(--panel-2); color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 5px 12px; cursor: pointer; }
+.viz button:hover, .demo button:hover { border-color: var(--accent); }
+.viz .readout { font: 13px var(--mono); color: var(--muted); white-space: pre-wrap; margin-top: 8px; }
+
+/* ---------- live three.js demos ---------- */
+.demo { margin: 18px 0 26px; border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; background: var(--panel); box-shadow: var(--shadow); }
+.demo .demo-bar { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--border); background: var(--panel-2); font-size: 14px; flex-wrap: wrap; }
+.demo .demo-title { font-weight: 700; }
+.demo .demo-body { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); }
+.demo textarea { width: 100%; min-height: 300px; resize: vertical; border: 0; border-right: 1px solid var(--border); padding: 12px; font: 13px/1.5 var(--mono); background: var(--code-bg); color: var(--code-text); tab-size: 2; }
+.demo iframe { width: 100%; height: 100%; min-height: 300px; border: 0; background: #05070d; display: block; }
+.demo .demo-err { display: none; padding: 8px 12px; background: color-mix(in srgb, var(--bug) 15%, var(--panel)); color: var(--bug); font: 13px var(--mono); border-top: 1px solid var(--border); }
+.demo .demo-err.show { display: block; }
+.demo .demo-note { color: var(--muted); font-size: 13px; }
+
+/* ---------- details / exercises ---------- */
+details { margin: 10px 0; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); }
+details > summary { cursor: pointer; padding: 9px 14px; font-weight: 600; list-style: none; }
+details > summary::before { content: '▸ '; color: var(--accent); }
+details[open] > summary::before { content: '▾ '; }
+details > :not(summary) { margin-left: 14px; margin-right: 14px; }
+details[open] { padding-bottom: 6px; }
+details.solution > summary { color: var(--try); }
+.exercise { border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); padding: 4px 18px 14px; margin: 18px 0; box-shadow: var(--shadow); }
+.exercise h3 { margin-top: 14px; }
+.exercise .tag { font-size: 12px; font-weight: 600; text-decoration: none; border: 1px solid var(--border); border-radius: 999px; padding: 2px 8px; margin-right: 6px; vertical-align: middle; }
+.lvl { font-size: 14px; border-radius: 999px; padding: 3px 12px; vertical-align: middle; color: #fff; }
+.lvl-easy { background: #2e9e5b; } .lvl-medium { background: #c98a00; } .lvl-hard { background: #c84141; }
+.ex-level h2 small { font-size: 15px; color: var(--muted); font-weight: 400; margin-left: 8px; }
+
+/* ---------- quizzes ---------- */
+.quiz { margin: 10px 0 30px; }
+.quiz-q { border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); padding: 12px 16px; margin: 14px 0; box-shadow: var(--shadow); }
+.quiz-q .prompt { font-weight: 650; margin: 0 0 8px; }
+.quiz-q .choices { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; }
+.quiz-q .choices button { width: 100%; text-align: left; font: 15px/1.45 var(--font); color: var(--text); background: var(--panel-2); border: 1px solid var(--border); border-radius: 8px; padding: 8px 12px; cursor: pointer; }
+.quiz-q .choices button:hover:not(:disabled) { border-color: var(--accent); }
+.quiz-q .choices button.correct { border-color: var(--try); background: color-mix(in srgb, var(--try) 16%, var(--panel)); }
+.quiz-q .choices button.wrong { border-color: var(--bug); background: color-mix(in srgb, var(--bug) 14%, var(--panel)); }
+.quiz-q .explain { display: none; margin-top: 10px; padding: 8px 12px; border-left: 3px solid var(--accent-2); background: var(--panel-2); border-radius: 6px; font-size: 15px; }
+.quiz-q.answered .explain { display: block; }
+.quiz-score { font-weight: 700; color: var(--accent); min-height: 1.2em; }
+
+/* ---------- index ---------- */
+.lesson-grid { list-style: none; padding: 0; margin: 10px 0 24px; display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 12px; }
+.lesson-card { position: relative; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); box-shadow: var(--shadow); }
+.lesson-card a { display: grid; grid-template-columns: auto 1fr; grid-template-areas: 'num t' 'num sub' 'num mins'; column-gap: 12px; padding: 14px 40px 14px 14px; text-decoration: none; color: var(--text); height: 100%; }
+.lesson-card .num { grid-area: num; font: 700 20px var(--mono); color: var(--accent); }
+.lesson-card .t { grid-area: t; font-weight: 700; line-height: 1.3; }
+.lesson-card .sub { grid-area: sub; color: var(--muted); font-size: 14px; line-height: 1.4; margin-top: 3px; }
+.lesson-card .mins { grid-area: mins; color: var(--muted); font-size: 12px; margin-top: 6px; }
+.lesson-card .check { position: absolute; top: 12px; right: 12px; z-index: 2; }
+.lesson-card input { width: 18px; height: 18px; accent-color: var(--try); cursor: pointer; }
+.lesson-card.done { border-color: color-mix(in srgb, var(--try) 50%, var(--border)); }
+h3.group { margin-top: 28px; }
+.path-steps { counter-reset: step; list-style: none; padding: 0; }
+.path-steps li { counter-increment: step; position: relative; padding: 4px 0 10px 44px; }
+.path-steps li::before { content: counter(step); position: absolute; left: 0; top: 2px; width: 30px; height: 30px; border-radius: 50%; background: var(--accent); color: #111; font-weight: 800; display: grid; place-items: center; }
+.hero { border: 1px solid var(--border); border-radius: 14px; padding: 18px 20px; background: linear-gradient(135deg, color-mix(in srgb, var(--accent) 12%, var(--panel)), color-mix(in srgb, var(--accent-2) 10%, var(--panel))); box-shadow: var(--shadow); }
+
+/* ---------- glossary ---------- */
+.az { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 14px; position: sticky; top: 60px; background: var(--bg); padding: 6px 0; z-index: 5; }
+.az a { font: 700 14px var(--mono); text-decoration: none; border: 1px solid var(--border); border-radius: 6px; padding: 2px 8px; background: var(--panel); }
+.glossary-filter input { width: 100%; max-width: 420px; padding: 8px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--panel); color: var(--text); font: 15px var(--font); }
+dl.glossary { margin: 0; }
+.letter { color: var(--accent); }
+.gentry { border-bottom: 1px solid var(--border); padding: 10px 0; }
+.gentry:target { background: var(--hl-bg); border-radius: 8px; padding-left: 8px; }
+.gentry dt { font-weight: 750; }
+.gentry dd { margin: 2px 0 0; }
+.gentry .seen { font-size: 13px; color: var(--muted); margin-top: 4px; }
+a.term { color: inherit; text-decoration: underline dotted var(--accent-2); text-underline-offset: 3px; }
+
+/* ---------- footer, pager ---------- */
+.complete-row { margin: 40px 0 10px; text-align: center; }
+.mark-complete { font: 600 15px var(--font); padding: 10px 20px; border-radius: 999px; border: 1px solid var(--try); background: transparent; color: var(--try); cursor: pointer; }
+.mark-complete.done { background: var(--try); color: #fff; }
+.pager { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 24px; }
+.pager a { display: block; padding: 12px 16px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); text-decoration: none; color: var(--text); font-weight: 650; }
+.pager a small { display: block; color: var(--muted); font-weight: 400; font-size: 12px; text-transform: uppercase; letter-spacing: 0.1em; }
+.pager .next { text-align: right; }
+.pager a:hover { border-color: var(--accent); }
+.foot { margin-top: 40px; color: var(--muted); font-size: 13px; text-align: center; }
+
+/* ---------- small screens ---------- */
+@media (max-width: 960px) {
+  .layout { grid-template-columns: 1fr; }
+  .sb-toggle { display: inline-block; }
+  .sidebar { position: fixed; left: 0; top: 56px; width: min(86vw, 320px); z-index: 25; transform: translateX(-105%); transition: transform 0.2s; box-shadow: var(--shadow); }
+  body.sb-open .sidebar { transform: none; }
+  .crumb { display: none; }
+  .demo .demo-body { grid-template-columns: 1fr; }
+  .demo textarea { border-right: 0; border-bottom: 1px solid var(--border); }
+  .toc ol { columns: 1; }
+  .page { padding: 22px 16px 50px; }
+}
+@media print {
+  .topbar, .sidebar, .pager, .complete-row, .toc { display: none; }
+  .layout { display: block; }
+}
+
+.small-btn { font-size: 12px; background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 2px 9px; cursor: pointer; margin-left: 6px; }
+</style>
+</head>
+<body data-slug="glossary">
+<a class="skip" href="#main">Skip to content</a>
+<header class="topbar">
+  <button class="sb-toggle" type="button" aria-label="Toggle course menu" aria-expanded="false">☰</button>
+  <a class="brand" href="index.html"><span class="logo" aria-hidden="true">✦</span> Starfighter Academy</a>
+  <span class="crumb">Glossary</span>
+  <span class="spacer"></span>
+  <span class="progress-pill" title="Pages marked complete"><span class="pp-n">0</span>/21</span>
+  <button class="theme-toggle" type="button" aria-label="Switch light/dark mode">◐</button>
+</header>
+<div class="layout">
+<aside class="sidebar" aria-label="Course navigation"><ul><li><a href="index.html" data-slug="index"><span class="sb-num"></span>Course Home<span class="sb-done" aria-hidden="true">✓</span></a></li></ul><p class="sb-group">Foundations</p><ul><li><a href="00-big-picture.html" data-slug="00-big-picture"><span class="sb-num">00</span>The Big Picture<span class="sb-done" aria-hidden="true">✓</span></a></li><li><a href="01-web-and-js-foundations.html" data-slug="01-web-and-js-foundations"><span class="sb-num">01</span>Web &amp; JavaScript Foundations<span class="sb-done" aria-hidden="true">✓</span></a></li><li><a href="02-threejs-fundamentals.html" data-slug="02-threejs-fundamentals"><span class="sb-num">02</span>Three.js Fundamentals<span class="sb-done" aria-hidden="true">✓</span></a></li><li><a href="3d-math-primer.html" data-slug="3d-math-primer"><span class="sb-num"></span>3D Math Primer<span class="sb-done" aria-hidden="true">✓</span></a></li><li><a href="03-game-loop.html" data-slug="03-game-loop"><span class="sb-num">03</span>The Game Loop<span class="sb-done" aria-hidden="true">✓</span></a></li></ul><p class="sb-group">Systems</p><ul><li><a href="04-player-flight-and-camera.html" data-slug="04-player-flight-and-camera"><span class="sb-num">04</span>Player Flight &amp; Camera<span class="sb-done" aria-hidden="true">✓</span></a></li><li><a href="05-input-and-controls.html" data-slug="05-input-and-controls"><span class="sb-num">05</span>Input &amp; Controls<span class="sb-done" aria-hidden="true">✓</span></a></li><li><a href="06-enemies-and-ai.html" data-slug="06-enemies-and-ai"><span class="sb-num">06</span>Enemies &amp; AI<span class="sb-done" aria-hidden="true">✓</span></a></li><li><a href="07-weapons-and-collisions.html" data-slug="07-weapons-and-collisions"><span class="sb-num">07</span>Weapons &amp; Collisions<span class="sb-done" aria-hidden="true">✓</span></a></li><li><a href="08-procedural-models.html" data-slug="08-procedural-models"><span class="sb-num">08</span>Procedural Models<span class="sb-done" aria-hidden="true">✓</span></a></li><li><a href="09-environment-and-sky.html" data-slug="09-environment-and-sky"><span class="sb-num">09</span>Environment &amp; Sky<span class="sb-done" aria-hidden="true">✓</span></a></li><li><a href="10-visual-effects.html" data-slug="10-visual-effects"><span class="sb-num">10</span>Visual Effects<span class="sb-done" aria-hidden="true">✓</span></a></li><li><a href="11-hud-and-cockpit.html" data-slug="11-hud-and-cockpit"><span class="sb-num">11</span>HUD &amp; Cockpit<span class="sb-done" aria-hidden="true">✓</span></a></li><li><a href="12-audio.html" data-slug="12-audio"><span class="sb-num">12</span>Audio<span class="sb-done" aria-hidden="true">✓</span></a></li><li><a href="13-game-flow-and-levels.html" data-slug="13-game-flow-and-levels"><span class="sb-num">13</span>Game Flow &amp; Levels<span class="sb-done" aria-hidden="true">✓</span></a></li><li><a href="14-performance.html" data-slug="14-performance"><span class="sb-num">14</span>Performance &amp; Quality<span class="sb-done" aria-hidden="true">✓</span></a></li><li><a href="15-world-simulator.html" data-slug="15-world-simulator"><span class="sb-num">15</span>World Simulator &amp; Builder<span class="sb-done" aria-hidden="true">✓</span></a></li></ul><p class="sb-group">Practice</p><ul><li><a href="exercises.html" data-slug="exercises"><span class="sb-num"></span>Exercises<span class="sb-done" aria-hidden="true">✓</span></a></li><li><a href="quizzes.html" data-slug="quizzes"><span class="sb-num"></span>Quizzes<span class="sb-done" aria-hidden="true">✓</span></a></li></ul><p class="sb-group">Reference</p><ul><li><a href="glossary.html" aria-current="page" data-slug="glossary"><span class="sb-num"></span>Glossary<span class="sb-done" aria-hidden="true">✓</span></a></li><li><a href="next-steps.html" data-slug="next-steps"><span class="sb-num"></span>Next Steps<span class="sb-done" aria-hidden="true">✓</span></a></li></ul></aside>
+<main id="main">
+<article class="page">
+<header class="page-head">
+  <p class="eyebrow">Reference</p>
+  <h1>Glossary</h1>
+  <p class="lede">Every game-dev, 3D-math, web and Three.js term used in the course, in plain words, with links to where it appears.</p>
+</header>
+
+<div class="content">
+
+<nav class="az"><a href="#letter-9">9</a><a href="#letter-A">A</a><a href="#letter-B">B</a><a href="#letter-C">C</a><a href="#letter-D">D</a><a href="#letter-E">E</a><a href="#letter-F">F</a><a href="#letter-G">G</a><a href="#letter-H">H</a><a href="#letter-I">I</a><a href="#letter-K">K</a><a href="#letter-L">L</a><a href="#letter-M">M</a><a href="#letter-N">N</a><a href="#letter-O">O</a><a href="#letter-P">P</a><a href="#letter-Q">Q</a><a href="#letter-R">R</a><a href="#letter-S">S</a><a href="#letter-T">T</a><a href="#letter-U">U</a><a href="#letter-V">V</a><a href="#letter-W">W</a><a href="#letter-Y">Y</a></nav>
+<div class="glossary-filter"><input type="search" placeholder="Filter terms…" id="gfilter" aria-label="Filter glossary"></div>
+<dl class="glossary">
+<h3 class="letter" id="letter-9">9</h3>
+<div class="gentry" id="p95-frame-time"><dt>95th-percentile frame time (p95)</dt><dd>The frame time that 95 % of frames are faster than. It captures the occasional slow frames players feel as stutter, which an average hides.<div class="seen">Seen in: <a href="14-performance.html">Performance &amp; Quality</a></div></dd></div>
+<h3 class="letter" id="letter-A">A</h3>
+<div class="gentry" id="action-map"><dt>Action map (input mapping)</dt><dd>A table from game actions ("fire", "throttleUp") to physical inputs. Code asks about actions, not keys, which makes rebinding, gamepads and help screens easy.<div class="seen">Seen in: <a href="05-input-and-controls.html">Input &amp; Controls</a></div></dd></div>
+<div class="gentry" id="additive-blending"><dt>Additive blending</dt><dd>Drawing mode where a pixel's colour is added to what is already on screen, so overlapping glows get brighter. Used for lasers, beams, sparks and engine plumes.<div class="seen">Seen in: <a href="02-threejs-fundamentals.html">Three.js Fundamentals</a> · <a href="10-visual-effects.html#blending-why-fire-glows-and-still-shows-over-white-clouds">Visual Effects</a></div></dd></div>
+<div class="gentry" id="aliasing"><dt>Aliasing (shared references)</dt><dd>Two variables or fields pointing to the <em>same</em> object, so changing it through one silently changes it for the other. The original enemy-laser bug: every bolt's velocity was the same shared scratch vector.<div class="seen">Seen in: <a href="06-enemies-and-ai.html">Enemies &amp; AI</a></div></dd></div>
+<div class="gentry" id="ambient-light"><dt>Ambient light</dt><dd>Light that reaches every surface equally from no particular direction. Cheap; prevents pitch-black shadows.<div class="seen">Seen in: <a href="02-threejs-fundamentals.html">Three.js Fundamentals</a></div></dd></div>
+<div class="gentry" id="arrow-function"><dt>Arrow function</dt><dd>The short function syntax <code>(x) =&gt; …</code>. It has no <code>this</code> of its own (it uses the surrounding one), which is why the game's event handlers can use <code>this.keys</code>.<div class="seen">Seen in: <a href="01-web-and-js-foundations.html">Web &amp; JavaScript Foundations</a></div></dd></div>
+<div class="gentry" id="async-await"><dt>async / await</dt><dd>Syntax for writing promise-based code top to bottom. <code>await</code> pauses an <code>async</code> function until a promise settles, without freezing the page (see <code>loadBackdropBitmap</code>).<div class="seen">Seen in: <a href="01-web-and-js-foundations.html">Web &amp; JavaScript Foundations</a></div></dd></div>
+<div class="gentry" id="audio-context"><dt>AudioContext</dt><dd>The Web Audio "studio": it owns the audio clock (<code>currentTime</code>), creates all audio nodes and ends in <code>destination</code> (the speakers). The game creates one, in <code>SoundEngine.init()</code>.<div class="seen">Seen in: <a href="12-audio.html">Audio</a></div></dd></div>
+<div class="gentry" id="audio-param"><dt>AudioParam</dt><dd>A controllable value on an audio node (frequency, gain, filter cutoff…) that can be set now or automated on the audio clock with ramps like <code>exponentialRampToValueAtTime</code> and <code>setTargetAtTime</code>.<div class="seen">Seen in: <a href="12-audio.html">Audio</a></div></dd></div>
+<div class="gentry" id="autoplay-policy"><dt>Autoplay policy</dt><dd>Browser rule that a page may not play sound until the user has interacted with it. An AudioContext created earlier starts <code>'suspended'</code> and must be <code>resume()</code>d from a click or key press.<div class="seen">Seen in: <a href="12-audio.html">Audio</a></div></dd></div>
+<div class="gentry" id="azimuth-elevation"><dt>Azimuth &amp; elevation</dt><dd>Two angles that describe a direction: azimuth is the compass heading around the vertical axis, elevation is the angle above or below the horizon. In the dome shader: <code>atan(dir.x, -dir.z)</code> and <code>asin(dir.y)</code>.<div class="seen">Seen in: <a href="09-environment-and-sky.html#equirectangular-mapping-direction-texture-coordinate">Environment &amp; Sky</a></div></dd></div>
+<h3 class="letter" id="letter-B">B</h3>
+<div class="gentry" id="back-face-culling"><dt>Back-face culling</dt><dd>The GPU skipping triangles whose back faces the camera (Three.js default <code>side: FrontSide</code>). It saves work for closed objects but hides geometry built with the wrong winding, like the streak sparks once were.<div class="seen">Seen in: <a href="10-visual-effects.html#why-winding-order-and-back-face-culling">Visual Effects</a></div></dd></div>
+<div class="gentry" id="billboard"><dt>Billboard</dt><dd>A flat quad that always faces the camera. With a soft round texture it reads as a 3D glow from every angle. The game's particles are billboards built in the vertex shader.<div class="seen">Seen in: <a href="10-visual-effects.html#particles-101-billboards-in-one-draw-call">Visual Effects</a></div></dd></div>
+<div class="gentry" id="biquad-filter"><dt>Biquad filter</dt><dd>Web Audio's standard filter node: low-pass (keeps lows), high-pass (keeps highs), band-pass (keeps a band) and more. <code>Q</code> sets how narrow/resonant it is. Sweeping its frequency shapes most of the game's laser sounds.<div class="seen">Seen in: <a href="12-audio.html">Audio</a></div></dd></div>
+<div class="gentry" id="bounding-sphere"><dt>Bounding sphere</dt><dd>An invisible sphere (centre + radius) standing in for an object's real shape during collision tests. Two spheres touch when the distance between centres is less than the sum of the radii.<div class="seen">Seen in: <a href="07-weapons-and-collisions.html">Weapons &amp; Collisions</a></div></dd></div>
+<div class="gentry" id="broad-phase"><dt>Broad phase</dt><dd>The first, cheap step of collision detection that discards pairs of objects that are obviously far apart (using a grid, tree or sorted list), so the exact test runs on few pairs. This game has none.<div class="seen">Seen in: <a href="07-weapons-and-collisions.html">Weapons &amp; Collisions</a></div></dd></div>
+<div class="gentry" id="browser-rendering-pipeline"><dt>Browser rendering pipeline</dt><dd>The stages a browser runs to turn DOM changes into pixels: JavaScript → Style → Layout → Paint → Composite. Which stages run depends on which CSS property you changed.<div class="seen">Seen in: <a href="11-hud-and-cockpit.html">HUD &amp; Cockpit</a></div></dd></div>
+<div class="gentry" id="bump-map"><dt>Bump map</dt><dd>A greyscale texture that fakes small dents and grooves: the lighting treats changes in grey as slopes, so seams catch the light without extra triangles.<div class="seen">Seen in: <a href="08-procedural-models.html#painting-the-hull-canvas-textures">Procedural Models</a></div></dd></div>
+<h3 class="letter" id="letter-C">C</h3>
+<div class="gentry" id="camera-shake"><dt>Camera shake</dt><dd>Small random camera offsets added after hits and explosions to make impacts feel violent. In the game the strength decays by <code>Math.pow(0.04, dt)</code> per frame.<div class="seen">Seen in: <a href="04-player-flight-and-camera.html">Player Flight &amp; Camera</a></div></dd></div>
+<div class="gentry" id="canvas-2d"><dt>Canvas 2D</dt><dd>The <code>&lt;canvas&gt;</code> element's immediate-mode drawing API (<code>getContext('2d')</code>): you draw lines, arcs and text into a bitmap yourself. Used for the radar and the coordinate tapes.<div class="seen">Seen in: <a href="11-hud-and-cockpit.html">HUD &amp; Cockpit</a></div></dd></div>
+<div class="gentry" id="canvas-texture"><dt>CanvasTexture</dt><dd>A Three.js texture whose image is a 2D canvas you painted with code. The X-Wing's hull panels and many glow sprites are made this way.<div class="seen">Seen in: <a href="02-threejs-fundamentals.html">Three.js Fundamentals</a> · <a href="08-procedural-models.html#painting-the-hull-canvas-textures">Procedural Models</a></div></dd></div>
+<div class="gentry" id="chase-camera"><dt>Chase camera</dt><dd>A third-person camera that follows behind and slightly above the player, usually with some smoothing so it swings a little in turns.<div class="seen">Seen in: <a href="04-player-flight-and-camera.html">Player Flight &amp; Camera</a></div></dd></div>
+<div class="gentry" id="js-class"><dt>Class (JavaScript)</dt><dd>A blueprint for objects. <code>new StarfighterGame(canvas)</code> creates an object and runs its <code>constructor</code>, which stores state on <code>this</code>; methods are functions shared by all instances.<div class="seen">Seen in: <a href="01-web-and-js-foundations.html">Web &amp; JavaScript Foundations</a></div></dd></div>
+<div class="gentry" id="closure"><dt>Closure</dt><dd>A function together with the variables it captured from the scope where it was created. They stay alive as long as the function does (e.g. <code>game</code> inside the button handlers in <code>main.js</code>).<div class="seen">Seen in: <a href="01-web-and-js-foundations.html">Web &amp; JavaScript Foundations</a></div></dd></div>
+<div class="gentry" id="code-duplication"><dt>Code duplication (DRY)</dt><dd>The same logic copied into several places. "Don't Repeat Yourself" says each piece of knowledge should live in one place, because copies drift apart when only one gets fixed, as the simulator's camera smoothing did.<div class="seen">Seen in: <a href="15-world-simulator.html">World Simulator &amp; Builder</a></div></dd></div>
+<div class="gentry" id="collision-resolution"><dt>Collision resolution</dt><dd>What you do after detecting an overlap, such as pushing objects apart so they stop overlapping. The X-Wing is pushed out of asteroids; rammed TIEs are not.<div class="seen">Seen in: <a href="07-weapons-and-collisions.html">Weapons &amp; Collisions</a></div></dd></div>
+<div class="gentry" id="color-ramp"><dt>Colour ramp</dt><dd>A list of colour stops along a particle's life (t = 0…1) that is interpolated to colour it by age, e.g. white-hot → yellow → orange → red for the fireball.<div class="seen">Seen in: <a href="10-visual-effects.html#animating-kinds-ramps-and-delays">Visual Effects</a></div></dd></div>
+<div class="gentry" id="color-space"><dt>Colour space (sRGB vs linear)</dt><dd>Images store colours in sRGB (tuned to human eyes); lighting maths needs linear values. Tag colour textures <code>SRGBColorSpace</code>; leave data textures (bump maps, noise) as <code>NoColorSpace</code>.<div class="seen">Seen in: <a href="02-threejs-fundamentals.html">Three.js Fundamentals</a></div></dd></div>
+<div class="gentry" id="command-pattern"><dt>Command pattern</dt><dd>A design where every user action is an object with <code>do()</code> and <code>undo()</code> methods. An alternative to snapshots for undo/redo: smaller in memory, but each action needs a correct inverse.<div class="seen">Seen in: <a href="15-world-simulator.html">World Simulator &amp; Builder</a></div></dd></div>
+<div class="gentry" id="compositor"><dt>Compositor</dt><dd>The part of the browser that assembles already-painted layers into the final image, usually on the GPU. Changing <code>transform</code> or <code>opacity</code> of a layered element only needs the compositor (no layout, no paint), so it is the cheapest kind of animation.<div class="seen">Seen in: <a href="11-hud-and-cockpit.html">HUD &amp; Cockpit</a></div></dd></div>
+<div class="gentry" id="convolution-reverb"><dt>Convolution reverb</dt><dd>Reverb made by combining a sound with an "impulse response" (a recording, or here generated decaying noise, of how a space echoes). Web Audio's <code>ConvolverNode</code> does this.<div class="seen">Seen in: <a href="12-audio.html">Audio</a></div></dd></div>
+<div class="gentry" id="coordinate-system"><dt>Coordinate system (right-handed)</dt><dd>Three.js axes: +X right, +Y up, +Z toward the viewer. A camera looks down −Z, and the game treats −Z as 'forward' for every ship.<div class="seen">Seen in: <a href="02-threejs-fundamentals.html">Three.js Fundamentals</a></div></dd></div>
+<div class="gentry" id="cpu-bound"><dt>CPU-bound</dt><dd>When the CPU side of a frame (JavaScript, draw-call submission, DOM work) is the slowest part. Fewer draw calls or less script work help; lowering resolution doesn't.<div class="seen">Seen in: <a href="14-performance.html">Performance &amp; Quality</a></div></dd></div>
+<div class="gentry" id="cross-product"><dt>Cross product</dt><dd><code>a × b</code>: a vector perpendicular to both (right-hand rule). Used for sideways dodge directions, and its sign tells left from right (TIE banking).<div class="seen">Seen in: <a href="3d-math-primer.html">3D Math Primer</a></div></dd></div>
+<h3 class="letter" id="letter-D">D</h3>
+<div class="gentry" id="damping"><dt>Damping</dt><dd>Making a value approach its target gradually instead of instantly, so motion eases in and out. The X-Wing's turn rates are damped towards the rate your keys ask for.<div class="seen">Seen in: <a href="04-player-flight-and-camera.html">Player Flight &amp; Camera</a></div></dd></div>
+<div class="gentry" id="dead-code"><dt>Dead code</dt><dd>Code that can never run, for example a branch whose condition is never true. It misleads readers and should usually be deleted. The <code>awaitingNextWave</code> branch in <code>_animate</code> is an example.<div class="seen">Seen in: <a href="13-game-flow-and-levels.html">Game Flow &amp; Levels</a></div></dd></div>
+<div class="gentry" id="debounce"><dt>Debounce</dt><dd>Delaying an action until events stop arriving for a while, so a burst of calls becomes one. The World Builder's autosave waits until 300 ms pass with no further edits before writing.<div class="seen">Seen in: <a href="15-world-simulator.html">World Simulator &amp; Builder</a></div></dd></div>
+<div class="gentry" id="default-parameters"><dt>Default parameters</dt><dd>Values used when an argument is missing or <code>undefined</code>, written <code>function f(x = 5)</code>. <code>createXWing({ … } = {})</code> can be called with no argument at all.<div class="seen">Seen in: <a href="01-web-and-js-foundations.html">Web &amp; JavaScript Foundations</a></div></dd></div>
+<div class="gentry" id="delta-time"><dt>Delta time (dt)</dt><dd>Seconds since the previous frame. Multiplying speeds by dt makes movement independent of frame rate: 46 units/second moves 46 units per second at 30 or 144 FPS.<div class="seen">Seen in: <a href="03-game-loop.html">The Game Loop</a></div></dd></div>
+<div class="gentry" id="dependency-injection"><dt>Dependency injection</dt><dd>Giving an object the things it needs (objects or callback functions) from outside instead of letting it import or create them. <code>WorldBuilder</code> receives the environment, camera and two sky callbacks from the simulator.<div class="seen">Seen in: <a href="15-world-simulator.html">World Simulator &amp; Builder</a></div></dd></div>
+<div class="gentry" id="destructuring"><dt>Destructuring</dt><dd>Syntax that unpacks properties or array items into variables: <code>const { root, beamCyl, flare } = this.playerBeams[i]</code>. Can rename (<code>boostLight: withBoostLight</code>) and set defaults.<div class="seen">Seen in: <a href="01-web-and-js-foundations.html">Web &amp; JavaScript Foundations</a></div></dd></div>
+<div class="gentry" id="difficulty-curve"><dt>Difficulty curve</dt><dd>How challenge grows as the player progresses. Here enemy speed, turn rate, fire rate, damage and HP rise linearly with the wave number and then hit caps, so late waves are hard but not impossible.<div class="seen">Seen in: <a href="13-game-flow-and-levels.html">Game Flow &amp; Levels</a></div></dd></div>
+<div class="gentry" id="directional-light"><dt>Directional light</dt><dd>A light infinitely far away whose rays are all parallel, like the sun. Only its direction (from <code>position</code> toward its target) matters.<div class="seen">Seen in: <a href="02-threejs-fundamentals.html">Three.js Fundamentals</a></div></dd></div>
+<div class="gentry" id="dirty-checking"><dt>Dirty checking</dt><dd>Remembering the last value you wrote and only writing again when the new value differs. <code>HudManager._setTextCached</code> and the cockpit needles use it to avoid needless DOM work.<div class="seen">Seen in: <a href="11-hud-and-cockpit.html">HUD &amp; Cockpit</a></div></dd></div>
+<div class="gentry" id="dispose"><dt>dispose()</dt><dd>Three.js method that frees the GPU memory behind a geometry, material or texture. JavaScript's garbage collector does not do this for you; but never dispose resources other objects still share.<div class="seen">Seen in: <a href="08-procedural-models.html#disposal-who-frees-gpu-memory">Procedural Models</a></div></dd></div>
+<div class="gentry" id="dom"><dt>DOM</dt><dd>Document Object Model: the live tree of HTML elements in the page that JavaScript can read and change.<div class="seen">Seen in: <a href="00-big-picture.html">The Big Picture</a></div></dd></div>
+<div class="gentry" id="dot-product"><dt>Dot product</dt><dd><code>a·b = ax·bx + ay·by + az·bz</code>. For unit vectors it is the cosine of the angle between them: 1 same way, 0 perpendicular, −1 opposite. The game's aim, lock and fire cones are dot-product thresholds.<div class="seen">Seen in: <a href="3d-math-primer.html">3D Math Primer</a></div></dd></div>
+<div class="gentry" id="draw-call"><dt>Draw call</dt><dd>One request from the CPU to the GPU to draw something. Each visible mesh normally costs one. Fewer draw calls = faster on weak devices.<div class="seen">Seen in: <a href="00-big-picture.html">The Big Picture</a></div></dd></div>
+<div class="gentry" id="draw-call-batching"><dt>Draw-call batching</dt><dd>Any technique that draws many objects with fewer draw calls: merging static meshes, instancing, or packing particles into one buffer.<div class="seen">Seen in: <a href="08-procedural-models.html#merging-107-meshes-into-42-draw-calls">Procedural Models</a></div></dd></div>
+<div class="gentry" id="dynamics-compressor"><dt>Dynamics compressor</dt><dd>Automatically reduces volume when the signal gets loud (above a threshold, by a ratio), so many simultaneous sounds don't clip. The game puts one at the end of its master bus.<div class="seen">Seen in: <a href="12-audio.html">Audio</a></div></dd></div>
+<h3 class="letter" id="letter-E">E</h3>
+<div class="gentry" id="entity"><dt>Entity</dt><dd>Any thing in the game world that has state and behaviour: an enemy, a laser bolt, a torpedo, a power-up. Here entities are plain objects kept in arrays.<div class="seen">Seen in: <a href="00-big-picture.html">The Big Picture</a></div></dd></div>
+<div class="gentry" id="envelope"><dt>Envelope</dt><dd>How a sound's loudness (or another parameter) changes over its life: how fast it rises (attack) and how it fades (decay, release). The game's effects mostly use an instant attack and an exponential decay.<div class="seen">Seen in: <a href="12-audio.html">Audio</a></div></dd></div>
+<div class="gentry" id="equirectangular"><dt>Equirectangular projection</dt><dd>A way to store a full sphere of directions in a 2:1 image: azimuth (longitude) becomes x, elevation (latitude) becomes y, like a world map. The sky noise textures use it.<div class="seen">Seen in: <a href="09-environment-and-sky.html#equirectangular-mapping-direction-texture-coordinate">Environment &amp; Sky</a></div></dd></div>
+<div class="gentry" id="es-module"><dt>ES module</dt><dd>A JavaScript file that shares code with <code>export</code> and pulls code in with <code>import</code>. Browsers load them natively with <code>&lt;script type="module"&gt;</code>; this game has no bundler for its own code.<div class="seen">Seen in: <a href="00-big-picture.html">The Big Picture</a></div></dd></div>
+<div class="gentry" id="euler-angles"><dt>Euler angles</dt><dd>An orientation described as three angles (yaw, pitch, roll) applied in a fixed order. Intuitive for controls; the player ship uses them in <code>'YXZ'</code> order.<div class="seen">Seen in: <a href="3d-math-primer.html">3D Math Primer</a></div></dd></div>
+<div class="gentry" id="event-listener"><dt>Event listener</dt><dd>A function registered with <code>addEventListener</code> that the browser calls when something happens (key press, click, resize). The game registers all of its listeners in <code>_bindEvents</code>.<div class="seen">Seen in: <a href="01-web-and-js-foundations.html">Web &amp; JavaScript Foundations</a></div></dd></div>
+<div class="gentry" id="event-driven-input"><dt>Event-driven input</dt><dd>Reacting to input inside the browser's event handler at the moment the event arrives (e.g. toggling the camera on <code>keydown</code> of C). Best for one-shot actions.<div class="seen">Seen in: <a href="05-input-and-controls.html">Input &amp; Controls</a></div></dd></div>
+<div class="gentry" id="exponential-smoothing"><dt>Exponential smoothing</dt><dd>Easing toward a target with factor <code>1 − exp(−k·dt)</code> per frame. The result depends only on elapsed time, so it is exactly frame-rate independent (the chase camera uses k = 30).<div class="seen">Seen in: <a href="3d-math-primer.html">3D Math Primer</a> · <a href="04-player-flight-and-camera.html">Player Flight &amp; Camera</a></div></dd></div>
+<h3 class="letter" id="letter-F">F</h3>
+<div class="gentry" id="field-of-view"><dt>Field of view (FOV)</dt><dd>How wide the camera sees, in degrees. Three.js uses the <em>vertical</em> angle. The game uses 68°, widening with speed and up to 106° in hyperspace.<div class="seen">Seen in: <a href="02-threejs-fundamentals.html">Three.js Fundamentals</a> · <a href="04-player-flight-and-camera.html">Player Flight &amp; Camera</a></div></dd></div>
+<div class="gentry" id="fill-rate"><dt>Fill rate</dt><dd>How many pixels (fragments) the GPU can shade per second. Large resolutions and many overlapping transparent particles (overdraw) make a game fill-rate bound.<div class="seen">Seen in: <a href="14-performance.html">Performance &amp; Quality</a></div></dd></div>
+<div class="gentry" id="fixed-timestep"><dt>Fixed timestep</dt><dd>An alternative loop design that advances physics in equal steps (e.g. exactly 1/60 s) regardless of frame time, for perfectly repeatable simulation. This game uses a variable (clamped) timestep instead.<div class="seen">Seen in: <a href="03-game-loop.html">The Game Loop</a></div></dd></div>
+<div class="gentry" id="flee"><dt>Flee</dt><dd>The opposite of seek: steer directly away from a threat (<code>desired = position − threat</code>). TIEs flee in evade mode.<div class="seen">Seen in: <a href="06-enemies-and-ai.html">Enemies &amp; AI</a></div></dd></div>
+<div class="gentry" id="fps"><dt>FPS (frames per second)</dt><dd>How many frames are drawn each second. 60 is smooth; below ~30 feels choppy.<div class="seen">Seen in: <a href="03-game-loop.html">The Game Loop</a></div></dd></div>
+<div class="gentry" id="frame"><dt>Frame</dt><dd>One picture drawn to the screen. At 60 frames per second (FPS) each frame has about 16.7 ms of time budget.<div class="seen">Seen in: <a href="03-game-loop.html">The Game Loop</a></div></dd></div>
+<div class="gentry" id="frame-budget"><dt>Frame budget</dt><dd>The time available to produce one frame: 1000 / 60 ≈ 16.7 ms at 60 FPS. A frame that takes longer misses the display refresh and is shown a whole refresh later (33.3 ms).<div class="seen">Seen in: <a href="14-performance.html">Performance &amp; Quality</a></div></dd></div>
+<div class="gentry" id="frame-rate-independence"><dt>Frame-rate independence</dt><dd>Gameplay that behaves the same however fast the computer draws frames, achieved by scaling every per-frame change by delta time.<div class="seen">Seen in: <a href="03-game-loop.html">The Game Loop</a></div></dd></div>
+<div class="gentry" id="fresnel"><dt>Fresnel (rim) effect</dt><dd>Brightening surfaces at grazing angles, computed from <code>1 − facing</code>. The shield bubble's glowing outline uses <code>pow(1.0 - facing, 2.2)</code>.<div class="seen">Seen in: <a href="3d-math-primer.html">3D Math Primer</a> · <a href="10-visual-effects.html#the-shield-bubble-a-fresnel-shader-with-an-array-of-hits">Visual Effects</a></div></dd></div>
+<div class="gentry" id="frustum"><dt>Frustum</dt><dd>The truncated pyramid of space a perspective camera can see, bounded by the near/far planes and the screen edges. Objects outside it are skipped (frustum culling).<div class="seen">Seen in: <a href="02-threejs-fundamentals.html">Three.js Fundamentals</a></div></dd></div>
+<div class="gentry" id="fullscreen-api"><dt>Fullscreen API</dt><dd><code>element.requestFullscreen()</code> / <code>document.exitFullscreen()</code>. Like pointer lock and audio, it only works in response to a user gesture.<div class="seen">Seen in: <a href="01-web-and-js-foundations.html">Web &amp; JavaScript Foundations</a></div></dd></div>
+<h3 class="letter" id="letter-G">G</h3>
+<div class="gentry" id="gain-node"><dt>Gain node</dt><dd>A volume control: multiplies the signal by its <code>gain</code> value (1 = unchanged, 0 = silent). Used for envelopes, mixing levels and the master volume.<div class="seen">Seen in: <a href="12-audio.html">Audio</a></div></dd></div>
+<div class="gentry" id="game-loop"><dt>Game loop</dt><dd>The function that runs once per frame forever: read input, update the world, draw it. Here it is <code>StarfighterGame._animate</code>.<div class="seen">Seen in: <a href="03-game-loop.html">The Game Loop</a></div></dd></div>
+<div class="gentry" id="game-state"><dt>Game state (mode)</dt><dd>The high-level situation the game is in, such as menu, playing, paused or game over. In this project it is the string <code>this.mode</code> in <code>game.js</code>; it decides what each frame updates and draws.<div class="seen">Seen in: <a href="13-game-flow-and-levels.html">Game Flow &amp; Levels</a></div></dd></div>
+<div class="gentry" id="gamepad-api"><dt>Gamepad API</dt><dd>Browser API for game controllers. Call <code>navigator.getGamepads()</code> every frame and read <code>axes</code> (-1..1) and <code>buttons</code>; it is polled, not event-driven.<div class="seen">Seen in: <a href="05-input-and-controls.html">Input &amp; Controls</a></div></dd></div>
+<div class="gentry" id="garbage-collection"><dt>Garbage collection (GC)</dt><dd>The engine automatically freeing objects nobody references any more. It is convenient but can pause the game for a few milliseconds, so hot code avoids creating many short-lived objects.<div class="seen">Seen in: <a href="01-web-and-js-foundations.html">Web &amp; JavaScript Foundations</a></div></dd></div>
+<div class="gentry" id="geometry"><dt>Geometry</dt><dd>The shape of a mesh: a list of vertices (points) and triangles, e.g. <code>BoxGeometry</code>, <code>SphereGeometry</code>.<div class="seen">Seen in: <a href="00-big-picture.html">The Big Picture</a></div></dd></div>
+<div class="gentry" id="gimbal-lock"><dt>Gimbal lock</dt><dd>Loss of one rotational freedom with Euler angles: at ±90° pitch (YXZ), yaw and roll spin around the same axis. The game clamps pitch to ±1.32 rad to avoid it.<div class="seen">Seen in: <a href="3d-math-primer.html">3D Math Primer</a> · <a href="04-player-flight-and-camera.html">Player Flight &amp; Camera</a></div></dd></div>
+<div class="gentry" id="gltf"><dt>glTF / GLTFLoader</dt><dd>glTF (<code>.gltf</code>/<code>.glb</code>) is the standard file format for 3D models on the web; <code>GLTFLoader</code> loads it into Three.js. The usual alternative to building models in code.<div class="seen">Seen in: <a href="08-procedural-models.html#why-it-s-done-this-way">Procedural Models</a></div></dd></div>
+<div class="gentry" id="god-class"><dt>God class</dt><dd>A single class that knows and does almost everything. <code>StarfighterGame</code> in <code>src/game.js</code> (~3,400 lines) is one: convenient to start with, hard to maintain.<div class="seen">Seen in: <a href="00-big-picture.html">The Big Picture</a></div></dd></div>
+<div class="gentry" id="gpu"><dt>GPU</dt><dd>Graphics Processing Unit: the chip that draws pixels and runs shaders in parallel. The CPU runs your JavaScript; the GPU draws.<div class="seen">Seen in: <a href="00-big-picture.html">The Big Picture</a></div></dd></div>
+<div class="gentry" id="gpu-bound"><dt>GPU-bound</dt><dd>When the GPU's drawing work is the slowest part of a frame. Fewer pixels (lower pixel ratio), less overdraw and cheaper shaders help; fewer draw calls often don't.<div class="seen">Seen in: <a href="14-performance.html">Performance &amp; Quality</a></div></dd></div>
+<div class="gentry" id="group"><dt>Group</dt><dd>An invisible Object3D used to hold and move several children together, e.g. <code>playerRoot</code> holding the X-Wing model.<div class="seen">Seen in: <a href="02-threejs-fundamentals.html">Three.js Fundamentals</a></div></dd></div>
+<div class="gentry" id="guard-clause"><dt>Guard clause</dt><dd>An early <code>return</code> at the top of a function that refuses to run when conditions aren't right, e.g. <code>if (this.mode !== 'playing') return;</code>. Guards are how this game rejects illegal state transitions.<div class="seen">Seen in: <a href="13-game-flow-and-levels.html">Game Flow &amp; Levels</a></div></dd></div>
+<h3 class="letter" id="letter-H">H</h3>
+<div class="gentry" id="hit-points"><dt>Hit points (hp)</dt><dd>A number representing how much damage something can take before it is destroyed. Each hit subtracts from it; at 0 or below the enemy dies.<div class="seen">Seen in: <a href="06-enemies-and-ai.html">Enemies &amp; AI</a></div></dd></div>
+<div class="gentry" id="hitch"><dt>Hitch (frame spike)</dt><dd>A single frame that takes much longer than normal (e.g. 200 ms), felt as a stutter. Common causes: shader compilation, big texture uploads, garbage collection.<div class="seen">Seen in: <a href="03-game-loop.html">The Game Loop</a></div></dd></div>
+<div class="gentry" id="hitscan"><dt>Hitscan</dt><dd>A weapon that hits instantly along a ray the moment it fires; nothing travels, so there is no flight time and no tunnelling. The X-Wing's laser beam is hitscan.<div class="seen">Seen in: <a href="07-weapons-and-collisions.html">Weapons &amp; Collisions</a></div></dd></div>
+<div class="gentry" id="homing"><dt>Homing</dt><dd>A projectile that turns toward its target every frame, here by lerping its direction toward the target direction by a fraction of <code>dt</code> and re-normalising.<div class="seen">Seen in: <a href="07-weapons-and-collisions.html">Weapons &amp; Collisions</a></div></dd></div>
+<div class="gentry" id="hud"><dt>HUD</dt><dd>Heads-Up Display: the score, bars, radar and target brackets drawn over the 3D view. Here it is HTML/CSS plus small canvases.<div class="seen">Seen in: <a href="00-big-picture.html">The Big Picture</a></div></dd></div>
+<div class="gentry" id="hyperspace-jump"><dt>Hyperspace jump</dt><dd>This game's level transition: after a wave is cleared the X-Wing aligns, enters a 4.4-second warp tunnel, the sector is swapped at the halfway point, and the next wave spawns as you drop out.<div class="seen">Seen in: <a href="13-game-flow-and-levels.html">Game Flow &amp; Levels</a></div></dd></div>
+<div class="gentry" id="hysteresis"><dt>Hysteresis</dt><dd>Using different thresholds to switch something off and back on (e.g. lasers overheat at 0 but only re-enable at 18 energy), which stops it flickering on and off around a single threshold.<div class="seen">Seen in: <a href="04-player-flight-and-camera.html">Player Flight &amp; Camera</a></div></dd></div>
+<h3 class="letter" id="letter-I">I</h3>
+<div class="gentry" id="imagebitmap"><dt>ImageBitmap / createImageBitmap</dt><dd>A browser API that decodes an image off the main thread into a GPU-ready bitmap, optionally flipped (<code>imageOrientation: 'flipY'</code>). Avoids decode stalls during texture upload.<div class="seen">Seen in: <a href="09-environment-and-sky.html#backdrop-images-streaming-and-gpu-memory">Environment &amp; Sky</a></div></dd></div>
+<div class="gentry" id="import-map"><dt>Import map</dt><dd>A <code>&lt;script type="importmap"&gt;</code> block that tells the browser where a bare name like <code>'three'</code> lives (here: <code>./vendor/three/three.module.min.js</code>).<div class="seen">Seen in: <a href="00-big-picture.html">The Big Picture</a></div></dd></div>
+<div class="gentry" id="input-accumulation"><dt>Input accumulation</dt><dd>Adding up many small input events (like <code>mousemove</code>) between frames, then consuming and resetting the total once per frame, so no movement is lost or applied twice.<div class="seen">Seen in: <a href="05-input-and-controls.html">Input &amp; Controls</a></div></dd></div>
+<div class="gentry" id="instanced-buffer-geometry"><dt>InstancedBufferGeometry</dt><dd>A Three.js geometry that draws its shape <code>instanceCount</code> times in one draw call, reading per-instance data from <code>InstancedBufferAttribute</code>s (e.g. <code>iPos</code>, <code>iColor</code>).<div class="seen">Seen in: <a href="10-visual-effects.html#the-data-layout-struct-of-arrays">Visual Effects</a></div></dd></div>
+<div class="gentry" id="instanced-mesh"><dt>InstancedMesh</dt><dd>One mesh that draws the same geometry and material many times in a single draw call, each copy with its own transform matrix. All enemy laser bolts are one InstancedMesh.<div class="seen">Seen in: <a href="02-threejs-fundamentals.html">Three.js Fundamentals</a> · <a href="09-environment-and-sky.html#asteroids-42-rocks-4-draw-calls">Environment &amp; Sky</a></div></dd></div>
+<div class="gentry" id="instancing"><dt>Instancing</dt><dd>Drawing many copies of the same geometry in one draw call, each copy (instance) with its own transform or other per-instance data. Used for asteroids, enemy lasers, debris and particles.<div class="seen">Seen in: <a href="09-environment-and-sky.html#asteroids-42-rocks-4-draw-calls">Environment &amp; Sky</a></div></dd></div>
+<div class="gentry" id="invulnerability"><dt>Invulnerability (i-frames)</dt><dd>A period during which the player cannot take damage, often after respawning. Here <code>continueGraceTimer</code> gives 2.5 s after CONTINUE, and <code>jediInvulnerable</code> protects you from a Jedi Blast until the next wave.<div class="seen">Seen in: <a href="13-game-flow-and-levels.html">Game Flow &amp; Levels</a></div></dd></div>
+<h3 class="letter" id="letter-K">K</h3>
+<div class="gentry" id="key-repeat"><dt>Key repeat (auto-repeat)</dt><dd>When a key is held, the operating system sends extra <code>keydown</code> events (after ~0.5 s, ~30 per second) with <code>e.repeat === true</code>. Toggles that ignore this flicker on and off.<div class="seen">Seen in: <a href="05-input-and-controls.html">Input &amp; Controls</a></div></dd></div>
+<div class="gentry" id="event-code"><dt>KeyboardEvent.code</dt><dd>The physical key that was pressed, e.g. <code>'KeyW'</code>, independent of keyboard layout. Unlike <code>e.key</code> (the character typed), it keeps WASD in the same place on AZERTY keyboards.<div class="seen">Seen in: <a href="05-input-and-controls.html">Input &amp; Controls</a></div></dd></div>
+<h3 class="letter" id="letter-L">L</h3>
+<div class="gentry" id="layout-thrashing"><dt>Layout thrashing</dt><dd>Alternating DOM writes (changing styles) and reads (asking for sizes like <code>offsetWidth</code>) in one frame, which forces the browser to recompute layout over and over inside your script.<div class="seen">Seen in: <a href="11-hud-and-cockpit.html">HUD &amp; Cockpit</a></div></dd></div>
+<div class="gentry" id="lead-targeting"><dt>Lead targeting</dt><dd>Aiming at where a moving target <em>will be</em> when the projectile arrives (target position + velocity × flight time), instead of where it is now. TIEs lead more as waves increase.<div class="seen">Seen in: <a href="06-enemies-and-ai.html">Enemies &amp; AI</a></div></dd></div>
+<div class="gentry" id="lerp"><dt>Lerp</dt><dd>Linear interpolation: <code>a + (b − a) × t</code>. Called every frame with a small <code>t</code>, it eases a value toward a target.<div class="seen">Seen in: <a href="3d-math-primer.html">3D Math Primer</a> · <a href="04-player-flight-and-camera.html">Player Flight &amp; Camera</a></div></dd></div>
+<div class="gentry" id="level-editor"><dt>Level editor / in-house tool</dt><dd>A program built by a game team to create and tune content (levels, skies, effects) faster than by editing code. This project's <code>simulator.html</code> with its World Builder is one.<div class="seen">Seen in: <a href="15-world-simulator.html">World Simulator &amp; Builder</a></div></dd></div>
+<div class="gentry" id="local-space"><dt>Local space</dt><dd>Coordinates relative to an object's parent (or to the object itself). A muzzle at <code>(3, 0, -1)</code> in the X-Wing's local space is always at the right wingtip, wherever the ship flies.<div class="seen">Seen in: <a href="02-threejs-fundamentals.html">Three.js Fundamentals</a></div></dd></div>
+<div class="gentry" id="localstorage"><dt>localStorage</dt><dd>A small key-value store in the browser that survives page reloads. The game keeps the high score and quality setting there.<div class="seen">Seen in: <a href="00-big-picture.html">The Big Picture</a></div></dd></div>
+<div class="gentry" id="lru-cache"><dt>LRU cache</dt><dd>Least-Recently-Used cache: keeps a fixed number of items and, when full, throws away the one used longest ago. The decoded backdrop images use one built on a JavaScript <code>Map</code>.<div class="seen">Seen in: <a href="09-environment-and-sky.html#backdrop-images-streaming-and-gpu-memory">Environment &amp; Sky</a></div></dd></div>
+<h3 class="letter" id="letter-M">M</h3>
+<div class="gentry" id="magic-number"><dt>Magic number</dt><dd>An unexplained literal value in code (like <code>46</code> or <code>0.025</code>). Fine for tuning, but naming them as constants makes intent clear.<div class="seen">Seen in: <a href="00-big-picture.html">The Big Picture</a></div></dd></div>
+<div class="gentry" id="js-map"><dt>Map (JavaScript)</dt><dd>A key-to-value dictionary whose keys can be any value. Used as caches: TIE templates per variant, backdrop texture promises per URL.<div class="seen">Seen in: <a href="01-web-and-js-foundations.html">Web &amp; JavaScript Foundations</a></div></dd></div>
+<div class="gentry" id="material"><dt>Material</dt><dd>How a mesh's surface looks: colour, shininess, transparency, or custom shader code.<div class="seen">Seen in: <a href="00-big-picture.html">The Big Picture</a></div></dd></div>
+<div class="gentry" id="matrix"><dt>Matrix (4×4 transform)</dt><dd>Sixteen numbers that pack position, rotation and scale into one transform you can apply to points and chain by multiplication. Each Object3D has a local <code>matrix</code> and a <code>matrixWorld</code>.<div class="seen">Seen in: <a href="3d-math-primer.html">3D Math Primer</a></div></dd></div>
+<div class="gentry" id="mesh"><dt>Mesh</dt><dd>A visible 3D object in Three.js: a <em>geometry</em> (shape) plus a <em>material</em> (look).<div class="seen">Seen in: <a href="00-big-picture.html">The Big Picture</a></div></dd></div>
+<div class="gentry" id="mesh-merging"><dt>Mesh merging</dt><dd>Copying the triangles of many static meshes that share a material into one geometry, so they draw in a single draw call. <code>mergeStaticMeshes</code> in <code>src/fx.js</code> takes the X-Wing from 107 to 42 draw calls.<div class="seen">Seen in: <a href="08-procedural-models.html#merging-107-meshes-into-42-draw-calls">Procedural Models</a></div></dd></div>
+<div class="gentry" id="mipmaps"><dt>Mipmaps</dt><dd>Pre-shrunk copies of a texture (½, ¼, … size) that the GPU uses when the texture appears small on screen, avoiding shimmering. They add about one third to the texture's memory.<div class="seen">Seen in: <a href="09-environment-and-sky.html#backdrop-images-streaming-and-gpu-memory">Environment &amp; Sky</a></div></dd></div>
+<div class="gentry" id="modulepreload"><dt>modulepreload</dt><dd>A <code>&lt;link rel="modulepreload"&gt;</code> hint in <code>index.html</code> that starts downloading and parsing an ES module before any <code>import</code> asks for it, avoiding a slow chain of round-trips (a waterfall).<div class="seen">Seen in: <a href="01-web-and-js-foundations.html">Web &amp; JavaScript Foundations</a></div></dd></div>
+<h3 class="letter" id="letter-N">N</h3>
+<div class="gentry" id="narrow-phase"><dt>Narrow phase</dt><dd>The exact collision test (sphere vs sphere, ray vs sphere, segment vs sphere...) run on the candidate pairs left after the broad phase.<div class="seen">Seen in: <a href="07-weapons-and-collisions.html">Weapons &amp; Collisions</a></div></dd></div>
+<div class="gentry" id="ndc"><dt>NDC (normalised device coordinates)</dt><dd>The −1…+1 cube everything visible is mapped into by the camera: x left→right, y bottom→top, z near→far. Points behind the camera come out with z &gt; 1.<div class="seen">Seen in: <a href="3d-math-primer.html">3D Math Primer</a> · <a href="11-hud-and-cockpit.html">HUD &amp; Cockpit</a> · <a href="15-world-simulator.html">World Simulator &amp; Builder</a></div></dd></div>
+<div class="gentry" id="near-far-planes"><dt>Near and far planes</dt><dd>The camera only draws things between these two distances (0.2 and 16,000 units in the game). Their ratio affects depth-buffer precision; too large a ratio causes z-fighting.<div class="seen">Seen in: <a href="02-threejs-fundamentals.html">Three.js Fundamentals</a></div></dd></div>
+<div class="gentry" id="normal"><dt>Normal</dt><dd>A unit vector pointing straight out of a surface. Lighting compares normals with the light direction; the game's shaders compare them with the view direction (facing ratio).<div class="seen">Seen in: <a href="3d-math-primer.html">3D Math Primer</a></div></dd></div>
+<h3 class="letter" id="letter-O">O</h3>
+<div class="gentry" id="object-pool"><dt>Object pool</dt><dd>A set of pre-made objects that are hidden and reused instead of created and destroyed, avoiding allocation, garbage collection and (in Three.js) shader compiles mid-game. Used for torpedo rigs, missiles and enemy bolts.<div class="seen">Seen in: <a href="07-weapons-and-collisions.html">Weapons &amp; Collisions</a> · <a href="10-visual-effects.html#lightpool-lights-that-never-come-and-go">Visual Effects</a></div></dd></div>
+<div class="gentry" id="object-pooling"><dt>Object pooling</dt><dd>Keeping finished objects (meshes, DOM nodes, effect rigs) in a list and reusing them instead of creating and destroying new ones. Avoids garbage collection and setup costs.<div class="seen">Seen in: <a href="14-performance.html">Performance &amp; Quality</a></div></dd></div>
+<div class="gentry" id="object-url"><dt>Object URL (blob URL)</dt><dd>A temporary <code>blob:</code> address created with <code>URL.createObjectURL(file)</code> that lets the page load an in-memory file like a normal URL. It lasts until the page closes or <code>URL.revokeObjectURL</code> is called.<div class="seen">Seen in: <a href="15-world-simulator.html">World Simulator &amp; Builder</a></div></dd></div>
+<div class="gentry" id="object3d"><dt>Object3D</dt><dd>The base class of everything in a Three.js scene: it has <code>position</code>, <code>rotation</code>/<code>quaternion</code>, <code>scale</code> and <code>children</code>. Empty Object3Ds mark points such as cannon muzzles.<div class="seen">Seen in: <a href="02-threejs-fundamentals.html">Three.js Fundamentals</a></div></dd></div>
+<div class="gentry" id="obstacle-avoidance"><dt>Obstacle avoidance</dt><dd>Steering behaviour that adds a push away from obstacles inside a safety radius. Each asteroid gets a bubble of its radius + 30 units around it.<div class="seen">Seen in: <a href="06-enemies-and-ai.html">Enemies &amp; AI</a></div></dd></div>
+<div class="gentry" id="offline-audio-context"><dt>OfflineAudioContext</dt><dd>An AudioContext with no speakers that renders its graph into an AudioBuffer as fast as possible. The game's fallback uses it to pre-render explosion variants once.<div class="seen">Seen in: <a href="12-audio.html">Audio</a></div></dd></div>
+<div class="gentry" id="oscillator"><dt>Oscillator</dt><dd>A sound source that generates a repeating waveform (sine, triangle, sawtooth, square) at a given frequency. Created with <code>ctx.createOscillator()</code>; can be started and stopped once.<div class="seen">Seen in: <a href="12-audio.html">Audio</a></div></dd></div>
+<h3 class="letter" id="letter-P">P</h3>
+<div class="gentry" id="pacing"><dt>Pacing</dt><dd>The rhythm of tension and relief in a game: intense fights followed by breathers. The short pause after a wave, the hyperspace jump and the refill on arrival are pacing tools.<div class="seen">Seen in: <a href="13-game-flow-and-levels.html">Game Flow &amp; Levels</a></div></dd></div>
+<div class="gentry" id="parallax"><dt>Parallax</dt><dd>Near objects shift across the view more than far ones as the viewer moves. A sky that moves with the camera has zero parallax, so it looks infinitely far away.<div class="seen">Seen in: <a href="09-environment-and-sky.html#why-the-sky-follows-the-camera">Environment &amp; Sky</a></div></dd></div>
+<div class="gentry" id="particle-system"><dt>Particle system</dt><dd>Many tiny, short-lived sprites (sparks, puffs, embers), each with its own position, velocity, size, colour and lifetime, animated together to form fire, smoke or sparks.<div class="seen">Seen in: <a href="10-visual-effects.html">Visual Effects</a></div></dd></div>
+<div class="gentry" id="persistence"><dt>Persistence</dt><dd>Keeping data after the page closes. The game persists only one value, the high score, in <code>localStorage</code>; the World Builder also autosaves its layers there.<div class="seen">Seen in: <a href="13-game-flow-and-levels.html">Game Flow &amp; Levels</a></div></dd></div>
+<div class="gentry" id="picking"><dt>Picking</dt><dd>Working out which object is under the mouse cursor, usually by raycasting. The World Builder picks sky layers with an angle test in each layer's own frame (<code>_pickLayerAtEvent</code>).<div class="seen">Seen in: <a href="15-world-simulator.html">World Simulator &amp; Builder</a></div></dd></div>
+<div class="gentry" id="pitch"><dt>Pitch</dt><dd>Tilting the nose up or down around the sideways axis, like nodding "yes". The game clamps it to ±1.32 rad so you never point straight up.<div class="seen">Seen in: <a href="04-player-flight-and-camera.html">Player Flight &amp; Camera</a></div></dd></div>
+<div class="gentry" id="pivot"><dt>Pivot</dt><dd>The point an object rotates around. In Three.js you make one by putting the moving parts inside a <code>Group</code> positioned at the hinge, then rotating the group (the X-Wing's S-foil wings).<div class="seen">Seen in: <a href="08-procedural-models.html#wing-pivots-making-the-s-foils-move">Procedural Models</a></div></dd></div>
+<div class="gentry" id="pixel-ratio"><dt>Pixel ratio</dt><dd>How many real screen pixels the renderer draws per CSS pixel. 2 on a 'retina' display is sharp but 4x the work; the game caps it per quality tier and lowers it on slow machines (<code>AdaptiveResolution</code>).<div class="seen">Seen in: <a href="02-threejs-fundamentals.html">Three.js Fundamentals</a></div></dd></div>
+<div class="gentry" id="point-light"><dt>Point light</dt><dd>A light bulb at a point, shining in all directions and fading with distance. Explosions and the Jedi wave use pooled point lights.<div class="seen">Seen in: <a href="02-threejs-fundamentals.html">Three.js Fundamentals</a></div></dd></div>
+<div class="gentry" id="pointer-lock"><dt>Pointer Lock API</dt><dd>Browser API that hides the cursor and reports raw mouse movement (<code>movementX/Y</code>) without screen-edge limits. Toggled with <kbd>F</kbd> or the MOUSE LOCK button.<div class="seen">Seen in: <a href="01-web-and-js-foundations.html">Web &amp; JavaScript Foundations</a> · <a href="05-input-and-controls.html">Input &amp; Controls</a></div></dd></div>
+<div class="gentry" id="polling"><dt>Polling</dt><dd>Checking the current input state once per frame ("is W held right now?") instead of reacting to events. Best for continuous controls such as throttle and steering.<div class="seen">Seen in: <a href="05-input-and-controls.html">Input &amp; Controls</a> · <a href="13-game-flow-and-levels.html">Game Flow &amp; Levels</a></div></dd></div>
+<div class="gentry" id="power-up"><dt>Power-up</dt><dd>A collectible that improves the player, usually temporarily. Destroyed TIEs drop shield, torpedo or laser-boost power-ups that are tractor-pulled towards you once you get within 165 units.<div class="seen">Seen in: <a href="13-game-flow-and-levels.html">Game Flow &amp; Levels</a></div></dd></div>
+<div class="gentry" id="premultiplied-alpha"><dt>Premultiplied alpha</dt><dd>Colour that has already been multiplied by its opacity before blending, combined with blend factors (One, OneMinusSrcAlpha). The game uses it for “glow + occlusion” fire: <code>result = rgb·a + dst·(1 − a·occlusion)</code>.<div class="seen">Seen in: <a href="10-visual-effects.html#blending-why-fire-glows-and-still-shows-over-white-clouds">Visual Effects</a></div></dd></div>
+<div class="gentry" id="preventdefault"><dt>preventDefault</dt><dd><code>event.preventDefault()</code> cancels the browser's built-in reaction to an event, such as Space scrolling the page or the right-click context menu.<div class="seen">Seen in: <a href="05-input-and-controls.html">Input &amp; Controls</a></div></dd></div>
+<div class="gentry" id="primitive"><dt>Primitive (geometry)</dt><dd>A ready-made shape Three.js can generate from a few numbers: <code>BoxGeometry</code>, <code>CylinderGeometry</code>, <code>ConeGeometry</code>, <code>SphereGeometry</code>, <code>TorusGeometry</code>… The building blocks of the game's ships.<div class="seen">Seen in: <a href="08-procedural-models.html">Procedural Models</a></div></dd></div>
+<div class="gentry" id="procedural-generation"><dt>Procedural generation</dt><dd>Creating content (models, textures, levels) with code that runs at load or play time, instead of loading files made by an artist. Every ship in this game is procedural (<code>src/models.js</code>).<div class="seen">Seen in: <a href="08-procedural-models.html">Procedural Models</a></div></dd></div>
+<div class="gentry" id="projectile"><dt>Projectile</dt><dd>A shot that physically travels: it has a position, velocity and lifetime and is moved every frame. TIE bolts, torpedoes and missiles are projectiles.<div class="seen">Seen in: <a href="07-weapons-and-collisions.html">Weapons &amp; Collisions</a></div></dd></div>
+<div class="gentry" id="projection"><dt>Projection</dt><dd>Mapping a 3D point to where it appears on screen. <code>vector.project(camera)</code> returns normalised device coordinates; the HUD converts them to pixels.<div class="seen">Seen in: <a href="3d-math-primer.html">3D Math Primer</a></div></dd></div>
+<div class="gentry" id="projection-to-screen"><dt>Projection (3D to screen)</dt><dd>Converting a 3D world position into a 2D screen position using the camera's view and projection matrices. In Three.js: <code>vector.project(camera)</code> gives NDC, which you then scale to pixels.<div class="seen">Seen in: <a href="11-hud-and-cockpit.html">HUD &amp; Cockpit</a></div></dd></div>
+<div class="gentry" id="promise"><dt>Promise</dt><dd>An object standing for a result that arrives later (a download, a decode, a shader compile). Continue with <code>.then()</code>/<code>.catch()</code> or <code>await</code>.<div class="seen">Seen in: <a href="01-web-and-js-foundations.html">Web &amp; JavaScript Foundations</a></div></dd></div>
+<h3 class="letter" id="letter-Q">Q</h3>
+<div class="gentry" id="quality-tier"><dt>Quality tier</dt><dd>A named bundle of settings (HIGH / MEDIUM / LOW in <code>src/quality.js</code>) chosen once per device, controlling antialiasing, resolution limits, particle counts, lights and HUD rates.<div class="seen">Seen in: <a href="14-performance.html">Performance &amp; Quality</a></div></dd></div>
+<div class="gentry" id="quaternion"><dt>Quaternion</dt><dd>Four numbers encoding a rotation (axis and angle). No gimbal lock, easy to combine (<code>multiply</code>) and blend (<code>slerp</code>). Every Object3D keeps one in sync with its Euler rotation.<div class="seen">Seen in: <a href="3d-math-primer.html">3D Math Primer</a> · <a href="11-hud-and-cockpit.html">HUD &amp; Cockpit</a></div></dd></div>
+<h3 class="letter" id="letter-R">R</h3>
+<div class="gentry" id="radians"><dt>Radians</dt><dd>The angle unit used in code: a full circle is 2π ≈ 6.283, a right angle π/2 ≈ 1.571. Degrees × π/180 = radians. The pitch limit 1.32 rad is about 75.6°.<div class="seen">Seen in: <a href="3d-math-primer.html">3D Math Primer</a></div></dd></div>
+<div class="gentry" id="raycasting"><dt>Raycasting</dt><dd>Shooting an invisible ray (a start point plus a direction) into the scene and finding what it hits. Used for picking with the mouse, and in the game for laser hit tests (<code>_raySphereIntersect</code>).<div class="seen">Seen in: <a href="15-world-simulator.html">World Simulator &amp; Builder</a></div></dd></div>
+<div class="gentry" id="ray-sphere-intersection"><dt>Ray–sphere intersection</dt><dd>Solving where a ray <code>origin + t·dir</code> first touches a sphere (a quadratic in <code>t</code>). Used for the player's instant laser beams and the TIEs' line-of-sight check.<div class="seen">Seen in: <a href="3d-math-primer.html">3D Math Primer</a> · <a href="07-weapons-and-collisions.html">Weapons &amp; Collisions</a></div></dd></div>
+<div class="gentry" id="reference-vs-copy"><dt>Reference vs copy</dt><dd>Assigning an object (e.g. a <code>Vector3</code>) copies a reference to the same object, not the object. Changing it through one name changes it for every name. Use <code>clone()</code> for an independent copy.<div class="seen">Seen in: <a href="01-web-and-js-foundations.html">Web &amp; JavaScript Foundations</a></div></dd></div>
+<div class="gentry" id="render-order"><dt>Render order</dt><dd><code>object.renderOrder</code> forces Three.js to draw objects in a given order (lower first). The sky uses negative values so it is drawn before everything else.<div class="seen">Seen in: <a href="09-environment-and-sky.html#the-layers-of-the-sky">Environment &amp; Sky</a></div></dd></div>
+<div class="gentry" id="requestanimationframe"><dt>requestAnimationFrame</dt><dd>Browser function that calls your function just before the next screen refresh and passes a high-precision timestamp. The standard way to run a game loop in a browser.<div class="seen">Seen in: <a href="03-game-loop.html">The Game Loop</a></div></dd></div>
+<div class="gentry" id="roll"><dt>Roll</dt><dd>Spinning around the forward (nose) axis, like tilting your head towards a shoulder. Q/E in the game; auto-stabilisation levels it back to zero.<div class="seen">Seen in: <a href="04-player-flight-and-camera.html">Player Flight &amp; Camera</a></div></dd></div>
+<div class="gentry" id="rotation-order"><dt>Rotation order</dt><dd>The sequence in which Euler rotations are applied. <code>'YXZ'</code> = yaw around world up, then pitch, then roll: how a pilot thinks. Different orders give different orientations.<div class="seen">Seen in: <a href="3d-math-primer.html">3D Math Primer</a> · <a href="04-player-flight-and-camera.html">Player Flight &amp; Camera</a></div></dd></div>
+<h3 class="letter" id="letter-S">S</h3>
+<div class="gentry" id="sample-vs-synthesis"><dt>Sample-based vs synthesised audio</dt><dd>Samples are pre-recorded or pre-rendered audio files played back (rich, cheap on CPU, cost download size); synthesis generates sound from oscillators and noise at runtime (tiny, endlessly variable, harder to make realistic).<div class="seen">Seen in: <a href="12-audio.html">Audio</a></div></dd></div>
+<div class="gentry" id="scene-graph"><dt>Scene graph</dt><dd>The tree of objects in a Three.js <code>Scene</code>. Children move with their parents (a TIE's wings move with its cockpit).<div class="seen">Seen in: <a href="00-big-picture.html">The Big Picture</a></div></dd></div>
+<div class="gentry" id="scratch-vector"><dt>Scratch vector</dt><dd>A <code>Vector3</code> created once and reused for temporary maths (<code>this._tmpVec</code>, <code>this._tmpVec2</code>…) to avoid garbage. Never store one: the next calculation overwrites it.<div class="seen">Seen in: <a href="01-web-and-js-foundations.html">Web &amp; JavaScript Foundations</a></div></dd></div>
+<div class="gentry" id="seek"><dt>Seek</dt><dd>Steering behaviour that points an agent at a target: <code>desired = target − position</code>. TIEs seek the player (or a point beside the player) when far away.<div class="seen">Seen in: <a href="06-enemies-and-ai.html">Enemies &amp; AI</a></div></dd></div>
+<div class="gentry" id="separation"><dt>Separation</dt><dd>Steering behaviour that pushes an agent away from nearby members of its own group, harder the closer they are. TIEs push apart within 24 units so wingmen don't overlap.<div class="seen">Seen in: <a href="06-enemies-and-ai.html">Enemies &amp; AI</a></div></dd></div>
+<div class="gentry" id="serialization"><dt>Serialisation</dt><dd>Turning live objects into a storable or sendable format such as JSON (<code>JSON.stringify</code>), and back again (deserialisation, <code>JSON.parse</code>). Used for undo snapshots, autosave and <code>.world.json</code> export.<div class="seen">Seen in: <a href="15-world-simulator.html">World Simulator &amp; Builder</a></div></dd></div>
+<div class="gentry" id="js-set"><dt>Set (JavaScript)</dt><dd>A collection of unique values with fast <code>add</code>, <code>delete</code> and <code>has</code>. <code>this.keys</code> is a Set of the keyboard keys currently held down.<div class="seen">Seen in: <a href="01-web-and-js-foundations.html">Web &amp; JavaScript Foundations</a></div></dd></div>
+<div class="gentry" id="shader"><dt>Shader</dt><dd>A small program (written in GLSL) that runs on the GPU for every vertex or every pixel. Three.js materials are shaders under the hood.<div class="seen">Seen in: <a href="00-big-picture.html">The Big Picture</a></div></dd></div>
+<div class="gentry" id="shader-compilation"><dt>Shader compilation</dt><dd>Turning a material's GLSL code into a GPU program (compile + link). It can take tens to hundreds of milliseconds, so doing it mid-game causes a hitch. In Three.js, changing the number of lights forces lit materials to recompile.<div class="seen">Seen in: <a href="14-performance.html">Performance &amp; Quality</a></div></dd></div>
+<div class="gentry" id="shader-defines"><dt>Shader defines (#ifdef)</dt><dd>Compile-time switches in GLSL. <code>material.defines = { USE_STREAK: '' }</code> turns on the code inside <code>#ifdef USE_STREAK</code>, so one shader source yields several programs.<div class="seen">Seen in: <a href="10-visual-effects.html#making-a-quad-face-the-camera-the-vertex-shader">Visual Effects</a></div></dd></div>
+<div class="gentry" id="shuffle-bag"><dt>Shuffle bag</dt><dd>Random order without early repeats: shuffle all options, deal them one by one, reshuffle when empty. Used to pick the next sector.<div class="seen">Seen in: <a href="09-environment-and-sky.html#which-sector-comes-next-a-shuffle-bag">Environment &amp; Sky</a></div></dd></div>
+<div class="gentry" id="sky-dome"><dt>Sky dome</dt><dd>A huge inside-out sphere (<code>side: BackSide</code>) that surrounds the camera and shows the sky. The game's backdrop dome has radius 9000 and moves with the camera every frame so it never gets closer.<div class="seen">Seen in: <a href="09-environment-and-sky.html#why-the-sky-follows-the-camera">Environment &amp; Sky</a></div></dd></div>
+<div class="gentry" id="skybox"><dt>Skybox</dt><dd>The classic way to draw a distant sky: six square images on the inside of a cube (a cube map), usually set as <code>scene.background</code>. Static, but simple and sharp.<div class="seen">Seen in: <a href="09-environment-and-sky.html#why-it-s-done-this-way">Environment &amp; Sky</a></div></dd></div>
+<div class="gentry" id="slerp"><dt>Slerp</dt><dd>Spherical linear interpolation: turning smoothly from one orientation (quaternion) toward another along the shortest arc. TIEs use <code>quaternion.slerp(target, dt * turnRate)</code>.<div class="seen">Seen in: <a href="3d-math-primer.html">3D Math Primer</a> · <a href="06-enemies-and-ai.html">Enemies &amp; AI</a></div></dd></div>
+<div class="gentry" id="snapshot"><dt>Snapshot (memento)</dt><dd>A saved copy of an object's data at a moment in time, used to restore it later. The World Builder's undo stack stores snapshots of all layers as JSON strings.<div class="seen">Seen in: <a href="15-world-simulator.html">World Simulator &amp; Builder</a></div></dd></div>
+<div class="gentry" id="state-machine"><dt>State machine</dt><dd>Code that is always in exactly one named state (e.g. <code>'menu'</code>, <code>'playing'</code>, <code>'paused'</code>) and switches between states on events. Used for the game mode and for enemy AI.<div class="seen">Seen in: <a href="00-big-picture.html">The Big Picture</a></div></dd></div>
+<div class="gentry" id="steering-behaviour"><dt>Steering behaviour</dt><dd>A simple rule that turns a situation into a desired direction of travel (seek, flee, flank, separation, avoidance...). Several are computed each frame and blended into one <code>desired</code> vector. Popularised by Craig Reynolds.<div class="seen">Seen in: <a href="06-enemies-and-ai.html">Enemies &amp; AI</a></div></dd></div>
+<div class="gentry" id="stereo-panner"><dt>Stereo panner</dt><dd>A node that places a sound between the left (−1) and right (+1) speaker. The game pans explosions by where they are relative to the camera.<div class="seen">Seen in: <a href="12-audio.html">Audio</a></div></dd></div>
+<div class="gentry" id="struct-of-arrays"><dt>Struct of arrays (SoA)</dt><dd>Storing one typed array per property (all x positions, all ages…) instead of an array of objects. No garbage, compact memory, fast loops. Used by <code>BillboardBatch</code> and <code>DebrisSystem</code>.<div class="seen">Seen in: <a href="10-visual-effects.html#the-data-layout-struct-of-arrays">Visual Effects</a></div></dd></div>
+<div class="gentry" id="stuck-key"><dt>Stuck key</dt><dd>A key the game believes is still held because its <code>keyup</code> was delivered elsewhere (e.g. after Alt+Tab). Prevented by clearing input state on window <code>blur</code>.<div class="seen">Seen in: <a href="05-input-and-controls.html">Input &amp; Controls</a></div></dd></div>
+<div class="gentry" id="svg"><dt>SVG</dt><dd>Scalable Vector Graphics: an XML format for shapes (<code>&lt;path&gt;</code>, <code>&lt;circle&gt;</code>, <code>&lt;rect&gt;</code>) that the browser draws sharply at any size. The cockpit canopy and dashboard are SVG.<div class="seen">Seen in: <a href="11-hud-and-cockpit.html">HUD &amp; Cockpit</a></div></dd></div>
+<div class="gentry" id="swap-remove"><dt>Swap-remove</dt><dd>Deleting element <code>i</code> from a packed array by moving the last element into slot <code>i</code> and shrinking the count. O(1), keeps live items contiguous, does not keep order.<div class="seen">Seen in: <a href="10-visual-effects.html#spawning-and-killing-swap-remove">Visual Effects</a> · <a href="14-performance.html">Performance &amp; Quality</a></div></dd></div>
+<div class="gentry" id="swept-collision"><dt>Swept collision test</dt><dd>Testing the whole path an object covered this frame (the segment from its previous to its current position) instead of just its current position. Prevents tunnelling. See <code>_distSqPointToSegment</code>.<div class="seen">Seen in: <a href="07-weapons-and-collisions.html">Weapons &amp; Collisions</a></div></dd></div>
+<h3 class="letter" id="letter-T">T</h3>
+<div class="gentry" id="shared-geometry-template"><dt>Template (shared geometry)</dt><dd>Building an object's geometry and materials once, then giving every copy new <code>Mesh</code> objects that reference the same data. Each TIE variant is built and merged once in <code>createTieShip</code>.<div class="seen">Seen in: <a href="08-procedural-models.html#tie-fighters-one-template-per-variant">Procedural Models</a></div></dd></div>
+<div class="gentry" id="template-literal"><dt>Template literal</dt><dd>A backtick string that can span lines and insert values with <code>${…}</code>. The game writes GLSL shader source and HUD style strings this way.<div class="seen">Seen in: <a href="01-web-and-js-foundations.html">Web &amp; JavaScript Foundations</a></div></dd></div>
+<div class="gentry" id="texture"><dt>Texture</dt><dd>An image (or data grid) wrapped onto a surface via UV coordinates, e.g. a colour map or bump map.<div class="seen">Seen in: <a href="02-threejs-fundamentals.html">Three.js Fundamentals</a></div></dd></div>
+<div class="gentry" id="texture-residency"><dt>Texture residency</dt><dd>Which textures currently occupy GPU memory. The game keeps only the current and next backdrop resident (~5.4 MB each) and frees the rest with <code>texture.dispose()</code>.<div class="seen">Seen in: <a href="09-environment-and-sky.html#backdrop-images-streaming-and-gpu-memory">Environment &amp; Sky</a></div></dd></div>
+<div class="gentry" id="this-binding"><dt>this binding</dt><dd>Which object <code>this</code> refers to inside a function. It is decided by how the function is called, so a method passed as a callback loses it; <code>fn.bind(obj)</code> fixes it permanently (see <code>this._animate.bind(this)</code>).<div class="seen">Seen in: <a href="01-web-and-js-foundations.html">Web &amp; JavaScript Foundations</a></div></dd></div>
+<div class="gentry" id="threejs"><dt>Three.js</dt><dd>A JavaScript 3D library that wraps WebGL. You describe a scene (objects, lights, a camera) and it draws it on a canvas.<div class="seen">Seen in: <a href="00-big-picture.html">The Big Picture</a></div></dd></div>
+<div class="gentry" id="tone-mapping"><dt>Tone mapping</dt><dd>Compressing very bright rendered values into the 0–1 range a screen can show, with a pleasing curve instead of hard clipping. The game uses <code>ACESFilmicToneMapping</code> with exposure 1.15.<div class="seen">Seen in: <a href="02-threejs-fundamentals.html">Three.js Fundamentals</a></div></dd></div>
+<div class="gentry" id="transition"><dt>Transition</dt><dd>A named move from one state to another in a state machine, e.g. <code>pause()</code> moves <code>'playing'</code> to <code>'paused'</code>. Transitions are where you show/hide menus, start/stop sounds and reset timers.<div class="seen">Seen in: <a href="13-game-flow-and-levels.html">Game Flow &amp; Levels</a></div></dd></div>
+<div class="gentry" id="tunneling"><dt>Tunnelling</dt><dd>A fast object skipping through a target between two frames because only its positions are tested. Fixed by testing the segment it travelled (swept collision).<div class="seen">Seen in: <a href="3d-math-primer.html">3D Math Primer</a></div></dd></div>
+<div class="gentry" id="tunnelling"><dt>Tunnelling</dt><dd>When a fast object jumps completely over a thin target between two frames, so a point-in-shape check never sees them overlap. Gets worse with higher speeds and longer frames.<div class="seen">Seen in: <a href="07-weapons-and-collisions.html">Weapons &amp; Collisions</a></div></dd></div>
+<div class="gentry" id="typed-array"><dt>Typed array</dt><dd>A fixed-length array of raw numbers of one type, e.g. <code>Float32Array</code>. Compact, garbage-free and uploadable to the GPU as-is; the particle system stores all its data this way.<div class="seen">Seen in: <a href="01-web-and-js-foundations.html">Web &amp; JavaScript Foundations</a></div></dd></div>
+<h3 class="letter" id="letter-U">U</h3>
+<div class="gentry" id="undo-redo"><dt>Undo / redo</dt><dd>Letting the user step backwards and forwards through their edits. Usually two stacks: undo holds past states, redo holds states you undid; any new edit clears the redo stack.<div class="seen">Seen in: <a href="15-world-simulator.html">World Simulator &amp; Builder</a></div></dd></div>
+<div class="gentry" id="uniform"><dt>Uniform</dt><dd>A value passed from JavaScript to a shader that is the same for every vertex and pixel of one draw (a colour, a time, a texture). In Three.js: <code>material.uniforms.uName.value</code>.<div class="seen">Seen in: <a href="09-environment-and-sky.html">Environment &amp; Sky</a></div></dd></div>
+<div class="gentry" id="unit-vector"><dt>Unit vector (normalise)</dt><dd>A vector of length 1: pure direction. <code>normalize()</code> divides a vector by its own length to make one, e.g. <code>toPlayerNorm</code>.<div class="seen">Seen in: <a href="3d-math-primer.html">3D Math Primer</a></div></dd></div>
+<div class="gentry" id="update-vs-render"><dt>Update vs. render</dt><dd>The two halves of a frame: <em>update</em> changes the game state (positions, health, timers); <em>render</em> draws the current state.<div class="seen">Seen in: <a href="03-game-loop.html">The Game Loop</a></div></dd></div>
+<div class="gentry" id="user-activation"><dt>User activation (user gesture)</dt><dd>A click or key press by the player. Browsers only allow audio playback, fullscreen and pointer lock to start during one, which is why the LAUNCH button does these things in its click handler.<div class="seen">Seen in: <a href="05-input-and-controls.html">Input &amp; Controls</a></div></dd></div>
+<div class="gentry" id="userdata"><dt>userData</dt><dd>A free-for-all object on every Three.js <code>Object3D</code> for your own data. The X-Wing stores its wing pivots, muzzle markers and glow functions there.<div class="seen">Seen in: <a href="08-procedural-models.html#userdata-hooks-how-the-game-talks-to-the-model">Procedural Models</a></div></dd></div>
+<div class="gentry" id="uv-mapping"><dt>UV mapping</dt><dd>The 2D coordinates (u, v), each 0–1, that tell the GPU which point of a texture belongs to each vertex of a mesh. Primitives come with UVs; the sky domes compute theirs from the view direction.<div class="seen">Seen in: <a href="08-procedural-models.html">Procedural Models</a></div></dd></div>
+<h3 class="letter" id="letter-V">V</h3>
+<div class="gentry" id="vector"><dt>Vector</dt><dd>Three numbers <code>(x, y, z)</code> (<code>THREE.Vector3</code>) used either as a point (a position) or as an arrow (a direction with a length, e.g. a velocity).<div class="seen">Seen in: <a href="3d-math-primer.html">3D Math Primer</a></div></dd></div>
+<div class="gentry" id="viewbox"><dt>viewBox / preserveAspectRatio</dt><dd>An SVG's <code>viewBox</code> defines its internal coordinate system; <code>preserveAspectRatio</code> says how that box is fitted to the element: stretched (<code>none</code>) or scaled uniformly and aligned (<code>xMidYMax meet</code>).<div class="seen">Seen in: <a href="11-hud-and-cockpit.html">HUD &amp; Cockpit</a></div></dd></div>
+<div class="gentry" id="banking"><dt>Visual banking</dt><dd>Leaning the ship's visible model into a turn. Here it is purely cosmetic: <code>playerModel.rotation.z</code> changes, the flight path (<code>playerRoot</code>) does not.<div class="seen">Seen in: <a href="04-player-flight-and-camera.html">Player Flight &amp; Camera</a></div></dd></div>
+<div class="gentry" id="voice-cap"><dt>Voice cap</dt><dd>A limit on how many copies of a sound may play at once (here 8 TIE lasers, 6 explosions). Prevents dozens of overlapping identical sounds from becoming a loud, distorted wall and wasting CPU.<div class="seen">Seen in: <a href="12-audio.html">Audio</a></div></dd></div>
+<div class="gentry" id="vsync"><dt>Vsync</dt><dd>Synchronising frame presentation with the display's refresh (every 16.7 ms at 60 Hz). A frame that misses a refresh waits for the next one, so frame times come in steps of 16.7 ms.<div class="seen">Seen in: <a href="14-performance.html">Performance &amp; Quality</a></div></dd></div>
+<h3 class="letter" id="letter-W">W</h3>
+<div class="gentry" id="wave"><dt>Wave</dt><dd>A group of enemies that arrives together; destroying all of them ends the wave. Waves are this game's levels: <code>_spawnWave(n)</code> builds wave n, and clearing it triggers a hyperspace jump to the next sector.<div class="seen">Seen in: <a href="13-game-flow-and-levels.html">Game Flow &amp; Levels</a></div></dd></div>
+<div class="gentry" id="web-audio"><dt>Web Audio API</dt><dd>The browser API for generating and mixing sound in real time (oscillators, noise, filters, gains). The game synthesises most of its sounds with it.<div class="seen">Seen in: <a href="00-big-picture.html">The Big Picture</a></div></dd></div>
+<div class="gentry" id="webgl"><dt>WebGL</dt><dd>The browser API for drawing with the GPU. Three.js talks to WebGL so you rarely have to.<div class="seen">Seen in: <a href="00-big-picture.html">The Big Picture</a></div></dd></div>
+<div class="gentry" id="winding-order"><dt>Winding order</dt><dd>The order in which a triangle's corners appear on screen: counter-clockwise means you see its front, clockwise its back. A mirror transform flips it.<div class="seen">Seen in: <a href="10-visual-effects.html#the-streak-bug-a-lesson-in-winding-order">Visual Effects</a></div></dd></div>
+<div class="gentry" id="world-space"><dt>World space</dt><dd>Coordinates in the scene's single global frame, after all parent transforms are applied. Collisions and distances are computed in world space.<div class="seen">Seen in: <a href="02-threejs-fundamentals.html">Three.js Fundamentals</a></div></dd></div>
+<h3 class="letter" id="letter-Y">Y</h3>
+<div class="gentry" id="yaw"><dt>Yaw</dt><dd>Turning left or right around the vertical (up) axis, like shaking your head "no". In the game it is <code>this.yaw</code>, in radians.<div class="seen">Seen in: <a href="04-player-flight-and-camera.html">Player Flight &amp; Camera</a></div></dd></div>
+</dl>
+
+</div>
+<div class="complete-row"><button type="button" class="mark-complete" data-slug="glossary">Mark this page complete</button></div>
+<nav class="pager"><a class="prev" href="quizzes.html"><small>Previous</small>Quizzes</a><a class="next" href="next-steps.html"><small>Next</small>Next Steps</a></nav>
+<footer class="foot">Built for the <em>star-wars-starfighter</em> codebase at commit <code>ea323e5</code>. Line numbers refer to that commit.</footer>
+</article>
+</main>
+</div>
+<script>(function () {
+  'use strict';
+  var PROGRESS_KEY = 'swsf-learn-progress-v1';
+  var THEME_KEY = 'swsf-learn-theme';
+  var root = document.documentElement;
+  // window.Academy (theme(), onTheme(), css()) is defined in <head> so inline page scripts can use it immediately
+  var themeListeners = window.Academy._listeners;
+
+  // ---------- theme ----------
+  function currentTheme() {
+    if (root.dataset.theme) return root.dataset.theme;
+    return window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  }
+  function setTheme(t) {
+    root.dataset.theme = t;
+    try { localStorage.setItem(THEME_KEY, t); } catch (e) {}
+    themeListeners.forEach(function (cb) { try { cb(t); } catch (e) {} });
+  }
+  document.querySelector('.theme-toggle').addEventListener('click', function () {
+    setTheme(currentTheme() === 'dark' ? 'light' : 'dark');
+  });
+  if (window.matchMedia) {
+    matchMedia('(prefers-color-scheme: dark)').addEventListener('change', function () {
+      if (!root.dataset.theme) themeListeners.forEach(function (cb) { cb(currentTheme()); });
+    });
+  }
+
+  // ---------- sidebar (small screens) ----------
+  var sbBtn = document.querySelector('.sb-toggle');
+  sbBtn.addEventListener('click', function () {
+    var open = document.body.classList.toggle('sb-open');
+    sbBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+  });
+  document.querySelector('.sidebar').addEventListener('click', function (e) {
+    if (e.target.closest('a')) document.body.classList.remove('sb-open');
+  });
+
+  // ---------- progress ----------
+  function loadProgress() {
+    try { return JSON.parse(localStorage.getItem(PROGRESS_KEY)) || {}; } catch (e) { return {}; }
+  }
+  function saveProgress(p) {
+    try { localStorage.setItem(PROGRESS_KEY, JSON.stringify(p)); } catch (e) {}
+    renderProgress();
+  }
+  function renderProgress() {
+    var p = loadProgress();
+    var n = 0;
+    Object.keys(p).forEach(function (k) { if (p[k]) n++; });
+    var pill = document.querySelector('.pp-n');
+    if (pill) pill.textContent = n;
+    document.querySelectorAll('.sidebar a[data-slug]').forEach(function (a) {
+      a.classList.toggle('done', !!p[a.dataset.slug]);
+    });
+    document.querySelectorAll('input[data-progress]').forEach(function (cb) {
+      cb.checked = !!p[cb.dataset.progress];
+      var card = cb.closest('.lesson-card');
+      if (card) card.classList.toggle('done', cb.checked);
+    });
+    document.querySelectorAll('.mark-complete').forEach(function (b) {
+      var done = !!p[b.dataset.slug];
+      b.classList.toggle('done', done);
+      b.textContent = done ? '✓ Completed (click to undo)' : 'Mark this page complete';
+    });
+  }
+  document.addEventListener('change', function (e) {
+    var cb = e.target.closest('input[data-progress]');
+    if (!cb) return;
+    var p = loadProgress();
+    p[cb.dataset.progress] = cb.checked;
+    saveProgress(p);
+  });
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest('.mark-complete');
+    if (!b) return;
+    var p = loadProgress();
+    p[b.dataset.slug] = !p[b.dataset.slug];
+    saveProgress(p);
+  });
+  var resetBtn = document.getElementById('reset-progress');
+  if (resetBtn) resetBtn.addEventListener('click', function () {
+    if (confirm('Clear all progress ticks?')) saveProgress({});
+  });
+  renderProgress();
+
+  // ---------- copy buttons ----------
+  document.addEventListener('click', function (e) {
+    var btn = e.target.closest('.copy');
+    if (!btn) return;
+    var fig = btn.closest('.codeblock');
+    var text = Array.prototype.map.call(fig.querySelectorAll('.line:not(.more) .src'), function (s) { return s.textContent; }).join('\n');
+    var done = function () { btn.textContent = 'Copied'; setTimeout(function () { btn.textContent = 'Copy'; }, 1200); };
+    if (navigator.clipboard) navigator.clipboard.writeText(text).then(done, function () {});
+    else { var ta = document.createElement('textarea'); ta.value = text; document.body.appendChild(ta); ta.select(); document.execCommand('copy'); ta.remove(); done(); }
+  });
+
+  // ---------- line badges: hover/click highlights the referenced line ----------
+  function linesFor(el) {
+    return document.querySelectorAll('.codeblock .line[data-file="' + el.dataset.file + '"][data-n="' + el.dataset.n + '"]');
+  }
+  document.addEventListener('mouseover', function (e) {
+    var b = e.target.closest('.lnref, a.ref');
+    if (b) linesFor(b).forEach(function (l) { l.classList.add('flash'); });
+  });
+  document.addEventListener('mouseout', function (e) {
+    var b = e.target.closest('.lnref, a.ref');
+    if (b) linesFor(b).forEach(function (l) { l.classList.remove('flash'); });
+  });
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest('.lnref');
+    if (!b) return;
+    var l = linesFor(b)[0];
+    if (l) l.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  });
+
+  // ---------- quizzes ----------
+  document.querySelectorAll('.quiz-q').forEach(function (q, qi) {
+    var correct = parseInt(q.dataset.correct, 10);
+    var items = q.querySelectorAll('.choices > li');
+    items.forEach(function (li, i) {
+      var btn = document.createElement('button');
+      btn.type = 'button';
+      btn.innerHTML = '<b>' + String.fromCharCode(65 + i) + '.</b> ' + li.innerHTML;
+      li.innerHTML = '';
+      li.appendChild(btn);
+      btn.addEventListener('click', function () {
+        if (q.classList.contains('answered')) return;
+        q.classList.add('answered');
+        q.dataset.result = i === correct ? 'right' : 'wrong';
+        btn.classList.add(i === correct ? 'correct' : 'wrong');
+        items[correct].querySelector('button').classList.add('correct');
+        q.querySelectorAll('.choices button').forEach(function (b) { b.disabled = true; });
+        updateScore(q.closest('.quiz'));
+      });
+    });
+  });
+  function updateScore(section) {
+    if (!section) return;
+    var qs = section.querySelectorAll('.quiz-q');
+    var answered = section.querySelectorAll('.quiz-q.answered');
+    var right = section.querySelectorAll('.quiz-q[data-result="right"]');
+    var out = section.querySelector('.quiz-score');
+    if (out) out.textContent = answered.length ? 'Score: ' + right.length + ' / ' + qs.length + (answered.length < qs.length ? ' (' + (qs.length - answered.length) + ' to go)' : '') : '';
+    if (answered.length === qs.length && out && !section.querySelector('.reset')) {
+      var r = document.createElement('button');
+      r.className = 'reset';
+      r.type = 'button';
+      r.textContent = 'Try again';
+      r.addEventListener('click', function () {
+        section.querySelectorAll('.quiz-q').forEach(function (q) {
+          q.classList.remove('answered');
+          delete q.dataset.result;
+          q.querySelectorAll('.choices button').forEach(function (b) { b.disabled = false; b.classList.remove('correct', 'wrong'); });
+        });
+        r.remove();
+        out.textContent = '';
+      });
+      out.after(r);
+    }
+  }
+
+  // ---------- live three.js demos ----------
+  var THREE_URL = 'https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js';
+  var ADDONS_URL = 'https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/';
+  document.querySelectorAll('.demo').forEach(function (demo, di) {
+    var src = demo.querySelector('textarea.demo-code');
+    if (!src) return;
+    var original = src.value.replace(/^\n/, '');
+    src.value = original;
+    var title = demo.dataset.title || 'Live demo';
+    var height = parseInt(demo.dataset.height || '320', 10);
+    var bar = document.createElement('div');
+    bar.className = 'demo-bar';
+    bar.innerHTML = '<span class="demo-title">▶ ' + title + '</span><span class="spacer"></span><span class="demo-note">Edit the code, then Run</span>';
+    var run = document.createElement('button'); run.type = 'button'; run.textContent = 'Run ▶';
+    var reset = document.createElement('button'); reset.type = 'button'; reset.textContent = 'Reset';
+    bar.appendChild(run); bar.appendChild(reset);
+    var body = document.createElement('div'); body.className = 'demo-body';
+    var frame = document.createElement('iframe');
+    frame.title = title;
+    frame.setAttribute('sandbox', 'allow-scripts');
+    frame.style.height = height + 'px';
+    src.style.height = height + 'px';
+    var errBox = document.createElement('div'); errBox.className = 'demo-err';
+    src.parentNode.insertBefore(body, src);
+    body.appendChild(src); body.appendChild(frame);
+    demo.insertBefore(bar, body);
+    demo.appendChild(errBox);
+    src.addEventListener('keydown', function (e) {
+      if (e.key === 'Tab') { e.preventDefault(); var s = src.selectionStart; src.setRangeText('  ', s, src.selectionEnd, 'end'); }
+      if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); go(); }
+    });
+    var id = 'demo' + di;
+    function go() {
+      errBox.classList.remove('show');
+      var code = src.value.replace(/<\/script/gi, '<\\/script');
+      frame.srcdoc = '<!doctype html><html><head><meta charset="utf-8"><style>html,body{margin:0;height:100%;overflow:hidden;background:#05070d;color:#cfe3ff;font:13px system-ui}</style>' +
+        '<script type="importmap">{"imports":{"three":"' + THREE_URL + '","three/addons/":"' + ADDONS_URL + '"}}<\/script>' +
+        '<script>function __r(m){parent.postMessage({demo:"' + id + '",error:String(m)},"*")}window.addEventListener("error",function(e){__r(e.message||"Script error (check the CDN / your internet connection)")});window.addEventListener("unhandledrejection",function(e){__r(e.reason&&e.reason.message||e.reason)});<\/script>' +
+        '</head><body><script type="module">\n' + code + '\n<\/script></body></html>';
+    }
+    window.addEventListener('message', function (e) {
+      if (e.data && e.data.demo === id && e.data.error) { errBox.textContent = '⚠ ' + e.data.error; errBox.classList.add('show'); }
+    });
+    run.addEventListener('click', go);
+    reset.addEventListener('click', function () { src.value = original; go(); });
+    // run when scrolled into view (saves work for pages with many demos)
+    if ('IntersectionObserver' in window) {
+      var io = new IntersectionObserver(function (entries) {
+        entries.forEach(function (en) { if (en.isIntersecting) { go(); io.disconnect(); } });
+      }, { rootMargin: '200px' });
+      io.observe(demo);
+    } else go();
+  });
+
+  // ---------- glossary filter ----------
+  var gf = document.getElementById('gfilter');
+  if (gf) gf.addEventListener('input', function () {
+    var q = gf.value.trim().toLowerCase();
+    document.querySelectorAll('.gentry').forEach(function (g) { g.style.display = !q || g.textContent.toLowerCase().indexOf(q) >= 0 ? '' : 'none'; });
+    document.querySelectorAll('h3.letter').forEach(function (h) { h.style.display = q ? 'none' : ''; });
+  });
+})();
+</script>
+
+</body>
+</html>

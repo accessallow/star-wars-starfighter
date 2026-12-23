@@ -1,0 +1,60 @@
+<article class="exercise" data-level="easy">
+  <h3>A stronger nebula (and a lesson about duplicated numbers)</h3>
+  <p>Make the nebula clouds in space sectors about twice as visible. Where: {{ref:src/environment.js|find=const nebInt = isAtmo ? 0.0 : 0.16;}}.</p>
+  <details class="hint"><summary>Hint 1</summary><p>The intensity <code>0.16</code> is written in <b>three</b> places in <code>environment.js</code>. Search the file for <code>0.16</code>.</p></details>
+  <details class="hint"><summary>Hint 2</summary><p>If you only change <code>applyTheme</code>, the first sector looks right. But after the first hyperspace jump <code>setWarpFade(1.0)</code> writes its own <code>0.16 * clamped</code> and the nebula goes back to faint.</p></details>
+  <details class="solution"><summary>Show solution</summary>
+    <p>Better than changing three numbers: add one named constant near the top of <code>environment.js</code> and use it everywhere.</p>
+    <pre class="code" data-lang="js">const SPACE_NEBULA_INTENSITY = 0.32; // was 0.16 in three places
+
+// buildSpaceEnvironment:
+nebulaDome.material.uniforms.uIntensity.value = SPACE_NEBULA_INTENSITY;
+// applyTheme:
+const nebInt = isAtmo ? 0.0 : SPACE_NEBULA_INTENSITY;
+// setWarpFade:
+const nebInt = (isAtmo ? 0.0 : SPACE_NEBULA_INTENSITY) * clamped;</pre>
+    <p>Play through one jump and check that the nebula strength stays the same before and after. The shader squares the alpha (<code>nebCol * (a * a)</code>), so doubling the intensity makes the nebula about 4× brighter. Try 0.24 if 0.32 is too much.</p>
+  </details>
+</article>
+
+<article class="exercise" data-level="medium">
+  <h3>Add your own sector</h3>
+  <p>Create a 19th sector, e.g. a toxic green "Felucia Spore Cloud" in space, reusing an existing painting with new colours. Where: {{ref:src/environment.js|find=export const SECTOR_THEMES = [}}.</p>
+  <details class="hint"><summary>Hint 1</summary><p>Copy a complete space entry (e.g. <code>kessel_maelstrom</code>), give it a new unique <code>id</code> and <code>name</code>, and change <code>bg</code>, <code>sunColor</code>, <code>rimColor</code>, <code>asteroidColor</code> and the three <code>nebula</code> colours. You can point <code>image</code> at any existing file in <code>assets/backgrounds/</code>.</p></details>
+  <details class="hint"><summary>Hint 2</summary><p>You don't have to play until the shuffle bag deals it to you: open <code>simulator.html</code>. Its world dropdown is built from <code>env.getThemes()</code>, so your sector appears there automatically.</p></details>
+  <details class="solution"><summary>Show solution</summary>
+    <pre class="code" data-lang="js">{
+  id: 'felucia_spore_cloud',
+  name: 'FELUCIA SPORE CLOUD',
+  image: './assets/backgrounds/endor_binary_orbit.jpg', // reuse a painting
+  bg: 0x020703,
+  sunColor: 0xe8ffc2,
+  rimColor: 0x6cff3a,
+  asteroidColor: 0x4d5e3c,
+  nebulaA: 0x1d5c12,
+  nebulaB: 0x8fbf16,
+  nebulaC: 0x124a3a,
+  brightness: 0.8
+},</pre>
+    <p>Put it before the first atmospheric entry (Bespin) to keep the space sectors together. Select it in the simulator: ships get a green rim light, the nebula turns green, and asteroids take the new colour. No other code changes: that's the payoff of data-driven themes. (Two themes sharing one image is fine, since the texture cache is keyed by path.)</p>
+  </details>
+</article>
+
+<article class="exercise" data-level="hard">
+  <h3>Never get stuck in hyperspace</h3>
+  <p>Fix the weak spot from the lesson: if the next backdrop fails to load, the warp holds at 70% forever. Give up waiting after 3 seconds and arrive with the procedural sky instead. Where: {{ref:src/game.js|find=const holdElapsed = this.warpDuration * 0.70;}} and {{ref:src/game.js|find=_igniteHyperspace() {}}.</p>
+  <details class="hint"><summary>Hint 1</summary><p>You need a second timer that only counts while the warp is being held, e.g. <code>this._warpHoldTime</code>. Reset it when a jump ignites.</p></details>
+  <details class="hint"><summary>Hint 2</summary><p>To test it, make the next image fail. In DevTools → Network, right-click a backdrop request → "Block request URL" (or temporarily rename a <code>.jpg</code>), then jump. Remember the game picks the next sector one ahead, so you may need to block several images, or rename all files in a copy of the folder.</p></details>
+  <details class="solution"><summary>Show solution</summary>
+    <pre class="code" data-lang="js">// in _igniteHyperspace():
+this._warpHoldTime = 0;
+
+// in _updateHyperspace, replacing the hold:
+const holdElapsed = this.warpDuration * 0.70;
+if (this.warpElapsed &gt;= holdElapsed &amp;&amp; !this.env.isCurrentBackdropReady()) {
+  this._warpHoldTime = (this._warpHoldTime || 0) + dt;
+  if (this._warpHoldTime &lt; 3.0) this.warpElapsed = holdElapsed; // keep waiting, up to 3 s
+}</pre>
+    <p>With a blocked image you now arrive after ~3 extra seconds. In space sectors the sky shows <code>uBgColor</code>, stars and nebula; in atmospheric sectors, the procedural gradient. If the image was merely slow rather than failed, <code>applyTheme</code>'s <code>.then</code> still installs it (the load token hasn't changed), so the painting fades in mid-fight. For extra credit, make <code>loadBackdropTexture</code> retry once after a failure.</p>
+  </details>
+</article>

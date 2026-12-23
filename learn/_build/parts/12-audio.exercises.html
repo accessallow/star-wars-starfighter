@@ -1,0 +1,87 @@
+<article class="exercise" data-level="easy">
+  <h3>Re-voice the TIE blasters</h3>
+  <p>Make TIE lasers higher and more whistly, and allow fewer of them at once so a big wave sounds less cluttered. Where: {{ref:src/audio.js|symbol=playTieLaser}} and the cap {{ref:src/audio.js|find=const MAX_TIE_LASER_VOICES = 8;}}</p>
+  <details class="hint"><summary>Hint 1</summary><p>The pitch lives in the four <code>frequency.setValueAtTime</code> / <code>exponentialRampToValueAtTime</code> calls; the "whistle" is the filter's <code>Q</code>.</p></details>
+  <details class="hint"><summary>Hint 2</summary><p>Keep the two oscillators slightly apart (about 5 %) so they still beat against each other.</p></details>
+  <details class="solution"><summary>Show solution</summary>
+<pre class="code" data-lang="js" data-title="src/audio.js">const MAX_TIE_LASER_VOICES = 4;
+// in playTieLaser:
+osc1.frequency.setValueAtTime(1300, now);
+osc1.frequency.exponentialRampToValueAtTime(150, now + 0.25);
+osc2.frequency.setValueAtTime(1365, now);
+osc2.frequency.exponentialRampToValueAtTime(168, now + 0.25);
+filter.Q.value = 9;</pre>
+  <p>Fly into a wave of five or more TIEs. Compare by ear with the old values (use the audio lab on the lesson page to audition settings first: its defaults are the game's numbers).</p></details>
+</article>
+<article class="exercise" data-level="medium">
+  <h3>Add a "shields down" warning sound</h3>
+  <p>Add <code>playShieldsDown()</code> to <code>SoundEngine</code>: a descending power-down tone that plays once at the moment your shields are knocked to zero. Call it from {{ref:src/game.js|symbol=_damagePlayer}}.</p>
+  <details class="hint"><summary>Hint 1</summary><p>Copy the shape of <code>playLockBeep</code> (one oscillator → gain → master) and add a sweep: start around 700 Hz and ramp exponentially to ~120 Hz over 0.5 s. A triangle or square wave through a low-pass sounds more "electrical" than a sine.</p></details>
+  <details class="hint"><summary>Hint 2</summary><p>In <code>_damagePlayer</code>, <code>hadShield</code> is already computed before damage is applied. The shields just went down when <code>hadShield &amp;&amp; this.shield &lt;= 0</code> after the absorption code.</p></details>
+  <details class="solution"><summary>Show solution</summary>
+<pre class="code" data-lang="js" data-title="src/audio.js, new method in SoundEngine">playShieldsDown() {
+  if (!this._ensureReady()) return;
+  const now = this.ctx.currentTime;
+  const osc = this.ctx.createOscillator();
+  const filter = this.ctx.createBiquadFilter();
+  const gain = this.ctx.createGain();
+  osc.type = 'square';
+  osc.frequency.setValueAtTime(700, now);
+  osc.frequency.exponentialRampToValueAtTime(120, now + 0.5);
+  filter.type = 'lowpass';
+  filter.frequency.setValueAtTime(2400, now);
+  filter.frequency.exponentialRampToValueAtTime(300, now + 0.5);
+  gain.gain.setValueAtTime(0.001, now);
+  gain.gain.linearRampToValueAtTime(0.2, now + 0.02);       // short attack: no click
+  gain.gain.exponentialRampToValueAtTime(0.001, now + 0.55);
+  osc.connect(filter).connect(gain).connect(this.masterGain);
+  if (this.springBus) gain.connect(this.springBus);
+  osc.start(now);
+  osc.stop(now + 0.56);
+}</pre>
+<pre class="code" data-lang="js" data-title="src/game.js, _damagePlayer, after the shield/hull subtraction">if (hadShield &amp;&amp; this.shield &lt;= 0) this.sound.playShieldsDown();</pre>
+  <p>Let a few TIEs hit you: when the SHIELDS bar reaches 0 % you should hear the power-down once, layered with the normal hit sound. It must not repeat on later hull hits (because <code>hadShield</code> is then false).</p></details>
+</article>
+<article class="exercise" data-level="hard">
+  <h3>Spatialise the TIE lasers</h3>
+  <p>Right now only explosions are panned and distance-muffled. Make TIE blaster shots come from where the TIE is: louder and brighter when close, panned left/right. Reuse the math of {{ref:src/game.js|symbol=_playExplosionAt}}; the shot is fired in {{ref:src/game.js|find=this.sound.playTieLaser();}}; the sound is built in {{ref:src/audio.js|symbol=playTieLaser}}.</p>
+  <details class="hint"><summary>Hint 1</summary><p>Give <code>playTieLaser</code> an <code>opts = {}</code> parameter with <code>pan</code> and <code>distance</code>, like <code>playExplosion</code>. Insert a low-pass "muffle" and a <code>StereoPannerNode</code> between the envelope gain and <code>masterGain</code>.</p></details>
+  <details class="hint"><summary>Hint 2</summary><p>In game.js, factor the pan/distance math out of <code>_playExplosionAt</code> into a helper that fills a small reusable object, so both sounds share it and no garbage is created per shot.</p></details>
+  <details class="hint"><summary>Hint 3</summary><p>Lasers are thin sounds; use a gentler falloff than explosions (e.g. <code>1 / (1 + distance / 220)</code>) and clamp the muffle cutoff to at least ~1200 Hz so far shots stay audible.</p></details>
+  <details class="solution"><summary>Show solution</summary>
+<pre class="code" data-lang="js" data-title="src/game.js: shared helper (constructor: this._sndOpts = { pan: 0, distance: 0 })">_soundPlacement(pos) {
+  const cam = this.camera;
+  const toPos = this._sndVec.copy(pos).sub(cam.position);
+  const distance = toPos.length();
+  const right = this._sndRight.set(1, 0, 0).applyQuaternion(cam.quaternion);
+  const o = this._sndOpts;
+  o.distance = distance;
+  o.pan = distance > 1e-3 ? (toPos.dot(right) / distance) * 0.85 : 0;
+  return o;
+}
+
+_playExplosionAt(pos, scale) {
+  this.sound.playExplosion(scale, this._soundPlacement(pos));
+}
+
+// in _fireEnemyLaser, replacing this.sound.playTieLaser():
+this.sound.playTieLaser(this._soundPlacement(startPos));</pre>
+<pre class="code" data-lang="js" data-title="src/audio.js: playTieLaser(opts = {}) — replace the final routing">const distance = Math.max(0, opts.distance || 0);
+const muffle = this.ctx.createBiquadFilter();
+muffle.type = 'lowpass';
+muffle.frequency.value = Math.max(1200, 18000 / (1 + distance / 140));
+const level = this.ctx.createGain();
+level.gain.value = 1 / (1 + distance / 220);
+gain.connect(muffle).connect(level);
+let tail = level;
+if (typeof this.ctx.createStereoPanner === 'function' &amp;&amp; opts.pan) {
+  const panner = this.ctx.createStereoPanner();
+  panner.pan.value = Math.max(-1, Math.min(1, opts.pan));
+  level.connect(panner);
+  tail = panner;
+}
+tail.connect(this.masterGain);
+if (this.springBus) level.connect(this.springBus); // reverb follows the distance too
+// (remove the old gain.connect(this.masterGain) and gain.connect(this.springBus) lines)</pre>
+  <p>Test with headphones: roll so a TIE is on your left and let it shoot; the blaster should come from the left and sound duller from far away. Check that nothing else broke: explosions still pan (they now use the same helper). Because <code>_soundPlacement</code> returns the same object every time, read its values immediately (both sound methods do) and don't store it.</p></details>
+</article>

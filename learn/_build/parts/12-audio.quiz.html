@@ -1,0 +1,35 @@
+<div class="quiz-q" data-correct="1">
+  <p class="prompt">Why does the game call <code>sound.prepare()</code> during the menu instead of creating the AudioContext on the LAUNCH click?</p>
+  <ul class="choices"><li>Because the autoplay policy forbids creating an AudioContext inside a click handler</li><li>Opening the audio device can take 100 ms–1.5 s on Windows; doing it early (suspended) means the click only has to call <code>resume()</code></li><li>So the music can start playing in the menu without a click</li><li>Because <code>prepare()</code> decodes all sound effects into files</li></ul>
+  <div class="explain">Creating a context needs no gesture, it just starts <code>'suspended'</code>. The slow part (device open) happens during the idle menu; the LAUNCH click resumes it, which the autoplay policy allows inside a user gesture. Music still waits for the click.</div>
+</div>
+<div class="quiz-q" data-correct="3">
+  <p class="prompt">Why do the effects fade to <code>0.001</code> instead of <code>0</code>?</p>
+  <ul class="choices"><li>0 would mute the master bus too</li><li>The compressor needs a non-zero signal</li><li>Gain nodes don't accept 0</li><li><code>exponentialRampToValueAtTime</code> can't target 0 (an exponential curve never reaches it, and the API rejects it); 0.001 is −60 dB, effectively silent</li></ul>
+  <div class="explain">Exponential ramps are defined by ratios, so 0 is impossible. Gain nodes accept 0 just fine (mute uses <code>setTargetAtTime</code> to 0, which is allowed).</div>
+</div>
+<div class="quiz-q" data-correct="0">
+  <p class="prompt">In <code>playTieLaser</code>, what gives the sound its nasal, vowel-like "pew"?</p>
+  <ul class="choices"><li>A narrow (Q 5.4) band-pass filter whose centre frequency sweeps down along with the two detuned sawtooth oscillators</li><li>A sine oscillator with a long attack</li><li>The convolution reverb</li><li>Playing the explosion sample at double speed</li></ul>
+  <div class="explain">Sawtooths are bright and buzzy; the resonant band-pass picks out a moving band of their harmonics, like a mouth shaping a vowel. The spring bus adds a metallic tail, not the core sound.</div>
+</div>
+<div class="quiz-q" data-correct="2">
+  <p class="prompt">Why was the original explosion sound replaced?</p>
+  <ul class="choices"><li>It used too much CPU</li><li>It was copyrighted</li><li>Its pitched sine "kick" (78 → 30 Hz) and smooth percussive decays made blasts sound like a drum</li><li>Browsers stopped supporting OfflineAudioContext</li></ul>
+  <div class="explain">A pitched, cleanly decaying thump is literally a kick drum. The replacement used only noise layers with a turbulent (randomly churning) envelope, and the final version plays one of those rendered variants from <code>assets/audio/explosion.wav</code>.</div>
+</div>
+<div class="quiz-q" data-correct="1">
+  <p class="prompt">How does <code>playExplosion</code> make a distant blast on your left sound distant and on the left?</p>
+  <ul class="choices"><li>It plays a different WAV file for each distance</li><li>Gain ÷ (1 + distance/320), a low-pass whose cutoff falls with distance, and a StereoPannerNode with the pan computed in <code>_playExplosionAt</code> from the camera's right vector</li><li>It delays the sound by distance ÷ speed of sound</li><li>It uses a PannerNode with HRTF</li></ul>
+  <div class="explain">Quieter + duller with distance, and panned by the sine of the angle to the side (dot product with the camera's right axis, scaled by 0.85). There's no delay and no 3D PannerNode.</div>
+</div>
+<div class="quiz-q" data-correct="3">
+  <p class="prompt">Why does <code>updateEngine</code> return early when the new frequency and gain are almost the same as last time?</p>
+  <ul class="choices"><li>To keep the engine silent while cruising</li><li>Because <code>setTargetAtTime</code> may only be called once per second</li><li>To save battery by stopping the oscillators</li><li>Each call schedules automation events on the audio thread; scheduling 3 events every frame for no change was wasted work</li></ul>
+  <div class="explain">The engine is called every frame. Scheduling only when the target moves (or every 0.5 s) gives the same sound with far fewer automation events; <code>setTargetAtTime</code> glides smoothly in between.</div>
+</div>
+<div class="quiz-q" data-correct="0">
+  <p class="prompt">Why is the music an <code>HTMLAudioElement</code> rather than a decoded AudioBuffer?</p>
+  <ul class="choices"><li>A minutes-long MP3 decoded into a buffer would use tens of MB and stall while decoding; the element streams and decodes progressively</li><li>AudioBuffers can't loop</li><li>Web Audio can't play MP3</li><li>So the compressor processes the music</li></ul>
+  <div class="explain">Buffers are ideal for short, repeated sounds (the explosion). For long music, streaming is better. The trade-off is that the element bypasses the Web Audio graph (no compressor, separate mute).</div>
+</div>

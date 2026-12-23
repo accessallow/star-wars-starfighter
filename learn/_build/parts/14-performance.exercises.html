@@ -1,0 +1,65 @@
+<article class="exercise" data-level="easy">
+  <h3>Make the LOW tier even lighter</h3>
+  <p>Tune the LOW tier for very weak devices: fewer background stars, a radar that redraws only 20 times a second, and a lower resolution floor. Where: {{ref:src/quality.js|find=  low: {}}</p>
+  <details class="hint"><summary>Hint 1</summary><p>The fields you want are <code>starCount</code>, <code>hudFps</code> and <code>minPixelRatio</code>. <code>HudManager</code> turns <code>hudFps</code> into a redraw interval for the radar.</p></details>
+  <details class="hint"><summary>Hint 2</summary><p>You don't need a weak laptop to test: force the tier with <code>index.html?quality=low&amp;perf</code> and read the perf overlay.</p></details>
+  <details class="solution"><summary>Show solution</summary>
+<pre class="code" data-lang="js" data-title="src/quality.js, TIERS.low">starCount: 1500,
+minPixelRatio: 0.5,
+hudFps: 20,</pre>
+  <p>Open <code>index.html?quality=low&amp;perf</code>: the overlay should say <code>quality LOW</code>. The star field is visibly sparser, and the radar blips move in small steps (20 Hz). The pixel-ratio floor only matters if <code>AdaptiveResolution</code> decides to downgrade; you'd see the <code>dpr</code> value drop after a few seconds of slow frames. Remember to remove <code>?quality=low</code> afterwards (the URL parameter wins over the saved setting).</p></details>
+</article>
+<article class="exercise" data-level="medium">
+  <h3>Show the draw-call count on the HUD</h3>
+  <p>Add a small <code>DRAWS: 74</code> readout under the score, fed from <code>renderer.info.render.calls</code>, so you can watch draw calls while you play without the perf overlay. Use the HUD's state object and dirty-checked text helper. Where: state is filled at {{ref:src/game.js|find=const hs = this._hudState;}}; markup {{ref:index.html|find=<div class="hud-panel hud-score-panel">}}; HUD update {{ref:src/hud.js|find=this._setTextCached('kills', this.killsEl, String(state.kills));}}</p>
+  <details class="hint"><summary>Hint 1</summary><p>Add <code>hs.drawCalls = this.renderer.info.render.calls;</code> next to the other <code>hs.*</code> lines. Think about <em>which</em> frame's count that is: the HUD updates before <code>renderer.render</code>, and <code>renderer.info</code> is reset at the start of each render.</p></details>
+  <details class="hint"><summary>Hint 2</summary><p>The value changes as enemies come and go, but not every frame, so <code>_setTextCached</code> will skip most writes.</p></details>
+  <details class="solution"><summary>Show solution</summary>
+<pre class="code" data-lang="html" data-title="index.html, inside .hud-score-panel">&lt;div class="hud-sub"&gt;DRAWS: &lt;span id="hud-draws"&gt;0&lt;/span&gt;&lt;/div&gt;</pre>
+<pre class="code" data-lang="js" data-title="src/game.js, _animate, with the other hs fields">hs.drawCalls = this.renderer.info.render.calls; // previous frame's count</pre>
+<pre class="code" data-lang="js" data-title="src/hud.js">// constructor
+this.drawsEl = document.getElementById('hud-draws');
+// update(), after the kills line
+this._setTextCached('draws', this.drawsEl, String(state.drawCalls ?? 0));</pre>
+  <p>Play a wave: the number should sit around 70–80 and rise during big explosions and when many TIEs are on screen. Switch to cockpit view (<kbd>C</kbd>): the X-Wing model is hidden, so the count drops by roughly its 42 calls, a nice live confirmation of the merging numbers in the lesson. The count shown is the previous frame's, which is fine for a readout.</p></details>
+</article>
+<article class="exercise" data-level="hard">
+  <h3>Pool the enemy laser bolts</h3>
+  <p>Each enemy shot allocates a fresh object plus a <code>Vector3</code> (position), a <code>Quaternion</code> and a cloned velocity <code>Vector3</code>, which become garbage when the bolt dies. Rewrite it so bolt objects are reused. Firing: {{ref:src/game.js|symbol=_fireEnemyLaser}}; removal: {{ref:src/game.js|find=this.lasers.splice(i, 1);}} and {{ref:src/game.js|symbol=_clearLasers}}.</p>
+  <details class="hint"><summary>Hint 1</summary><p>Keep a free list <code>this._laserFree = []</code>. To fire, <code>pop()</code> a bolt (or create one with its own <code>pos</code>, <code>quat</code> and <code>vel</code> objects) and <em>copy</em> values into it. To remove, push it back onto the free list.</p></details>
+  <details class="hint"><summary>Hint 2</summary><p><code>startPos</code> and <code>quat</code> are currently created with <code>new</code> inside <code>_fireEnemyLaser</code>. Write straight into the pooled bolt's vectors instead: <code>muzzle.getWorldPosition(bolt.pos)</code>, <code>bolt.quat.setFromUnitVectors(…)</code>, <code>bolt.vel.copy(dir).multiplyScalar(lSpeed)</code>. Copying into the bolt's own vector is what keeps the scratch-vector bug from coming back.</p></details>
+  <details class="hint"><summary>Hint 3</summary><p><code>_clearLasers</code> empties the array with <code>length = 0</code>: return every bolt to the free list first. And make sure the capacity check still happens before you take a bolt from the pool.</p></details>
+  <details class="solution"><summary>Show solution</summary>
+<pre class="code" data-lang="js" data-title="src/game.js: helpers (constructor: this._laserFree = [];)">_acquireLaser() {
+  return this._laserFree.pop() ||
+    { pos: new THREE.Vector3(), quat: new THREE.Quaternion(), vel: new THREE.Vector3() };
+}
+
+_releaseLaser(l) {
+  this._laserFree.push(l);
+}</pre>
+<pre class="code" data-lang="js" data-title="_fireEnemyLaser: replace startPos / quat / push">const bolt = this._acquireLaser();
+muzzle.getWorldPosition(bolt.pos);           // was: const startPos = new THREE.Vector3()
+const startPos = bolt.pos;                   // keep the rest of the function readable
+// ... lead / spread code unchanged; on early return before pushing, call this._releaseLaser(bolt) ...
+const dir = leadPos.sub(startPos).normalize();
+bolt.quat.setFromUnitVectors(this._zNeg, dir);
+bolt.vel.copy(dir).multiplyScalar(lSpeed);   // copy, never store the scratch vector
+bolt.isPlayer = false;
+bolt.harmless = !onScreen;
+bolt.damage = enemy.damage * ENEMY_LASER_DAMAGE_SCALE;
+bolt.life = 2.2;
+this.vfx.spawnFlash(startPos, 0x5cff7a, 4.2, 0.09);
+this.lasers.push(bolt);</pre>
+<pre class="code" data-lang="js" data-title="_updateLasers and _clearLasers">if (remove) {
+  this._releaseLaser(l);
+  this.lasers.splice(i, 1);
+}
+
+_clearLasers() {
+  for (const l of this.lasers) this._releaseLaser(l);
+  this.lasers.length = 0;
+  this.enemyLaserMesh.count = 0;
+}</pre>
+  <p>Watch for the early <code>return</code>s in <code>_fireEnemyLaser</code> (off-screen coin flip, capacity check): the cleanest fix is to move <code>this._acquireLaser()</code> <em>after</em> them, using a scratch vector for the muzzle position until then and copying it in. Verify: play several waves and confirm bolts fly straight and still hit; then record a DevTools Performance profile in a busy wave and compare the "Minor GC" events before and after. Bonus: replace <code>splice</code> with a swap-remove like <code>BillboardBatch._kill</code> (order of bolts doesn't matter).</p></details>
+</article>

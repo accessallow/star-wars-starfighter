@@ -1,0 +1,70 @@
+<div class="quiz-q" data-correct="2">
+  <p class="prompt">The constructor ends with <code>this._animate = this._animate.bind(this)</code> before calling <code>requestAnimationFrame(this._animate)</code>. What would happen without the <code>bind</code>?</p>
+  <ul class="choices">
+    <li>Nothing: <code>requestAnimationFrame</code> always calls methods on the object they came from.</li>
+    <li>The loop would run twice per frame.</li>
+    <li>The browser would call the function with <code>this</code> undefined, so the first <code>this._lastTime</code> access would throw.</li>
+    <li>Delta time would be measured in seconds instead of milliseconds.</li>
+  </ul>
+  <div class="explain"><code>this</code> is decided by how a function is called. <code>requestAnimationFrame</code> receives only the function and later calls it as a plain function; in strict code (modules, classes) <code>this</code> is then <code>undefined</code>. <code>bind</code> creates a version whose <code>this</code> is permanently the game.</div>
+</div>
+<div class="quiz-q" data-correct="0">
+  <p class="prompt">What does the <code>&lt;script type="importmap"&gt;</code> block in <code>index.html</code> do?</p>
+  <ul class="choices">
+    <li>It tells the browser that the bare name <code>'three'</code> in <code>import … from 'three'</code> means <code>./vendor/three/three.module.min.js</code>.</li>
+    <li>It downloads Three.js from a CDN.</li>
+    <li>It bundles all <code>src/*.js</code> files into one file.</li>
+    <li>It lets the game run from a <code>file://</code> URL.</li>
+  </ul>
+  <div class="explain">Browsers only understand relative or absolute URLs in imports. The import map translates the bare specifier <code>'three'</code> to the vendored copy in the repo. Nothing is bundled, nothing comes from a CDN, and modules still need an HTTP server (<code>server.py</code>).</div>
+</div>
+<div class="quiz-q" data-correct="3">
+  <p class="prompt">Why did enemy laser bolts in the original code almost never hit (about 0.4% of shots)?</p>
+  <ul class="choices">
+    <li>The bolts were too slow to reach the player within their 2.2 s life.</li>
+    <li>Collision detection only checked the bolt's end point, so fast bolts tunnelled through the ship.</li>
+    <li>The aim spread was multiplied by <code>ENEMY_AIM_SPREAD_SCALE</code>.</li>
+    <li>Every bolt's velocity was the shared scratch vector <code>this._tmpVec</code>, which other code (including the laser loop's own <code>prevPos</code>) kept overwriting.</li>
+  </ul>
+  <div class="explain"><code>leadPos.sub(startPos).normalize()</code> returns the same object (<code>this._tmpVec</code>), and so does <code>dir.multiplyScalar(lSpeed)</code>, so all bolts stored one velocity object that was constantly rewritten. The fix is <code>dir.clone()</code>. The spread scale was added <em>after</em> the fix, to rebalance.</div>
+</div>
+<div class="quiz-q" data-correct="1">
+  <p class="prompt">In <code>_bindEvents</code>, why are the handlers written as arrow functions, e.g. <code>window.addEventListener('keydown', (e) =&gt; { … this.keys.add(code); … })</code>?</p>
+  <ul class="choices">
+    <li>Arrow functions run faster than normal functions.</li>
+    <li>An arrow function uses the surrounding <code>this</code> (the game), whereas a normal <code>function</code> handler would get <code>this</code> = the object the listener is on.</li>
+    <li>Only arrow functions can receive the event object <code>e</code>.</li>
+    <li>Arrow functions are removed automatically when the page closes.</li>
+  </ul>
+  <div class="explain">Arrow functions don't have their own <code>this</code>. Inside <code>_bindEvents</code>, <code>this</code> is the game, so the handler can reach <code>this.keys</code>. With <code>function (e) { … }</code>, <code>this</code> would be <code>window</code> and <code>this.keys</code> would be undefined.</div>
+</div>
+<div class="quiz-q" data-correct="2">
+  <p class="prompt">Why does the game keep held keys in a <code>Set</code> (<code>this.keys</code>) instead of reacting only inside the <code>keydown</code> handler?</p>
+  <ul class="choices">
+    <li>Because <code>keydown</code> doesn't tell you which key was pressed.</li>
+    <li>Because a Set is required by the Pointer Lock API.</li>
+    <li>So continuous actions (turning, throttle, firing) can be polled once per frame with <code>keys.has(…)</code>, while one-shot actions run in the handler.</li>
+    <li>So keys stay pressed even after the window loses focus.</li>
+  </ul>
+  <div class="explain"><code>keydown</code> fires once (plus OS auto-repeat), but steering must act every frame for as long as the key is held. The Set records "what's down right now" for <code>_updatePlayer</code> to read. Keys sticking after losing focus is a weak spot, not a goal.</div>
+</div>
+<div class="quiz-q" data-correct="0">
+  <p class="prompt">What is the main reason <code>BillboardBatch</code> stores particles in <code>Float32Array</code>s rather than an array of <code>{x, y, z, age}</code> objects?</p>
+  <ul class="choices">
+    <li>The data is allocated once and reused (no garbage-collection stutters) and is already in the format uploaded to the GPU.</li>
+    <li>Normal arrays cannot hold decimal numbers.</li>
+    <li>Typed arrays can grow automatically when more particles spawn.</li>
+    <li>Three.js refuses to render objects created with object literals.</li>
+  </ul>
+  <div class="explain">Typed arrays have a fixed size (so they can't grow), hold raw floats, and can be handed to <code>InstancedBufferAttribute</code> directly. Reusing slots instead of creating thousands of objects avoids GC pauses.</div>
+</div>
+<div class="quiz-q" data-correct="3">
+  <p class="prompt">Why does the LAUNCH button's click handler in <code>main.js</code> call <code>game.sound.init()</code> and <code>game.enterFullscreen()</code> itself?</p>
+  <ul class="choices">
+    <li>To make the click handler a closure.</li>
+    <li>Because those functions are not exported from <code>game.js</code>.</li>
+    <li>Because they return promises, which only work inside click handlers.</li>
+    <li>Browsers allow fullscreen and audio playback only in response to a user gesture such as a click.</li>
+  </ul>
+  <div class="explain">"User activation" rules: fullscreen, pointer lock and resuming an <code>AudioContext</code> must happen inside an input event handler. That's also why the audio context is created early but left suspended until the click.</div>
+</div>

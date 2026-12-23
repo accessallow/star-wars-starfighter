@@ -1,0 +1,549 @@
+<!--
+title: World Simulator & Builder
+subtitle: The project's second app, a sandbox for tuning skies, testing the warp and painting custom worlds, and what it teaches about tools, picking, undo/redo, autosave and the cost of copy-pasted code.
+minutes: 45
+-->
+<h2>What this system does</h2>
+<p>Your repository contains <b>two</b> programs. <code>index.html</code> is the game. <code>simulator.html</code> is a
+<a class="term" href="glossary.html#level-editor">level editor / in-house tool</a>: a page where you can fly around any of the 18
+sectors without enemies shooting you, drag sliders to change the sky's colours live, scrub the hyperspace effect frame by frame, spawn a
+squadron to test effects on, and, in its <b>World Builder</b> tab, paste images (planets, nebulae, star destroyers) onto the sky and
+export the result as JSON.</p>
+<p>Nothing links to it from the game. You open it by URL while the local server is running, e.g.
+<code>python server.py</code> then <code>http://localhost:8123/simulator.html</code>.</p>
+<aside class="callout analogy"><p>If the game is a theatre performance, the simulator is the <b>workshop backstage</b>. The same sets,
+lights and costumes are there (the simulator imports the very same <code>environment.js</code>, <code>models.js</code>,
+<code>hud.js</code> and <code>fx.js</code>), but there's no audience and no script: you can freeze a scene change halfway, repaint the
+backdrop, roll a TIE fighter onto the stage just to see how it looks under the new lights, and try again.</p></aside>
+<p>Why do games build tools like this? Because tuning by editing code is slow: change a number, save, reload, fly to the right place,
+wait for the warp, look, repeat. A tool turns a two-minute loop into a two-second one. Big studios spend a large share of their
+engineering on editors for exactly this reason. Even in a small project, a sandbox that skips the "play until the interesting moment"
+step pays for itself quickly.</p>
+
+<h3>The files</h3>
+<table>
+  <thead><tr><th>File</th><th>Lines</th><th>Role</th></tr></thead>
+  <tbody>
+    <tr><td><code>simulator.html</code></td><td>≈460</td><td>The page: canvas, a copy of the game's HUD markup, two side panels of controls, the World Builder dock</td></tr>
+    <tr><td><code>src/sim-main.js</code></td><td>4</td><td>Entry point: <code>new WorldSimulator(canvas)</code>, stored on <code>window.__simulator</code> for console poking</td></tr>
+    <tr><td><code>src/simulator.js</code></td><td>≈1,950</td><td><code>WorldSimulator</code>: renderer, flight, camera, warp lab, enemy runs, weapons, sky controls</td></tr>
+    <tr><td><code>src/world-builder.js</code></td><td>≈1,200</td><td><code>WorldBuilder</code>: image layers on the sky, picking, drag, undo/redo, autosave, import/export</td></tr>
+    <tr><td><code>src/sim-vfx.js</code></td><td>≈280</td><td>Thin wrappers that let the simulator use the game's pooled <code>CombatVfx</code>, plus copies of the Jedi shaders</td></tr>
+  </tbody>
+</table>
+
+<h2>How it connects: what the simulator shares with the game</h2>
+<figure class="diagram"><pre class="mermaid">
+flowchart LR
+  subgraph GAME["Game"]
+    MAIN["main.js"] --> G["game.js<br/>StarfighterGame"]
+  end
+  subgraph SIM["Simulator"]
+    SM["sim-main.js"] --> S["simulator.js<br/>WorldSimulator"]
+    S --> WB["world-builder.js<br/>WorldBuilder"]
+    S --> SV["sim-vfx.js"]
+  end
+  G --> ENV["environment.js"]
+  G --> HUD["hud.js"]
+  G --> MOD["models.js"]
+  G --> FX["fx.js"]
+  G --> AUD["audio.js"]
+  S --> ENV
+  S --> HUD
+  S --> MOD
+  S --> FX
+  S --> AUD
+  SV --> FX
+  WB -.->|"adds layers to env.deepSpaceGroup"| ENV
+  G -. "copy-pasted logic<br/>(flight, camera, warp, Jedi, EMP)" .- S
+</pre><figcaption>Solid arrows are imports. The dotted line is the part that is <em>not</em> shared but duplicated.</figcaption></figure>
+<p>The good news: everything that <em>builds</em> the world is shared. The sky, sectors, asteroids and live overrides come from
+<code>environment.js</code>; the X-Wing and TIEs from <code>models.js</code>; the HUD from <code>hud.js</code>; explosions and sparks
+from <code>fx.js</code> (through <code>sim-vfx.js</code>). Tune a sector in the simulator and you're looking at exactly the code that
+will draw it in the game.</p>
+<p>The bad news: everything that <em>behaves</em> (flying, camera following, the warp sequence, the Jedi Blast, EMP malfunctions, laser
+hit tests) lives inside the giant <code>StarfighterGame</code> class, so the simulator couldn't import it. It re-implemented it instead.
+We'll come back to that in the duplication section near the end of this lesson.</p>
+
+<h2>Startup: one class, many init steps</h2>
+<p><code>src/sim-main.js</code> is four lines: import, find the canvas, construct, expose. The constructor then reads like a table of
+contents:</p>
+{{code:src/simulator.js|find=constructor(canvas) {|after=37|hl=this._initRendererAndScene();;this.worldBuilder = new WorldBuilder({;collectSkySnapshot: () => ({;applySkySnapshot: (sky) => {|title=WorldSimulator's constructor}}
+<ol class="annot">
+  <li>{{ln:src/simulator.js|find=this.sound.setMusicMuted(true);}} The same <code>SoundEngine</code> as the game, muted by default (you're working, not
+    playing).</li>
+  <li>{{ln:src/simulator.js|find=this._initRendererAndScene();}} Splitting setup into named <code>_init…</code> steps is nicer than the game's single
+    400-line constructor: each step is short and has one job (renderer &amp; scene, ship, weapon and warp rigs, state, input, UI).</li>
+  <li>{{ln:src/simulator.js|find=this.worldBuilder = new WorldBuilder({}} The World Builder doesn't import the simulator. Instead the simulator
+    <em>hands it</em> what it needs: the environment, the camera, and two callbacks. <code>collectSkySnapshot</code> reads the current
+    sky settings (from the UI controls) and <code>applySkySnapshot</code> writes them back. This is
+    <a class="term" href="glossary.html#dependency-injection">dependency injection</a> in its simplest form, and it means
+    <code>world-builder.js</code> could be reused by any page that can supply those functions.</li>
+  <li>{{ln:src/simulator.js|find=this.env.setSectorByIndex(0, 0, this.playerRoot.position, 1);}} Start in sector 0, sync the
+    sliders to it, and kick off the frame loop.</li>
+</ol>
+<p>The frame loop ({{ref:src/simulator.js|symbol=_animate}}) is a simpler cousin of the game's: no modes, no pause, no waves. Each frame
+it either advances the warp or flies the ship, updates enemies, weapons, World Builder spin, particles and camera, feeds the HUD some
+fake numbers (score 0, shields 100, three Jedi charges…) so it looks like the game, prints telemetry (FPS, draw calls, triangles) and
+renders.</p>
+
+<h2>Live sky editing</h2>
+<p>The right-hand panel is a wall of sliders and colour pickers (brightness, fog, star opacity, nebula intensity, cloud density, horizon
+colours, sun colour…). Each one is wired with a tiny helper:</p>
+{{code:src/simulator.js|find=const bindRange = (id, key, scale = 1|after=13|hl=[key]: raw|title=_bindShaderInputs: every slider becomes a live override}}
+<p>On every <code>input</code> event (which fires continuously while you drag), the slider's value is pushed straight into the
+environment as a one-key object such as <code>{ fogDensity: 0.00008 }</code>. The receiving end in <code>environment.js</code> checks
+each possible key and writes it into a shader uniform or a Three.js object:</p>
+{{code:src/environment.js|find=function applyLiveOverrides(o =|after=16|title=environment.js: applyLiveOverrides (start)}}
+<aside class="callout key"><p>Because the sky is drawn by <a class="term" href="glossary.html#shader">shaders</a> whose inputs are
+<b>uniforms</b>, changing a uniform's value is essentially free: no rebuild, no recompile, it takes effect on the next frame. That's what
+makes live tweaking possible. Note the one exception the author guarded against: changing a texture's wrap mode forces a re-upload of a
+5 MB image, so it's only done when the mode actually changes.</p></aside>
+<p>The reverse direction, {{ref:src/simulator.js|symbol=_syncControlsFromEnv}}, reads the uniforms back into the sliders whenever you
+switch sector, so the controls always show the truth. And {{ref:src/simulator.js|symbol=_collectOverridesFromUI}} gathers all
+controls into one object, which is used for three things: "Save As Custom Preset", the World Builder's sky snapshot, and the "Copy Theme
+JS" button ({{ref:src/simulator.js|symbol=_exportThemeJS}}) that puts a theme definition on the clipboard for pasting into
+<code>SECTOR_THEMES</code> in <code>environment.js</code>.</p>
+<aside class="callout warn"><p>Two honest caveats. <b>Custom presets live only in memory</b> (<code>this.customPresets</code>): reload the page
+and they're gone. And <b>"Copy Theme JS" produces JSON in which colours are strings</b> like <code>"sunColor": "0xffcf94"</code>,
+while the real themes use numbers (<code>sunColor: 0xffcf94</code>). When you paste, remove those quotes; some code paths
+(<code>setHex</code>) happen to tolerate the string, others (<code>new THREE.Color(…)</code>) would treat it as an unknown CSS colour.</p></aside>
+
+<h3>Drag and drop a backdrop</h3>
+{{code:src/simulator.js|find=const loadFile = (file) => {|after=8|title=Turning a dropped image into a sky}}
+<p><code>URL.createObjectURL(file)</code> creates a temporary <a class="term" href="glossary.html#object-url">object URL</a>
+(<code>blob:http://…</code>) pointing at the file in memory, which <code>env.setCustomBackdropUrl</code> can load like any image path.
+The window-level <code>dragover</code>/<code>drop</code> listeners call <code>preventDefault()</code>, which is required: without it,
+the browser's default action for a dropped image is to navigate away and open it. Object URLs here are never revoked
+(<code>URL.revokeObjectURL</code>), so each dropped image stays in memory until the page closes; fine for a tool, worth knowing.</p>
+
+<h2>The warp lab: scrubbing time</h2>
+<p>The game plays the hyperspace jump as a 4.4-second sequence keyed to one <code>progress</code> value (see
+<a href="13-game-flow-and-levels.html">Game Flow &amp; Levels</a>). The simulator exposes that value as a slider. Drag it, and you jump
+straight to any moment of the warp:</p>
+{{code:src/simulator.js|symbol=_scrubWarpProgress|hl=ws.paused = true;;this._applyWarpVisuals(ws.progress, 0.016);}}
+<ol class="annot">
+  <li>{{ln:src/simulator.js|find=_scrubWarpProgress(progress) {}} Scrubbing sets <code>paused = true</code>: dragging stops automatic
+    playback, like dragging a video's timeline.</li>
+  <li>{{ln:src/simulator.js|find=else if (ws.progress < 0.5 && ws.relocated) {}} Crossing 50% triggers the sector swap, and dragging
+    back below 50% re-arms it, so you can swap back and forth across the threshold.</li>
+  <li>{{ln:src/simulator.js|find=this._applyWarpVisuals(ws.progress, 0.016);}} All visuals are computed from <code>progress</code> alone.
+    The <code>0.016</code> is a fake frame time (≈ 1/60 s) for the few effects that still smooth over time.</li>
+</ol>
+<p>{{ref:src/simulator.js|symbol=startWarp}} offers three modes: <b>cycle</b> (the full jump), <b>out</b> (stops at 48% inside the
+vortex so you can study it) and <b>in</b> (starts at 56%, already in the tunnel, to test the arrival). The destination can be the same
+sector (loop) or any other.</p>
+<aside class="callout why"><p>Here the simulator is actually <em>better designed</em> than the game. It separates "advance the clock"
+({{ref:src/simulator.js|symbol=_updateWarp}}) from "draw the state at this time" ({{ref:src/simulator.js|symbol=_applyWarpVisuals}}).
+A pure "state at time t" function is what makes scrubbing possible. In the game, <code>_updateHyperspace</code> does both in one
+200-line function, so you couldn't scrub it even if you wanted to.</p></aside>
+
+<h2>Enemy runs and the Jedi Blast sandbox</h2>
+<p>{{ref:src/simulator.js|symbol=spawnSquadron}} lines up a preset formation (patrol, pincer, bomber group, Vader armada from
+{{ref:src/simulator.js|find=const ENEMY_PRESETS = {}}) 220 units in front of you. TIEs can be frozen ("move" checkbox) or allowed to fire
+harmless demo shots. The laser, torpedo and Jedi buttons let you see every effect against real targets without any risk.
+{{ref:src/simulator.js|symbol=triggerJediBlast}} builds the shockwave from the same shaders as the game and sweeps it across the
+squadron, triggering the EMP malfunction on each TIE.</p>
+<aside class="callout try"><p>Open the simulator, pick a sector, click <b>Vader Armada</b>, untick enemy movement, switch the camera to
+<b>orbit</b> (C) and press <b>J</b>. You can now watch the EMP arcs crawl over each frozen TIE from any angle, something that's almost
+impossible to see in the real game.</p></aside>
+
+<h2>The World Builder</h2>
+<p>The World Builder tab lets you decorate a sky. Each decoration is a <b>layer</b>: an image (from the built-in tray in
+<code>assets/world_builder/*.webp</code>, or one you upload) placed at a direction (<code>yaw</code>, <code>pitch</code>) with a
+<code>size</code> in degrees, a <code>roll</code>, a blend mode (normal or additive, for glowing things like nebulae), tint, opacity,
+feathered edges, mirroring, and an optional <code>spin</code>.</p>
+
+<h3>Data first, meshes second</h3>
+<p>The key design decision: a layer is a <b>plain data object</b>, and the Three.js mesh is derived from it. Look at how a layer is
+created:</p>
+{{code:src/world-builder.js|find=_createLayerFromData(data) {|after=53|hl=const mesh = new THREE.Mesh(SHARED_SPHERE_PATCH_GEO, mat);;yaw: data.yaw ?? 0,|title=_createLayerFromData: plain data in, layer + mesh out}}
+<ol class="annot">
+  <li>{{ln:src/world-builder.js|find=this.assets.get('pack:nebula_ribbon');}} If the asset
+    can't be found, the layer silently falls back to the Nebula Ribbon image. Remember this line: it matters for autosave and import.</li>
+  <li>{{ln:src/world-builder.js|find=const mat = new THREE.ShaderMaterial({}} Each layer gets its own small shader material (its own
+    tint, opacity, fade…).</li>
+  <li>{{ln:src/world-builder.js|find=const mesh = new THREE.Mesh(SHARED_SPHERE_PATCH_GEO, mat);}} …but all layers share <b>one</b>
+    16×12 plane geometry. The vertex shader ({{ref:src/world-builder.js|find=const LAYER_VERT}}) bends that flat grid onto a patch of a
+    huge sphere around the viewer (radius ≈ 7,000), using the layer's angular size, so an image looks painted on the sky rather than
+    floating as a flat card.</li>
+  <li>{{ln:src/world-builder.js|find=yaw: data.yaw ?? 0,}} The <code>??</code> (nullish coalescing) operator supplies defaults for missing
+    fields, so old or partial JSON still loads.</li>
+</ol>
+<p>Whenever a property changes, {{ref:src/world-builder.js|symbol=_syncLayerMesh}} copies the data into the mesh: uniforms, blending, visibility,
+rotation (in degrees → radians, Euler order <code>'YXZ'</code> like the X-Wing) and a <code>renderOrder</code> that keeps backdrops behind
+stars and planets in front of them. Data flows one way: <b>data → mesh</b>, never back. That one-way flow is what makes undo, autosave and
+export easy, as you'll see.</p>
+<p>The layers live in <code>builderGroup</code>, which is added to <code>env.deepSpaceGroup</code>. Both the game and the simulator move
+that group to the camera position every frame, so the layers behave like the stars: infinitely far away, always surrounding you.</p>
+
+<h3>Picking: which layer is under the mouse?</h3>
+<p>When you click the 3D view, the builder must work out which layer you clicked. This is called
+<a class="term" href="glossary.html#picking">picking</a>, and the standard tool for it is
+<a class="term" href="glossary.html#raycasting">raycasting</a>: shoot an invisible ray from the camera through the mouse position and see
+what it hits. The first step is converting the mouse position to <a class="term" href="glossary.html#ndc">normalised device
+coordinates (NDC)</a>:</p>
+{{code:src/world-builder.js|find=_clientToNdc(e) {|after=36|hl=this._ndc.x = (e.clientX / window.innerWidth) * 2 - 1;;this._ndc.y = -(e.clientY / window.innerHeight) * 2 + 1;;if (Math.abs(az) <= azRad * 0.52 && Math.abs(el) <= elRad * 0.52) {|title=Mouse → NDC → ray → layer}}
+<ol class="annot">
+  <li>{{ln:src/world-builder.js|find=this._ndc.x = (e.clientX / window.innerWidth) * 2 - 1;}} <b>Pixels to NDC, x.</b> Divide by the width
+    to get 0…1, times 2 minus 1 gives −1 (left edge) … +1 (right edge).</li>
+  <li>{{ln:src/world-builder.js|find=this._ndc.y = -(e.clientY / window.innerHeight) * 2 + 1;}} <b>y is flipped.</b> Screen pixels count
+    <em>down</em> from the top, but NDC y goes <em>up</em> (+1 at the top). Forgetting the minus sign is the classic picking bug.</li>
+  <li>{{ln:src/world-builder.js|find=const rayWorld = this._raycaster.ray.direction;}} Just above, <code>setFromCamera</code> turned NDC +
+    camera into a ray: an origin (the camera) and a direction through that point of the screen.</li>
+  <li>{{ln:src/world-builder.js|find=layer.mesh.getWorldQuaternion(this._invLayerQuat).invert();}} <b>The clever part.</b> Instead of
+    asking Three.js to intersect triangles, it rotates the ray direction into each layer's own frame (by the inverse of the layer's
+    rotation). In that frame the layer is centred straight ahead on <code>-z</code>.</li>
+  <li>{{ln:src/world-builder.js|find=const az = Math.atan2(this._localDir.x, -this._localDir.z);}} It converts the local direction to
+    azimuth/elevation angles…</li>
+  <li>{{ln:src/world-builder.js|find=if (Math.abs(az) <= azRad * 0.52 && Math.abs(el) <= elRad * 0.52) {}} …and checks they fall within
+    half the layer's angular size (0.52 rather than 0.5 gives a 4% grab margin). Among all hits, the highest <code>renderOrder</code> (the
+    one drawn on top) wins.</li>
+</ol>
+<aside class="callout why"><p><b>Why not <code>raycaster.intersectObjects(layers)</code>?</b> Because the layer's real shape only exists
+in the vertex shader: on the CPU the mesh is a 1×1 flat plane at the origin. Three.js raycasting tests the CPU geometry, so it would
+miss completely. Since the layers sit on a sphere centred on the viewer, only the ray's <em>direction</em> matters, and an angle test is
+both correct and cheaper. It's a nice example of picking "in the space where the object really lives".</p></aside>
+<p>Try it below. The left side is a virtual camera looking at three sky layers; the right side is the same scene from above. Move the
+mouse to see the pixel → NDC → ray → hit chain, and drag a layer to move it the way the World Builder does.</p>
+<div class="viz" id="pick-viz">
+  <canvas width="800" height="300" style="cursor:crosshair;touch-action:none"></canvas>
+  <div class="controls"><label>Camera yaw <input type="range" min="-60" max="60" step="1" value="0"><output>0°</output></label><button>Reset layers</button></div>
+  <div class="pick-read" style="font:13px/1.5 ui-monospace,Consolas,monospace;margin-top:.4em;white-space:pre-wrap"></div>
+</div>
+<script>(function(){
+  const root = document.getElementById('pick-viz');
+  const c = root.querySelector('canvas'); const ctx = c.getContext('2d');
+  const slider = root.querySelector('input'); const out = root.querySelector('output');
+  const read = root.querySelector('.pick-read');
+  const col = (v) => Academy.css(v);
+  const SW = 480, SH = 300, FOV = 60 * Math.PI / 180, TANF = Math.tan(FOV / 2), ASP = SW / SH;
+  const D2R = Math.PI / 180;
+  const START = [
+    { name: 'Gas Giant (normal)', yaw: 18, pitch: 6, size: 22, aspect: 1, order: -3, c: '--accent-2' },
+    { name: 'Nebula (additive)', yaw: -6, pitch: -4, size: 30, aspect: 1.6, order: -12, c: '--try' },
+    { name: 'Star Destroyers', yaw: -26, pitch: 14, size: 12, aspect: 1.78, order: -2.98, c: '--bug' }
+  ];
+  let layers = START.map((l) => ({ ...l }));
+  let camYaw = 0, mouse = null, drag = null;
+  // Rotate a vector by Euler YXZ (yaw about Y, then pitch about X; roll 0), like layer.mesh.rotation
+  function rotYX(v, yawD, pitchD) {
+    const p = pitchD * D2R, y = yawD * D2R;
+    const x = v[0], yy = v[1] * Math.cos(p) - v[2] * Math.sin(p), z = v[1] * Math.sin(p) + v[2] * Math.cos(p);
+    return [x * Math.cos(y) + z * Math.sin(y), yy, -x * Math.sin(y) + z * Math.cos(y)];
+  }
+  function invRotYX(v, yawD, pitchD) {
+    const p = -pitchD * D2R, y = -yawD * D2R;
+    const x = v[0] * Math.cos(y) + v[2] * Math.sin(y), z = -v[0] * Math.sin(y) + v[2] * Math.cos(y), yy = v[1];
+    return [x, yy * Math.cos(p) - z * Math.sin(p), yy * Math.sin(p) + z * Math.cos(p)];
+  }
+  // Same mapping as LAYER_VERT: (az, el) -> point on the unit sphere, centred on -z
+  const sph = (az, el) => [Math.cos(el) * Math.sin(az), Math.sin(el), -Math.cos(el) * Math.cos(az)];
+  function project(w) {
+    const v = invRotYX(w, camYaw, 0);
+    if (v[2] > -0.05) return null;
+    const nx = (v[0] / -v[2]) / (TANF * ASP), ny = (v[1] / -v[2]) / TANF;
+    return [(nx + 1) / 2 * SW, (1 - ny) / 2 * SH];
+  }
+  function angSize(l) { const h = l.size * D2R; return [h * l.aspect, h]; }
+  function rayFromPx(px, py) {
+    const ndc = [px / SW * 2 - 1, -(py / SH) * 2 + 1];                       // _clientToNdc
+    const v = [ndc[0] * TANF * ASP, ndc[1] * TANF, -1]; const len = Math.hypot(v[0], v[1], v[2]);
+    const dir = rotYX([v[0] / len, v[1] / len, v[2] / len], camYaw, 0);     // Raycaster.setFromCamera
+    return { ndc, dir, yaw: Math.atan2(-dir[0], -dir[2]) / D2R, pitch: Math.asin(Math.max(-1, Math.min(1, dir[1]))) / D2R };
+  }
+  function pick(dir) {                                                       // _pickLayerAtEvent
+    let best = null, bestOrder = -Infinity, info = null;
+    for (const l of layers) {
+      const loc = invRotYX(dir, l.yaw, l.pitch);
+      if (loc[2] > 0) continue;
+      const az = Math.atan2(loc[0], -loc[2]), el = Math.asin(Math.max(-1, Math.min(1, loc[1])));
+      const [azR, elR] = angSize(l);
+      if (Math.abs(az) <= azR * 0.52 && Math.abs(el) <= elR * 0.52 && l.order >= bestOrder) { bestOrder = l.order; best = l; info = [az / D2R, el / D2R]; }
+    }
+    return { best, info };
+  }
+  function draw() {
+    ctx.clearRect(0, 0, c.width, c.height);
+    ctx.fillStyle = col('--code-bg'); ctx.fillRect(0, 0, SW, SH);
+    ctx.font = '12px system-ui,sans-serif';
+    const sorted = [...layers].sort((a, b) => a.order - b.order);
+    const hit = mouse ? pick(rayFromPx(mouse[0], mouse[1]).dir).best : null;
+    for (const l of sorted) {
+      const [azR, elR] = angSize(l); const pts = [];
+      const edge = (a0, e0, a1, e1) => { for (let i = 0; i <= 12; i++) { const t = i / 12; pts.push(project(rotYX(sph((a0 + (a1 - a0) * t) / 2, (e0 + (e1 - e0) * t) / 2), l.yaw, l.pitch))); } };
+      edge(-azR, -elR, azR, -elR); edge(azR, -elR, azR, elR); edge(azR, elR, -azR, elR); edge(-azR, elR, -azR, -elR);
+      if (pts.some((p) => !p)) continue;
+      ctx.beginPath(); pts.forEach((p, i) => (i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]))); ctx.closePath();
+      ctx.globalAlpha = 0.35; ctx.fillStyle = col(l.c); ctx.fill(); ctx.globalAlpha = 1;
+      ctx.lineWidth = l === hit ? 3 : 1.5; ctx.strokeStyle = l === hit ? col('--accent') : col(l.c); ctx.stroke();
+      const cpt = project(rotYX([0, 0, -1], l.yaw, l.pitch)); if (cpt) { ctx.fillStyle = col('--text'); ctx.fillText(l.name, cpt[0] - 40, cpt[1] + 4); }
+    }
+    ctx.strokeStyle = col('--border'); ctx.lineWidth = 1; ctx.setLineDash([3, 4]); ctx.beginPath(); ctx.moveTo(SW / 2, 0); ctx.lineTo(SW / 2, SH); ctx.moveTo(0, SH / 2); ctx.lineTo(SW, SH / 2); ctx.stroke(); ctx.setLineDash([]);
+    ctx.fillStyle = col('--muted'); ctx.fillText('NDC (-1, +1)', 6, 14); ctx.fillText('(+1, -1)', SW - 54, SH - 6); ctx.fillText('(0, 0)', SW / 2 + 4, SH / 2 - 4);
+    // top-down map of the sky sphere
+    const MX = SW + 160, MY = 155, R = 115;
+    ctx.fillStyle = col('--panel'); ctx.fillRect(SW, 0, c.width - SW, SH);
+    ctx.strokeStyle = col('--border'); ctx.lineWidth = 1; ctx.beginPath(); ctx.arc(MX, MY, R, 0, Math.PI * 2); ctx.stroke();
+    ctx.fillStyle = col('--muted'); ctx.fillText('top view (sky sphere, forward = up)', SW + 10, 16);
+    const mapPt = (yawD, r) => [MX - Math.sin(yawD * D2R) * r, MY - Math.cos(yawD * D2R) * r];
+    for (const l of layers) {
+      const [azR] = angSize(l); ctx.strokeStyle = col(l === hit ? '--accent' : l.c); ctx.lineWidth = l === hit ? 6 : 4;
+      ctx.beginPath(); for (let i = 0; i <= 16; i++) { const p = mapPt(l.yaw + (i / 16 - 0.5) * azR / D2R, R); i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]); } ctx.stroke();
+    }
+    ctx.strokeStyle = col('--muted'); ctx.lineWidth = 1; const hf = Math.atan(TANF * ASP) / D2R;
+    [camYaw - hf, camYaw + hf].forEach((a) => { const p = mapPt(a, R); ctx.beginPath(); ctx.moveTo(MX, MY); ctx.lineTo(p[0], p[1]); ctx.stroke(); });
+    ctx.fillStyle = col('--text'); ctx.beginPath(); ctx.arc(MX, MY, 4, 0, Math.PI * 2); ctx.fill();
+    let txt = 'Move the mouse over the left view (drag a layer to move it).';
+    if (mouse) {
+      const r = rayFromPx(mouse[0], mouse[1]); const pk = pick(r.dir);
+      const p = mapPt(r.yaw, R); ctx.strokeStyle = col('--accent'); ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(MX, MY); ctx.lineTo(p[0], p[1]); ctx.stroke();
+      ctx.fillStyle = col('--accent'); ctx.beginPath(); ctx.arc(mouse[0], mouse[1], 4, 0, Math.PI * 2); ctx.fill();
+      txt = 'pixel   (' + mouse[0].toFixed(0) + ', ' + mouse[1].toFixed(0) + ')  of ' + SW + '×' + SH +
+        '\nNDC     x = ' + r.ndc[0].toFixed(3) + '   y = ' + r.ndc[1].toFixed(3) + '   (y flipped: up is +)' +
+        '\nray     yaw ' + r.yaw.toFixed(1) + '°   pitch ' + r.pitch.toFixed(1) + '°' +
+        '\nhit     ' + (pk.best ? pk.best.name + '   local az ' + pk.info[0].toFixed(1) + '°, el ' + pk.info[1].toFixed(1) + '°   renderOrder ' + pk.best.order : 'none');
+    }
+    read.textContent = txt;
+  }
+  function px(e) { const b = c.getBoundingClientRect(); return [(e.clientX - b.left) * c.width / b.width, (e.clientY - b.top) * c.height / b.height]; }
+  c.addEventListener('pointermove', (e) => {
+    const p = px(e); mouse = p[0] < SW ? p : null;
+    if (drag && mouse) { const r = rayFromPx(mouse[0], mouse[1]); drag.l.yaw = r.yaw + drag.dy; drag.l.pitch = Math.max(-85, Math.min(85, r.pitch + drag.dp)); }
+    draw();
+  });
+  c.addEventListener('pointerdown', (e) => {
+    const p = px(e); if (p[0] >= SW) return; const r = rayFromPx(p[0], p[1]); const pk = pick(r.dir);
+    if (pk.best) { drag = { l: pk.best, dy: pk.best.yaw - r.yaw, dp: pk.best.pitch - r.pitch }; c.setPointerCapture(e.pointerId); }
+  });
+  c.addEventListener('pointerup', () => { drag = null; });
+  c.addEventListener('pointerleave', () => { if (!drag) { mouse = null; draw(); } });
+  slider.addEventListener('input', () => { camYaw = Number(slider.value); out.textContent = camYaw + '°'; draw(); });
+  root.querySelector('button').addEventListener('click', () => { layers = START.map((l) => ({ ...l })); draw(); });
+  if (Academy.onTheme) Academy.onTheme(draw);
+  draw();
+})();</script>
+<p>Notice the drag maths in the visualisation: on mouse-down it stores <code>layer.yaw − rayYaw</code> as an offset, and while dragging
+sets <code>layer.yaw = rayYaw + offset</code>. That's exactly what the World Builder does:</p>
+{{code:src/world-builder.js|find=handlePointerMove(e) {|after=16|hl=let yaw = ((rayYaw + this._dragState.yawOffset + 180) % 360 + 360) % 360 - 180;|title=Dragging a layer across the sky}}
+<p>Storing the offset means the layer doesn't "jump" so its centre sits under the cursor; the spot you grabbed stays under the cursor.
+The odd-looking <code>((x + 180) % 360 + 360) % 360 - 180</code> wraps any angle into −180…180 (the extra <code>+ 360</code> handles
+JavaScript's negative remainders: <code>-190 % 360</code> is <code>-190</code>, not <code>170</code>). The helper
+{{ref:src/world-builder.js|symbol=_rayDirInBuilderGroup}} also un-rotates the ray by the builder group's rotation so yaw and pitch are
+measured in the same frame the layers are stored in.</p>
+<p>For comparison, here's the textbook approach with Three.js's own raycaster against real meshes. Click the planes:</p>
+<div class="demo" data-title="Classic Raycaster picking (click a plane)" data-height="300"><textarea class="demo-code" spellcheck="false">
+import * as THREE from 'three';
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setSize(innerWidth, innerHeight);
+document.body.appendChild(renderer.domElement);
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x02040a);
+const camera = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.1, 100);
+camera.position.z = 6;
+const colors = [0x4dd2ff, 0xffb36b, 0xb48cff];
+const planes = colors.map((c, i) => {
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(2, 1.4), new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: 0.6 }));
+  m.position.set((i - 1) * 1.6, (i - 1) * 0.5, -i * 0.5);   // overlapping, at different depths
+  scene.add(m);
+  return m;
+});
+const raycaster = new THREE.Raycaster();
+const ndc = new THREE.Vector2();
+const label = document.createElement('div');
+label.style.cssText = 'position:fixed;left:8px;top:8px;color:#fff;font:13px monospace';
+label.textContent = 'click a plane';
+document.body.appendChild(label);
+addEventListener('pointerdown', (e) => {
+  ndc.x = (e.clientX / innerWidth) * 2 - 1;       // same formula as _clientToNdc
+  ndc.y = -(e.clientY / innerHeight) * 2 + 1;
+  raycaster.setFromCamera(ndc, camera);
+  const hits = raycaster.intersectObjects(planes); // sorted nearest first
+  planes.forEach((p) => (p.material.opacity = 0.6));
+  if (hits.length) hits[0].object.material.opacity = 1.0;
+  label.textContent = `NDC (${ndc.x.toFixed(2)}, ${ndc.y.toFixed(2)})  hits: ${hits.length}` +
+    (hits.length ? `  nearest at distance ${hits[0].distance.toFixed(2)}` : '');
+});
+renderer.setAnimationLoop(() => renderer.render(scene, camera));
+</textarea></div>
+<p>Here the nearest hit wins (by distance). The World Builder uses <code>renderOrder</code> instead because all its layers are at
+"infinity" and what's on top is decided by draw order, not depth.</p>
+
+<h3>Undo and redo with snapshots</h3>
+<p><a class="term" href="glossary.html#undo-redo">Undo/redo</a> is the feature that makes people brave in an editor. The World Builder
+implements it with <a class="term" href="glossary.html#snapshot">snapshots</a>: before any change, it saves a copy of the whole layer
+list as a JSON string.</p>
+{{code:src/world-builder.js|find=_pushUndo() {|after=19|hl=if (this.undoStack.length > 35) this.undoStack.shift();;this.redoStack.length = 0;|title=Two stacks of JSON strings}}
+<ol class="annot">
+  <li>{{ln:src/world-builder.js|find=_pushUndo() {}} <code>_snapshotState()</code>
+    ({{ref:src/world-builder.js|symbol=_snapshotState}}) copies only the <em>data</em> fields of each layer (no meshes or materials),
+    and <code>JSON.stringify</code> turns it into a string. Strings are immutable, so later edits can't accidentally change a saved
+    snapshot.</li>
+  <li>{{ln:src/world-builder.js|find=if (this.undoStack.length > 35) this.undoStack.shift();}} History is capped at 35 steps so memory
+    stays bounded.</li>
+  <li>{{ln:src/world-builder.js|find=    this.redoStack.length = 0;}} Any new action clears the redo stack: once you change the past, the old
+    "future" no longer makes sense. Every editor you've used behaves this way.</li>
+  <li>{{ln:src/world-builder.js|find=    this.redoStack.push(JSON.stringify(this._snapshotState()));}} Undo saves the present onto the redo
+    stack, then restores the previous snapshot. Redo is the mirror image.</li>
+</ol>
+<p>Restoring ({{ref:src/world-builder.js|symbol=_restoreSnapshot}}) throws away every layer mesh and rebuilds them from the snapshot with
+<code>_createLayerFromData</code>. This is where "data → mesh, one way" pays off: because meshes are always derived from data, rebuilding
+them is just running the normal creation code. Keyboard shortcuts (Ctrl+Z, Ctrl+Y / Ctrl+Shift+Z, Ctrl+D, Delete) are handled in the
+simulator's key handler ({{ref:src/simulator.js|find=if (this.worldBuilder?.isBuilderTabActive()) {}}), only when the builder tab is
+active and you're not typing in a text field.</p>
+<aside class="callout alt"><p><b>Snapshots vs the Command pattern.</b> The alternative is the
+<a class="term" href="glossary.html#command-pattern">Command pattern</a>: every action is an object with <code>do()</code> and
+<code>undo()</code> (e.g. <code>MoveLayer { id, fromYaw, toYaw }</code>). Commands use far less memory (a few numbers instead of the whole
+world) and can describe themselves ("Undo Move Gas Giant"), but every new feature needs a correct <code>undo()</code>, and a single bug
+there corrupts history. Snapshots are dumb and robust: <em>anything</em> that changes data is undoable as long as someone calls
+<code>_pushUndo()</code> first. With at most a few dozen layers, snapshots are the right choice here.</p></aside>
+<aside class="callout bug"><p>"As long as someone calls <code>_pushUndo()</code> first" is the catch. It's called for add, duplicate, delete,
+reorder, clear, import, "center on view" and the start of a drag. It is <b>not</b> called by mouse-wheel resizing
+({{ref:src/world-builder.js|symbol=handleWheel}}) or by the inspector's sliders and fields (<code>bindProp</code> in
+{{ref:src/world-builder.js|symbol=_bindUI}}). So if you resize a layer with the wheel and press Ctrl+Z, you'll jump back past the resize
+to whatever the previous recorded action was. Also, a plain click that merely <em>selects</em> a layer pushes a snapshot (the push happens
+on mouse-down, before we know whether you'll drag), creating "empty" undo steps. And the sky settings aren't part of the snapshot, so undo
+never reverts sky changes.</p></aside>
+
+<h3>Autosave with a debounce</h3>
+<p>Your work survives a reload because the builder autosaves to <a class="term" href="glossary.html#localstorage">localStorage</a>. But
+dragging a layer generates dozens of changes per second, and serialising and writing on every one would be wasteful. The fix is a
+<a class="term" href="glossary.html#debounce">debounce</a>:</p>
+{{code:src/world-builder.js|find=Debounced: wheel/drag/slider edits|after=21|hl=this._autosaveTimer = setTimeout(this._autosaveFlushBound, 300);;window.addEventListener('pagehide', this._autosaveFlushBound);|title=_saveAutosave / _flushAutosave}}
+<ol class="annot">
+  <li>{{ln:src/world-builder.js|find=this._autosaveTimer = setTimeout(this._autosaveFlushBound, 300);}} Each call cancels the previous timer
+    and starts a new 300 ms one. Only when 300 ms pass <em>without</em> another change does the save actually happen. A burst of 50 changes
+    becomes one write.</li>
+  <li>{{ln:src/world-builder.js|find=window.addEventListener('pagehide', this._autosaveFlushBound);}} Safety net: if you close the tab inside
+    that 300 ms window, the <code>pagehide</code> event flushes the pending save immediately.</li>
+  <li>{{ln:src/world-builder.js|find=// Ignore quota errors}} <code>localStorage</code> is limited (about 5 MB per site) and
+    <code>setItem</code> can throw, so the write is wrapped in <code>try/catch</code>.</li>
+</ol>
+<aside class="callout bug"><p>The autosave stores layer <em>data</em> only, not the uploaded images (they live in memory as textures and
+<code>blob:</code> URLs that die with the page). After a reload, a layer that used your uploaded <code>custom_1</code> image can't find its
+asset, and the fallback in <code>_createLayerFromData</code> silently turns it into a <b>Nebula Ribbon</b>. Built-in tray assets survive
+fine. Storing small uploads as data URLs, or in IndexedDB, would fix it.</p></aside>
+
+<h3>Export and import: serialisation</h3>
+<p><a class="term" href="glossary.html#serialization">Serialisation</a> means turning live objects into a format that can be saved or
+sent (here JSON), and deserialisation is the reverse. {{ref:src/world-builder.js|symbol=buildExportPayload}} builds a plain object:</p>
+{{code:src/world-builder.js|find=schema: 'sw-rogue-world-v1',|before=1|after=8|title=The exported world format}}
+<p>Things to notice: a <code>schema</code> tag with a version (<code>v1</code>), so a future loader can recognise and upgrade old files;
+numbers rounded with <code>toFixed</code> to keep the file readable; and an <code>assets</code> list with a <code>suggestedPath</code> for
+each image, so a developer knows where to put uploaded files. {{ref:src/world-builder.js|symbol=_exportWorldFlow}} downloads the result
+as <code>&lt;id&gt;.world.json</code> (via a temporary <code>Blob</code> URL that is revoked a second later) and copies it to the
+clipboard. Import ({{ref:src/world-builder.js|symbol=importWorldPayload}}) pushes an undo step, applies the sky snapshot through the
+injected callback, rebuilds the layers, and remaps old asset ids (<code>LEGACY_ASSET_REMAP</code>) from an earlier version of the tool.</p>
+<aside class="callout bug"><p>Two gaps. First, nothing in the game reads <code>.world.json</code> files: <code>game.js</code> and
+<code>environment.js</code> have no loader for this schema, so an exported world is (for now) a hand-off document, not something you can
+play. Second, the import fallback tries to match a missing asset by <code>l.fileName</code>, but exported layers don't contain a
+<code>fileName</code> field (only the <code>assets</code> list does), and layer names like "Gas Giant 2" rarely equal asset names, so
+uploaded images again fall back to the Nebula Ribbon. A malformed file is silently ignored (<code>catch {}</code>) with no message to the
+user.</p></aside>
+
+<h3>Animated GIFs</h3>
+<p>Drop a GIF and the builder uses the browser's <code>ImageDecoder</code> API (Chromium) to decode it frame by frame into a canvas
+texture ({{ref:src/world-builder.js|find=const stepGif = async () => {}}). A <code>setTimeout</code> loop advances a frame every 75 ms,
+but only while some visible layer uses that GIF and the tab is visible; otherwise it checks again every 250 ms. Decoding and re-uploading
+textures you can't see would be pure waste, and this guard avoids it. Other browsers fall back to a static first frame.</p>
+
+<h2>The elephant in the room: duplicated code</h2>
+<p>Here's the honest part. The simulator re-implements a large slice of the game's behaviour. A few examples, all verifiable:</p>
+<table>
+  <thead><tr><th>Behaviour</th><th>In <code>game.js</code></th><th>In <code>simulator.js</code></th><th>Have they drifted?</th></tr></thead>
+  <tbody>
+    <tr><td>Ray vs sphere hit test</td><td>{{ref:src/game.js|symbol=_raySphereIntersect}}</td><td>{{ref:src/simulator.js|symbol=_raySphereIntersect}}</td><td>Identical, character for character</td></tr>
+    <tr><td>EMP malfunction</td><td>{{ref:src/game.js|symbol=_triggerEnemyMalfunction}}</td><td>{{ref:src/simulator.js|symbol=_triggerEnemyMalfunction}}</td><td>Same logic, but the velocity field is <code>e.empVel</code> in one and <code>e.empVelocity</code> in the other</td></tr>
+    <tr><td>Jedi wave shader</td><td>{{ref:src/game.js|symbol=_createJediWaveMaterial}}</td><td><code>createJediWaveMaterial</code> in <code>sim-vfx.js</code></td><td>Same GLSL; the game keeps the comments</td></tr>
+    <tr><td>Jedi Blast</td><td>{{ref:src/game.js|symbol=activateJediBlast}} (pre-built rig, no allocations)</td><td>{{ref:src/simulator.js|symbol=triggerJediBlast}}</td><td>Yes: the simulator builds new materials and geometry every blast</td></tr>
+    <tr><td>Flight</td><td>{{ref:src/game.js|symbol=_updatePlayer}}</td><td>{{ref:src/simulator.js|symbol=_updateFlight}}</td><td>Yes: different boost speed (112 vs 98), no velocity damping, plus scripted patterns</td></tr>
+    <tr><td>Warp speed curve</td><td>{{ref:src/game.js|find=this.speed = this.cruiseSpeed + warpCurve * 420;}}</td><td>{{ref:src/simulator.js|find=this.speed = this.cruiseSpeed + warpCurve * 380;}}</td><td>Yes: 420 vs 380, so the "test bench" warp isn't quite the real one</td></tr>
+    <tr><td>Enemy stats</td><td><code>ENEMY_SPECS</code> {{ref:src/game.js|find=const ENEMY_SPECS = {}}</td><td><code>ENEMY_META</code> {{ref:src/simulator.js|find=const ENEMY_META = {}}</td><td>Yes: fighter speed 22 vs 24, bomber 15 vs 16, interceptor turn rate 1.3 vs 1.32…</td></tr>
+    <tr><td>Chase camera</td><td>{{ref:src/game.js|symbol=_updateCamera}}</td><td>{{ref:src/simulator.js|symbol=_updateCamera}}</td><td>Yes, and this one matters (below)</td></tr>
+  </tbody>
+</table>
+<p>The camera is the clearest example of why duplication hurts. The performance pass fixed a jitter bug in the game's chase camera by
+making its smoothing frame-rate independent. The simulator's copy never got the fix:</p>
+{{code:src/game.js|find=const back = chaseBack + this.speed * 0.025|after=8|hl=this._camOffset.lerp(desiredOffset, 1 - Math.exp(-30 * dt));|title=game.js: fixed (exponential smoothing of the offset)}}
+{{code:src/simulator.js|find=Match main game: level 3rd-person chase cam|after=4|hl=this.cameraSmoothPos.lerp(desiredPos, Math.min(1, dt * 24));|title=simulator.js: still the old frame-rate-dependent lerp}}
+<p>The simulator's comment even says "Match main game", and it no longer does. <code>lerp(target, dt * 24)</code> moves a different
+fraction of the way each frame depending on frame time, so the X-Wing wobbles on screen when frame times vary (the
+<a href="04-player-flight-and-camera.html">Player Flight &amp; Camera</a> lesson explains the maths). Nobody did anything wrong in the
+moment: someone fixed the bug where they saw it. The copy just didn't know.</p>
+<aside class="callout key"><p>That's the real cost of <a class="term" href="glossary.html#code-duplication">duplicated code</a>: not the
+extra lines, but that fixes and tweaks land in one copy and silently skip the other. The principle "Don't Repeat Yourself" (DRY) is
+about having <b>one place</b> where each piece of knowledge lives. A tool that's supposed to show you the game is only useful if it runs
+the game's code.</p></aside>
+<aside class="callout why"><p><b>Why did it happen?</b> Because <code>StarfighterGame</code> is a <a class="term" href="glossary.html#god-class">god
+class</a>. Flight, camera, warp and Jedi logic are methods that read and write dozens of <code>this.*</code> fields (keys, mouse, HUD,
+sound, enemies, mode…). You can't call <code>game._updateHyperspace(dt)</code> from the simulator without a whole game around it. When a
+feature is welded to its host, the fastest way to reuse it is copy-paste, and an AI assistant asked to "add a warp lab to the simulator"
+will happily do just that.</p></aside>
+
+<h3>How you could refactor it</h3>
+<p>The cure is to pull each behaviour out into a module that receives what it needs as parameters instead of reaching into
+<code>this</code>. You don't have to do it all at once; start with the pieces that have no dependencies at all:</p>
+<pre class="code" data-lang="js" data-title="Sketch: shared modules both apps import">
+// src/math/ray.js  (step 1: trivial, zero risk)
+export function raySphereIntersect(origin, dir, center, radius, tmp) { /* the existing body */ }
+
+// src/data/enemies.js  (step 2: one table of truth)
+export const ENEMY_SPECS = { fighter: { hp: 40, speed: 22, /* ... */ }, /* ... */ };
+
+// src/systems/chase-camera.js  (step 3: behaviour with explicit inputs)
+export class ChaseCamera {
+  constructor(camera) { this.camera = camera; this.offset = new THREE.Vector3(); this.valid = false; }
+  update(dt, shipRoot, { back = 13, extraBack = 0 } = {}) { /* the game's fixed exp-smoothing code */ }
+}
+
+// src/systems/warp-sequence.js  (step 4: separate clock from visuals, like the simulator does)
+export function warpVisualsAt(progress) {
+  // returns { speedBoost, starStretch, vortexOpacity, worldScale, fovKick, flashIn, flashOut }
+}
+
+// game.js and simulator.js then both do:
+import { ChaseCamera } from './systems/chase-camera.js';
+this.chaseCam = new ChaseCamera(this.camera);
+this.chaseCam.update(dt, this.playerRoot, { extraBack: this.mode === 'dying' ? 22 : 0 });
+</pre>
+<p>Each step is small, testable (open both pages and compare) and immediately removes a place where the two apps can drift. The
+<code>sim-vfx.js</code> file shows the project already started down this road: its particles and explosions are now a thin wrapper around
+the game's pooled <code>CombatVfx</code> from <code>fx.js</code>. The comments "kept for API compatibility" on its unused
+<code>particles</code>/<code>explosions</code> parameters are the scars of that migration.</p>
+{{code:src/sim-vfx.js|find=export function initCombatVfx(scene, res, quality = resolveQuality()) {|after=7|title=sim-vfx.js: the simulator borrowing the game's pooled effects system}}
+
+<h2>Other weak spots</h2>
+<ul>
+  <li><b>Per-frame allocation in the HUD call.</b> The simulator's <code>_animate</code> passes a brand-new 30-property object literal to
+    <code>hud.update</code> every frame; the game reuses one (<code>this._hudState</code>) precisely to avoid that garbage.</li>
+  <li><b>No quality tiers for the renderer.</b> The simulator always enables antialiasing and caps pixel ratio at 1.5 (with an "eco"
+    toggle), rather than using <code>quality.js</code> like the game. Fine on a dev machine; heavy on a weak laptop.</li>
+  <li><b>Hard-wired DOM ids.</b> <code>_bindSimulatorUI</code> calls <code>document.getElementById('…').addEventListener</code> dozens of
+    times without <code>?.</code>; rename one element in <code>simulator.html</code> and the whole simulator fails to start with a
+    <code>null</code> error. (A few newer bindings do use <code>?.</code>.)</li>
+  <li><b>Silent failures.</b> Clipboard writes, JSON import and autosave all swallow errors with empty <code>catch</code> blocks. In a tool,
+    a small "Import failed: not valid JSON" message would save confusion.</li>
+  <li><b>The HUD markup is copied</b> into <code>simulator.html</code> from <code>index.html</code>, another place for drift.</li>
+</ul>
+
+<h2>Recap</h2>
+<ul>
+  <li><code>simulator.html</code> is an in-house tool: a sandbox for sectors, sky shaders, the warp, enemy formations and effects.</li>
+  <li>It <b>shares</b> world-building modules (<code>environment.js</code>, <code>models.js</code>, <code>hud.js</code>, <code>fx.js</code>,
+    <code>audio.js</code>) but <b>duplicates</b> behaviour from <code>game.js</code>, and the copies have already drifted (camera smoothing,
+    warp speed, enemy stats).</li>
+  <li>Live editing works by pushing slider values into shader uniforms via <code>env.applyLiveOverrides</code>.</li>
+  <li>The warp lab can scrub because it separates "advance progress" from "draw progress".</li>
+  <li>World Builder layers are plain data; meshes are derived from data. That one-way flow enables snapshot undo/redo, debounced autosave
+    and JSON export/import.</li>
+  <li>Picking converts the mouse to NDC (flip y!), builds a ray with <code>Raycaster.setFromCamera</code>, and tests angles in each
+    layer's frame because the layer shape only exists in the vertex shader.</li>
+</ul>
+<h2>Where to look next</h2>
+<ul>
+  <li><a href="09-environment-and-sky.html">Environment &amp; Sky</a>: the sectors, uniforms and backdrops the simulator edits.</li>
+  <li><a href="13-game-flow-and-levels.html">Game Flow &amp; Levels</a>: the real hyperspace sequence the warp lab imitates.</li>
+  <li><a href="04-player-flight-and-camera.html">Player Flight &amp; Camera</a>: why the game's camera smoothing uses <code>Math.exp</code>.</li>
+  <li><a href="10-visual-effects.html">Visual Effects</a>: <code>CombatVfx</code>, which both apps share.</li>
+  <li><a href="next-steps.html">Next Steps</a>: refactoring ideas, including splitting the god class.</li>
+</ul>

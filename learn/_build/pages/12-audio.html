@@ -1,0 +1,375 @@
+<!--
+title: Audio
+subtitle: How the game builds laser zaps, engine hum and explosions out of oscillators, noise and filters, and how it plays music and one recorded blast.
+minutes: 45
+-->
+<h2>What this system does</h2>
+<p>Every sound in the game, except the music and the explosion, is <em>synthesised</em>: created from scratch, in real time, by code. There are no laser <code>.wav</code> files. When a TIE fighter fires, <code>SoundEngine.playTieLaser()</code> builds a tiny electronic circuit (two buzzing tones, a filter that sweeps down, a volume curve that fades out), plays it for a quarter of a second, and throws it away. The engine hum is a pair of tones that never stop, whose pitch and volume follow your speed. Explosions play one pre-made recording with a different pitch, loudness, muffling and left/right position each time.</p>
+<p>All of this lives in one class, <code>SoundEngine</code> in <code>src/audio.js</code>, built on the browser's <a class="term" href="glossary.html#web-audio">Web Audio API</a>. The music is a plain <code>&lt;audio&gt;</code> element playing <code>assets/star_wars_theme.mp3</code>.</p>
+<aside class="callout analogy"><p>Picture a synthesizer studio: a rack of modules (tone generators, noise generators, filters, volume knobs) connected by patch cables, ending in a mixing desk and speakers. Web Audio is exactly that, in code. Each <code>playXxx()</code> method grabs a few fresh modules, patches them together, turns the knobs on a precise schedule, and lets them unplug themselves when the sound is over. The mixing desk (master volume and compressor) stays plugged in forever.</p></aside>
+
+<h2>Web Audio in five minutes</h2>
+<p>You only need a handful of ideas to read <code>audio.js</code>:</p>
+<ul>
+  <li><strong><a class="term" href="glossary.html#audio-context">AudioContext</a></strong>: the "studio". It owns the audio clock (<code>ctx.currentTime</code>, in seconds), creates every node, and ends in <code>ctx.destination</code> (your speakers). The game creates exactly one.</li>
+  <li><strong>Nodes and connections</strong>: sources (<a class="term" href="glossary.html#oscillator">oscillators</a>, buffer players) produce sound; processors (filters, gains, panners, delays, compressors) change it; <code>a.connect(b)</code> runs a cable from a to b. Sound flows from sources to the destination.</li>
+  <li><strong><a class="term" href="glossary.html#audio-param">AudioParams</a></strong>: the knobs, such as <code>osc.frequency</code>, <code>gain.gain</code>, <code>filter.frequency</code>. You can set them now (<code>.value = 440</code>) or <em>schedule</em> changes on the audio clock: <code>setValueAtTime</code>, <code>linearRampToValueAtTime</code>, <code>exponentialRampToValueAtTime</code>, <code>setTargetAtTime</code>, <code>setValueCurveAtTime</code>. The audio thread then moves the knob sample-accurately, even if JavaScript is busy.</li>
+  <li><strong>Sources are single-use</strong>: an <code>OscillatorNode</code> or <code>AudioBufferSourceNode</code> can be <code>start()</code>ed once and <code>stop()</code>ped once. That's why every sound effect creates new nodes. It sounds wasteful, but the API is designed for it: nodes are cheap and are garbage-collected after they stop.</li>
+</ul>
+<pre class="code" data-lang="js" data-title="The smallest possible 'pew' (not from the game)">const ctx = new AudioContext();
+const osc = ctx.createOscillator();          // a tone generator
+const gain = ctx.createGain();               // a volume knob
+osc.type = 'sawtooth';
+const now = ctx.currentTime;
+osc.frequency.setValueAtTime(900, now);                    // start high...
+osc.frequency.exponentialRampToValueAtTime(110, now + 0.25); // ...sweep down
+gain.gain.setValueAtTime(0.3, now);
+gain.gain.exponentialRampToValueAtTime(0.001, now + 0.25);   // fade out
+osc.connect(gain).connect(ctx.destination);
+osc.start(now);
+osc.stop(now + 0.26);                                       // then it is discarded</pre>
+<aside class="callout key"><p>Everything in Web Audio is <strong>scheduled against <code>ctx.currentTime</code></strong>, not against frames. That is why sound effects don't stutter when the game drops a frame: once a ramp is scheduled, the separate audio thread plays it perfectly. Your game loop only decides <em>when to start</em> a sound.</p></aside>
+
+<h2>How it connects</h2>
+<p>The game never touches audio nodes. It calls high-level methods on <code>this.sound</code> when something happens.</p>
+<figure class="diagram"><pre class="mermaid">
+flowchart LR
+  M["main.js LAUNCH click"] -->|"init()"| S[SoundEngine]
+  G0["game.js constructor"] -->|"prepare() after 600 ms"| S
+  P["_updatePlayer / firing"] -->|"updateEngine, playXWingLaser"| S
+  E["_fireEnemyLaser"] -->|"playTieLaser"| S
+  T["_updateTargeting"] -->|"playLockBeep"| S
+  X["_playExplosionAt(pos, scale)"] -->|"playExplosion(scale, pan, distance)"| S
+  W["_spawnWave, pause, warp"] -->|"setMusicIntensity, startMusic"| S
+  S --> A["Web Audio graph"]
+  S --> B["HTMLAudioElement (music)"]
+</pre><figcaption>Game events call SoundEngine methods; the engine owns two outputs: the Web Audio graph and the music element.</figcaption></figure>
+<p>Inside the Web Audio graph, every effect ends at the same master bus:</p>
+<figure class="diagram"><pre class="mermaid">
+flowchart LR
+  L["laser voice: oscillators, filter, gain"] --> MG["masterGain 0.85"]
+  L -->|send| SB["springBus: delay 24 ms + feedback + lowpass"]
+  SB -->|"wet 0.34"| MG
+  EN["engine hum: 2 oscillators, lowpass 180 Hz, engineGain"] --> MG
+  EX["explosion: buffer source, gain, lowpass muffle, stereo panner"] --> MG
+  MG --> C["DynamicsCompressor"]
+  C --> D["ctx.destination (speakers)"]
+</pre><figcaption>The signal graph built in <code>init()</code>, with one example of each kind of voice.</figcaption></figure>
+
+<h2>Starting audio: the autoplay policy</h2>
+<p>Browsers don't let a page make noise until the user has interacted with it (clicked, pressed a key). This is the <a class="term" href="glossary.html#autoplay-policy">autoplay policy</a>. An <code>AudioContext</code> created before that first gesture starts in the <code>'suspended'</code> state and stays silent until <code>ctx.resume()</code> is called from inside a user gesture.</p>
+<p>The game has a second problem: on Windows, <em>opening the audio device</em> (which happens when the context is created) can take from 100 ms to 1.5 s. Doing that on the LAUNCH click would freeze the first frame. So it splits the work in two:</p>
+{{code:src/audio.js|symbol=prepare|hl=this._building = true;this.musicAudio.src = this.currentTrackUrl;}}
+{{code:src/audio.js|find=  init() {|after=34|hl=this.ctx = new AudioCtx();this.ctx.resume().catch}}
+<ol class="annot">
+  <li>{{ln:src/game.js|find=setTimeout(() => this.sound.prepare(), 600);}} <b>During the menu</b>, 600 ms after start-up, the game calls <code>prepare()</code>. It runs <code>init()</code> with a <code>_building</code> flag so the new, suspended context is <em>not</em> resumed yet (no gesture has happened; resuming would just be refused).</li>
+  <li>{{ln:src/audio.js|find=this.musicAudio.src = this.currentTrackUrl;}} <b>The music file starts loading</b> in the background too, so pressing LAUNCH only needs <code>play()</code>.</li>
+  <li>{{ln:src/audio.js|find=if (this.ctx.state !== 'running') {}} <b>On the LAUNCH click</b>, <code>main.js</code> calls <code>game.sound.init()</code> again ({{ref:src/main.js|find=game.sound.init();}}). The context already exists, so this just calls <code>resume()</code>, which is now allowed because we're inside a click handler.</li>
+  <li>{{ln:src/audio.js|find=this.noiseBuffer = this._createNoiseBuffer(1.5);}} <b>Shared resources</b> are created once: a 1.5-second white-noise buffer, the explosion sound (loaded), the spring reverb bus and the engine hum.</li>
+</ol>
+<figure class="diagram"><pre class="mermaid">
+sequenceDiagram
+  participant G as game.js
+  participant S as SoundEngine
+  participant B as Browser
+  G->>S: prepare() (menu, +600 ms)
+  S->>B: new AudioContext()
+  B-->>S: state = suspended (slow device open happens now)
+  Note over G,B: player reads the menu
+  G->>S: init() on LAUNCH click
+  S->>B: ctx.resume() (allowed: user gesture)
+  B-->>S: state = running
+  G->>S: startMusic(1) then musicAudio.play()
+</pre><figcaption>Splitting context creation (slow, no gesture needed) from resuming (fast, gesture needed).</figcaption></figure>
+<aside class="callout note"><p>The keyboard handler also calls <code>this.sound.init()</code> on every key press ({{ref:src/game.js|find=this.sound.init();}}), and every <code>playXxx</code> method goes through <code>_ensureReady()</code>, which resumes a suspended context. Belt and braces: whatever the player's first interaction is, audio comes alive.</p></aside>
+
+<h2>The master bus: gain staging and a compressor</h2>
+{{code:src/audio.js|find=const compressor = this.ctx.createDynamicsCompressor();|after=11}}
+<p><a class="term" href="glossary.html#gain-node">Gain</a> is volume as a multiplier: 1 leaves the signal alone, 0.5 halves its amplitude, 0 is silence. <strong>Gain staging</strong> means choosing levels at each step so nothing gets too loud (digital audio <em>clips</em>, harshly distorts, above 1.0) or too quiet. Each effect has its own gain (0.18 for a lock beep, 0.5 for a torpedo), everything is summed into <code>masterGain</code> at 0.85, and then a <a class="term" href="glossary.html#dynamics-compressor">compressor</a> automatically turns the volume down when the total gets loud.</p>
+<p>The settings read like this: above <code>threshold</code> −14 dB, reduce the excess by a <code>ratio</code> of 6:1, react within 5 ms (<code>attack</code>), recover over 150 ms (<code>release</code>), with a soft 18 dB <code>knee</code>. When six explosions and a TIE barrage happen at once, the compressor keeps the sum from clipping while quiet moments stay untouched. Muting is a smooth fade of <code>masterGain</code> to 0 with <code>setTargetAtTime</code> ({{ref:src/audio.js|symbol=setMuted}}) rather than a jump, which would click.</p>
+
+<h2>Anatomy of a synthesised sound: the TIE laser</h2>
+<p>The TIE blaster is the clearest example of the recipe every effect in the file follows: <em>sources → filter → envelope gain → master (and optionally the reverb bus)</em>.</p>
+{{code:src/audio.js|symbol=playTieLaser|hl=this._tieLaserEnds.length >= MAX_TIE_LASER_VOICES;exponentialRampToValueAtTime(0.001}}
+<ol class="annot">
+  <li>{{ln:src/audio.js|find=this._tieLaserEnds = (this._tieLaserEnds || []).filter((t) => t > now);}} <b>Voice cap.</b> The engine remembers when each playing TIE laser will end and drops ones already finished. If 8 are still sounding (<code>MAX_TIE_LASER_VOICES</code>), the new shot is silent. A whole squadron firing in the same frame would otherwise stack dozens of identical sounds into a loud, distorted wall.</li>
+  <li>{{ln:src/audio.js|find=osc1.type = 'sawtooth';}} <b>Two sawtooth oscillators.</b> A sawtooth wave contains every harmonic, so it sounds bright and buzzy, good raw material for a filter to sculpt. (Sine = pure and soft; triangle = mellow; square = hollow.)</li>
+  <li>{{ln:src/audio.js|find=osc1.frequency.setValueAtTime(920, now);}} <b>A falling pitch sweep</b> from 920 Hz to 110 Hz in 0.25 s, <em>exponential</em>, so it falls by the same musical interval per unit of time; that is how our ears hear pitch. The second oscillator sweeps 965 → 124 Hz: slightly detuned, so the two beat against each other and sound thick and "twin-ion".</li>
+  <li>{{ln:src/audio.js|find=filter.type = 'bandpass';|nth=2}} <b>A resonant band-pass <a class="term" href="glossary.html#biquad-filter">filter</a></b> lets through only frequencies near its centre, and with <code>Q = 5.4</code> (narrow band, resonant peak) it sounds nasal. Its centre also sweeps down (1450 → 280 Hz), which gives the "pew" its vowel-like shape.</li>
+  <li>{{ln:src/audio.js|find=gain.gain.setValueAtTime(0.24, now);}} <b>The <a class="term" href="glossary.html#envelope">envelope</a></b>: start at 0.24 instantly (zero attack: a hard, percussive start) and decay exponentially to 0.001 in 0.26 s.</li>
+  <li>{{ln:src/audio.js|find=if (this.springBus) gain.connect(this.springBus);|nth=2}} <b>Reverb send.</b> The same gain node is also wired into the spring reverb bus (below) for a metallic tail.</li>
+  <li>{{ln:src/audio.js|find=osc1.stop(now + 0.27);}} <b>Stop and forget.</b> After 0.27 s the oscillators stop; with nothing referencing them, the whole little circuit is cleaned up.</li>
+</ol>
+<aside class="callout warn"><p><code>exponentialRampToValueAtTime</code> can't ramp to exactly 0 (an exponential curve never reaches zero; the API throws an error for 0). That's why every fade in the file targets <code>0.001</code> (−60 dB, effectively silent) and starts from small values like <code>0.001</code> rather than 0.</p></aside>
+
+<h3>The rest of the sound palette</h3>
+<p>Once you can read the TIE laser, every other method is a variation. Here is the whole catalogue:</p>
+<table>
+  <thead><tr><th>Method</th><th>Ingredients</th><th>Length</th><th>Called from</th></tr></thead>
+  <tbody>
+    <tr><td><code>playXWingLaser(boosted)</code></td><td>A 25 ms burst of band-passed noise (the "click" of a cable strike) + sawtooth 1320 → 118 Hz and triangle 840 → 92 Hz through a sweeping band-pass; reverb send. Boosted: higher and shorter.</td><td>0.2 s</td><td>Every 0.11 s (0.075 s boosted) while the beam fires ({{ref:src/game.js|find=this.beamSoundTimer = boosted ? 0.075 : 0.11;}})</td></tr>
+    <tr><td><code>playTieLaser()</code></td><td>Two detuned sawtooths, resonant band-pass sweep; capped at 8 voices</td><td>0.26 s</td><td><code>_fireEnemyLaser</code></td></tr>
+    <tr><td><code>playTorpedoLaunch()</code></td><td>Triangle + sawtooth 440 → ~50 Hz through a low-pass, plus a noise "whoosh" band-pass 1700 → 260 Hz</td><td>0.5 s</td><td><code>fireTorpedo</code></td></tr>
+    <tr><td><code>playLockBeep(locked)</code></td><td>One sine: 920 Hz short blip while acquiring, 1380 Hz longer when locked</td><td>0.08 / 0.16 s</td><td><code>_updateTargeting</code>, also enemy missile launch</td></tr>
+    <tr><td><code>playPowerup()</code></td><td>Four sine notes C5–E5–G5–C6 (523–1046 Hz), 55 ms apart: a rising arpeggio</td><td>0.3 s</td><td>Power-up pickup</td></tr>
+    <tr><td><code>playHyperspaceJump()</code></td><td>Sawtooth + triangle "turbine" spooling 75 → 520 Hz, sine sub-bass 58 → 28 Hz, looping noise "wind"; multi-segment automation over the whole jump</td><td>4.2 s</td><td><code>_startHyperspaceJump</code></td></tr>
+    <tr><td><code>playJediBlast()</code></td><td>Sine sub-bass 120 → 36 Hz, a five-note shimmering chord gliding up 8 %, a band-passed noise sweep</td><td>1.2 s</td><td><code>activateJediBlast</code></td></tr>
+    <tr><td><code>playEmpZap()</code></td><td>Five random high-passed noise snaps, a band-pass noise "sizzle" whose cutoff is wobbled 28 times a second by a sawtooth LFO, a 100 Hz electrical hum; throttled to once per 0.14 s</td><td>0.65 s</td><td>Enemy EMP malfunction</td></tr>
+  </tbody>
+</table>
+<p>The LFO trick in <code>playEmpZap</code> is worth a look: an oscillator at 28 Hz (too low to hear as a tone) is connected, through a gain of 1300, <em>into the filter's frequency parameter</em> ({{ref:src/audio.js|find=lfoDepth.connect(sizzleFilter.frequency);}}). In Web Audio you can plug a signal into a knob, and the knob then wobbles with that signal. That's how synthesizers make vibrato, wah and sputter.</p>
+<aside class="callout try"><p>Make the TIE fighters sound angrier: in {{ref:src/audio.js|find=osc1.frequency.setValueAtTime(920, now);}} change 920 → 1400 and 965 → 1470, and raise <code>filter.Q.value</code> from 5.4 to 9. Reload and fly into wave 1. Then try lowering <code>MAX_TIE_LASER_VOICES</code> to 2 and listen to how much thinner a big wave sounds.</p></aside>
+
+<h2>The spring reverb bus</h2>
+<p>The blaster sounds in the films were famously made by hitting a steel guy-wire, whose spring-like ringing adds a metallic "pyoong". The game imitates that with a short feedback delay, shared by all effects that send to it.</p>
+{{code:src/audio.js|symbol=_setupSpringReverb|hl=feedback.connect(delay);}}
+<ol class="annot">
+  <li>{{ln:src/audio.js|find=delay.delayTime.value = 0.024;}} <b>A 24 ms echo.</b> Too short to hear as a separate echo; repeated every 24 ms it becomes a pitched ringing (about 42 Hz and its harmonics), a <em>comb filter</em>.</li>
+  <li>{{ln:src/audio.js|find=feedback.connect(delay);}} <b>The loop</b>: delay → low-pass → feedback gain 0.36 → back into the delay. Each trip round the loop is 36 % as loud, so the ringing dies away in about a tenth of a second. A feedback gain of 1 or more would ring forever (or grow): always keep feedback below 1.</li>
+  <li>{{ln:src/audio.js|find=damp.frequency.value = 2300;}} <b>Damping</b>: the low-pass inside the loop makes each repeat duller, like a real spring losing its high frequencies.</li>
+  <li>{{ln:src/audio.js|find=wet.gain.value = 0.34;}} <b>Wet level</b>: how much of the ringing is mixed into the master. Effects connect their gain to <code>springBus</code> in addition to <code>masterGain</code> (the "dry" path).</li>
+</ol>
+<aside class="callout why"><p>Why one shared bus? Building a delay loop per laser shot would cost more nodes for no audible benefit. A shared <em>effects bus</em> (also called an aux send) is how mixing desks work: many channels send a little of their signal to one reverb unit.</p></aside>
+
+<h2>The engine hum: a sound that never stops</h2>
+<p>Unlike one-shot effects, the engine is a continuous drone created once in <code>_setupEngineHum</code> ({{ref:src/audio.js|symbol=_setupEngineHum}}): a 68 Hz sine and a 102 Hz triangle (a fifth above: ratio 1.5) through a 180 Hz low-pass, into <code>engineGain</code> that starts at 0. The game then steers it every frame:</p>
+{{code:src/audio.js|symbol=updateEngine|hl=Only schedule new automation when the target actually moved;setTargetAtTime(baseFreq, now, 0.08)}}
+<ol class="annot">
+  <li>{{ln:src/audio.js|find=if (this.muted || !active) {}} <b>Silence</b> when muted, paused, dying or in the menu: fade to 0, once.</li>
+  <li>{{ln:src/audio.js|find=const baseFreq = 64 + clampedRatio * 34 + (isBoosting ? 28 : 0);}} <b>Speed → pitch and volume</b>: 64 Hz at minimum speed, up to ~98 Hz at full throttle, +28 Hz when boosting. Volume rises from a very quiet 0.012.</li>
+  <li>{{ln:src/audio.js|find=this._engineLastFreq !== undefined &&}} <b>Only schedule when something changed</b> (by more than 0.25 Hz), or at least every 0.5 s. The comment notes the old version scheduled three automation events <em>every frame</em>. Each scheduled event is stored in the parameter's timeline, so 180 events per second is pointless work for the audio thread.</li>
+  <li>{{ln:src/audio.js|find=this.engineOsc1.frequency.setTargetAtTime(baseFreq, now, 0.08);}} <b><code>setTargetAtTime</code></b> glides towards the target exponentially with an 80 ms time constant: no clicks, no zipper noise, and it doesn't matter exactly when the next update comes.</li>
+</ol>
+<p>The caller is in <code>_updatePlayer</code>: {{ref:src/game.js|find=this.sound.updateEngine((this.speed - this.minSpeed)}}. Hyperspace drives it with fixed values (0.8, then 1.3 with boost) and death/pause call it with <code>active = false</code>.</p>
+
+<h2>Explosions: from synthesised drum to a chosen recording</h2>
+<h3>A short history</h3>
+<p>The explosion sound changed three times, and the history teaches a lot about sound design:</p>
+<ol>
+  <li><strong>First version (synthesised live)</strong>: noise layers plus a pitched sine "kick" sweeping 78 → 30 Hz for punch. The commit that removed it explains why: the kick and the smooth, percussive decays <em>made enemy blasts sound like a drum</em>. A pitched, cleanly decaying thump is exactly what a kick drum is.</li>
+  <li><strong>Second version (rendered once)</strong>: no pitched tones at all, only noise: a sharp crack, a distorted roar whose brightness falls while its loudness churns irregularly, a deep rumble, one or two chained secondary bursts, crackle, and a reverb tail. Four variants were rendered at start-up with an <code>OfflineAudioContext</code>.</li>
+  <li><strong>Current version</strong>: one of those generated variants, picked by ear, was saved as <code>assets/audio/explosion.wav</code> (mono, 48 kHz, 3.2 s, about 300 KB). The game loads that file and varies it on playback. The generator stays as a fallback if the file can't be loaded.</li>
+</ol>
+<p>You can hear versions 1 and 2 side by side in the <a href="#audio-lab-hear-it-yourself">audio lab</a> below.</p>
+
+<h3>Loading the sample</h3>
+{{code:src/audio.js|symbol=_loadExplosionSound|hl=decodeAudioData;.catch(() => this._renderExplosionBank());}}
+<p><code>fetch</code> downloads the file as raw bytes; <code>decodeAudioData</code> turns the WAV into an <code>AudioBuffer</code>: uncompressed samples in memory, ready to play instantly any number of times. The <code>_explosionBank</code> array holds one buffer; if anything fails, <code>_renderExplosionBank</code> fills it with four generated variants instead.</p>
+
+<h3>The generator (fallback): rendering sound faster than real time</h3>
+<p>An <a class="term" href="glossary.html#offline-audio-context">OfflineAudioContext</a> is a Web Audio context with no speakers: it renders its graph into a buffer as fast as the CPU allows. The game uses it to "bake" explosion variants once instead of building a 12-node graph for every blast.</p>
+{{code:src/audio.js|find=const envCurve = (attack, tau, turbHz, depth, length) => {|before=2|after=15|hl=const base = t < attack ? t / attack : Math.exp(-(t - attack) / tau);c[i] = Math.max(0.00001, base * (1 - depth + depth * turb));}}
+<p>The envelope curve is the heart of the "not a drum" fix. <code>base</code> is a normal attack-then-exponential-decay. It is multiplied by <code>turb</code>, a random walk sampled <code>turbHz</code> times per second and linearly interpolated, so the loudness surges and dips irregularly like a churning fireball. The 600-point curve is applied with <code>setValueCurveAtTime</code>. The layers are then just five calls:</p>
+{{code:src/audio.js|find=// 1. Crack: broadband transient|after=13}}
+<ul>
+  <li><b>Crack</b>: white noise, high-passed above ~1.5 kHz, 35 ms decay: the initial snap.</li>
+  <li><b>Roar</b>: white noise through a low-pass that falls from ~6 kHz to 240 Hz over 1.5 s (bright → dark), then a <em>waveshaper</em> (<code>tanh</code> curve) that distorts it, turbulence at 14–22 Hz.</li>
+  <li><b>Rumble</b>: <em>brown noise</em> (a random walk: mostly low frequencies) low-passed 320 → 90 Hz, slow turbulence, the longest tail.</li>
+  <li><b>Chain reaction</b>: one or two smaller roars 0.14–0.5 s later.</li>
+  <li><b>Crackle</b>: 90 tiny random clicks, more of them early, high-passed.</li>
+</ul>
+<p>Everything also feeds a <a class="term" href="glossary.html#convolution-reverb">ConvolverNode</a> whose impulse response is generated decaying stereo noise: a cheap "big space" reverb. Finally, the rendered buffer is normalised so every variant peaks at 0.9.</p>
+<aside class="callout note"><p>The doc comment says the generation happens "off the main thread". That's true for the rendering itself (<code>startRendering()</code>), but filling the noise, crackle and impulse buffers and the normalisation loops are plain JavaScript loops over ~150,000 samples each, on the main thread. It's a one-time cost of a few milliseconds per variant, and the variants are rendered one after another (a promise chain) so the audio thread is never swamped.</p></aside>
+
+<h3>Playing it: pitch, distance and pan</h3>
+{{code:src/audio.js|symbol=playExplosion|hl=if (this._explosionEnds.length >= MAX_EXPLOSION_VOICES) return;muffle.frequency.value;panner.pan.value;src.playbackRate.value}}
+<ol class="annot">
+  <li>{{ln:src/audio.js|find=if (!bank || bank.length === 0) return;}} <b>Not loaded yet? Stay silent.</b> Only possible in the first moments after start-up.</li>
+  <li>{{ln:src/audio.js|find=if (this._explosionEnds.length >= MAX_EXPLOSION_VOICES) return;}} <b>Voice cap of 6</b>: a Jedi Blast can detonate a whole squadron in one frame. When more than 3 are playing (<code>crowded</code>), each new one is quieter and skips its second layer.</li>
+  <li>{{ln:src/audio.js|find=out.gain.value = (crowded ? 0.7 : 1)}} <b>Distance attenuation</b>: volume divided by <code>1 + distance / 320</code>; a blast 320 units away is half as loud. Bigger explosions (<code>scale</code>) are louder, up to a limit.</li>
+  <li>{{ln:src/audio.js|find=muffle.frequency.value = Math.max(900, 18000 / (1 + distance / 140));}} <b>Distance muffling</b>: air absorbs high frequencies, so far explosions sound duller. A low-pass at 18 kHz nearby (no effect) falls towards 900 Hz far away.</li>
+  <li>{{ln:src/audio.js|find=const panner = ctx.createStereoPanner();}} <b><a class="term" href="glossary.html#stereo-panner">Stereo panning</a></b>: −1 is fully left, +1 fully right.</li>
+  <li>{{ln:src/audio.js|find=src.playbackRate.value = Math.min(1.18, Math.max(0.78, 1.12 - 0.13 * s))}} <b>Pitch variation</b>: <code>playbackRate</code> plays the sample faster or slower, which changes both pitch <em>and</em> length (like a tape). Bigger blasts play slower and deeper, and ±4 % randomness means no two explosions sound identical.</li>
+  <li>{{ln:src/audio.js|find=if (s >= 1.4 && !crowded) voice(now + 0.09 + Math.random() * 0.12, 0.55);}} <b>Layering for big ships</b> (bombers, Vader): a second, quieter copy 90–210 ms later reads as a secondary detonation.</li>
+</ol>
+<p>The pan and distance come from the game, which knows where the camera is:</p>
+{{code:src/game.js|symbol=_playExplosionAt}}
+<p><code>right</code> is the camera's local x-axis in world space. The dot product of the direction to the blast with <code>right</code>, divided by the distance, is the sine of the angle off to the side: +1 directly to your right, 0 straight ahead or behind, −1 to your left. Multiplying by 0.85 keeps sounds from being 100 % in one ear, which feels unnatural on headphones.</p>
+<aside class="callout alt"><p><strong>Sample-based vs synthesised audio.</strong> Samples (recorded or pre-rendered files) give the richest, most realistic sound for the least CPU, but cost download size and sound the same every time unless you vary them (pitch, filter, layering, as here). Synthesis costs nothing to download, can respond continuously to gameplay (the engine hum) and never repeats exactly, but realistic results take a lot of tuning, and complex patches cost CPU per voice. Most games mix both, like this one. Web Audio also offers a <code>PannerNode</code> with full 3D positioning (HRTF), an alternative to the hand-made stereo pan; it's more realistic but heavier per voice.</p></aside>
+
+<h2>Music: an &lt;audio&gt; element, not a buffer</h2>
+{{code:src/audio.js|find=  setMusicIntensity(level) {|after=15|hl=this.musicAudio.play().catch(() => {});}}
+<p>The theme is a 3 MB MP3 that plays for minutes. Decoding it into an <code>AudioBuffer</code> would take tens of megabytes of memory (minutes of uncompressed 32-bit stereo samples) and a noticeable decode stall. An <code>HTMLAudioElement</code> streams and decodes it progressively instead. The catch: it bypasses the Web Audio graph (no compressor, no master gain), so mute is applied to it separately (<code>musicAudio.muted</code>) in <code>setMuted</code> and <code>setMusicMuted</code>.</p>
+<p><strong>Intensity</strong> is simple ducking: the element's volume is <code>0.42 × level</code>. The game lowers the music to 0.25 when paused, 0.32 at game over, 0.42 during hyperspace, and back to 1.0 at each new wave ({{ref:src/game.js|find=this.sound.setMusicIntensity(1.0);|nth=2}}). Players can also pick their own music file: <code>setCustomMusicFile</code> turns the chosen <code>File</code> into a <code>blob:</code> URL ({{ref:src/audio.js|symbol=setCustomMusicFile}}) and revokes the previous one to free memory.</p>
+<aside class="callout alt"><p>To filter the music too (for example muffling it while paused), you could route the element through Web Audio with <code>ctx.createMediaElementSource(this.musicAudio)</code>. Then it would go through a low-pass and the master compressor. The trade-off: once connected, the element's sound only comes out through the AudioContext, so a suspended context means silent music.</p></aside>
+
+<h2>Audio lab: hear it yourself</h2>
+<p>This lab rebuilds the game's techniques in your browser: the same master compressor settings, the same spring reverb bus, a TIE laser with the real numbers as defaults, and a simplified explosion using the generator's envelope-with-turbulence and the distance/pan formulas from <code>playExplosion</code>. Browsers require a click before audio can start, so the first button press creates the <code>AudioContext</code>: exactly the autoplay rule discussed above.</p>
+<div class="viz" id="audio-lab">
+  <canvas width="800" height="200"></canvas>
+  <div class="readout al-state">AudioContext: not created yet (click any button)</div>
+  <h3 style="margin:14px 0 4px;font-size:16px">TIE laser (playTieLaser)</h3>
+  <div class="controls">
+    <label>Start Hz <input data-p="f0" type="range" min="300" max="2400" step="10" value="920"><output></output></label>
+    <label>End Hz <input data-p="f1" type="range" min="40" max="600" step="2" value="110"><output></output></label>
+    <label>Sweep s <input data-p="sweep" type="range" min="0.05" max="1" step="0.01" value="0.25"><output></output></label>
+    <label>Filter Q <input data-p="q" type="range" min="0.5" max="20" step="0.1" value="5.4"><output></output></label>
+    <label><input data-p="spring" type="checkbox" checked> spring reverb</label>
+    <button class="al-tie">Fire TIE laser</button>
+  </div>
+  <h3 style="margin:14px 0 4px;font-size:16px">Explosion (noise layers + playExplosion placement)</h3>
+  <div class="controls">
+    <label>Decay τ s <input data-p="decay" type="range" min="0.08" max="1.2" step="0.01" value="0.38"><output></output></label>
+    <label>Roar cutoff Hz <input data-p="cut" type="range" min="400" max="12000" step="100" value="6000"><output></output></label>
+    <label>Distortion <input data-p="drive" type="range" min="0.5" max="6" step="0.1" value="2.6"><output></output></label>
+    <label><input data-p="turb" type="checkbox" checked> turbulence</label>
+    <label><input data-p="kick" type="checkbox"> old drum "kick" (78→30 Hz sine)</label>
+  </div>
+  <div class="controls">
+    <label>Distance <input data-p="dist" type="range" min="0" max="1200" step="10" value="0"><output></output></label>
+    <label>Pan <input data-p="pan" type="range" min="-1" max="1" step="0.05" value="0"><output></output></label>
+    <button class="al-boom">Explode</button>
+    <button class="al-mute">Stop / suspend audio</button>
+  </div>
+</div>
+<script>(function(){
+  const root = document.getElementById('audio-lab');
+  const canvas = root.querySelector('canvas'); const g = canvas.getContext('2d');
+  const stateEl = root.querySelector('.al-state');
+  const P = (n) => root.querySelector('[data-p="' + n + '"]');
+  const num = (n) => parseFloat(P(n).value);
+  root.querySelectorAll('input[type=range]').forEach((inp) => {
+    const out = inp.parentElement.querySelector('output');
+    const upd = () => { out.textContent = inp.value; };
+    inp.addEventListener('input', upd); upd();
+  });
+  let ctx = null, master = null, analyser = null, noise = null, brown = null, spring = null, td = null, fd = null;
+  function showState() { stateEl.textContent = 'AudioContext: ' + ctx.state + ' (' + ctx.sampleRate + ' Hz). Created on your click, as the autoplay policy requires.'; }
+  function ensure() {
+    if (ctx) { if (ctx.state !== 'running') ctx.resume().then(showState); return; }
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) { stateEl.textContent = 'Web Audio is not supported in this browser.'; return; }
+    ctx = new AC();
+    ctx.onstatechange = showState;
+    const comp = ctx.createDynamicsCompressor(); // same settings as SoundEngine.init()
+    comp.threshold.value = -14; comp.knee.value = 18; comp.ratio.value = 6; comp.attack.value = 0.005; comp.release.value = 0.15;
+    master = ctx.createGain(); master.gain.value = 0.7;
+    analyser = ctx.createAnalyser(); analyser.fftSize = 2048;
+    master.connect(comp); comp.connect(analyser); analyser.connect(ctx.destination);
+    td = new Uint8Array(analyser.fftSize); fd = new Uint8Array(analyser.frequencyBinCount);
+    const len = Math.floor(ctx.sampleRate * 1.5);
+    noise = ctx.createBuffer(1, len, ctx.sampleRate); brown = ctx.createBuffer(1, len, ctx.sampleRate);
+    const d = noise.getChannelData(0), b = brown.getChannelData(0); let last = 0;
+    for (let i = 0; i < len; i++) { d[i] = Math.random() * 2 - 1; last = (last + 0.02 * (Math.random() * 2 - 1)) / 1.02; b[i] = last * 3.5; }
+    spring = ctx.createGain(); // same as _setupSpringReverb
+    const delay = ctx.createDelay(0.1); delay.delayTime.value = 0.024;
+    const fb = ctx.createGain(); fb.gain.value = 0.36;
+    const damp = ctx.createBiquadFilter(); damp.type = 'lowpass'; damp.frequency.value = 2300;
+    const wet = ctx.createGain(); wet.gain.value = 0.34;
+    spring.connect(delay); delay.connect(damp); damp.connect(fb); fb.connect(delay); damp.connect(wet); wet.connect(master);
+    showState();
+  }
+  function tie() {
+    ensure(); if (!ctx) return;
+    const now = ctx.currentTime, f0 = num('f0'), f1 = num('f1'), T = num('sweep');
+    const o1 = ctx.createOscillator(), o2 = ctx.createOscillator(), filt = ctx.createBiquadFilter(), gain = ctx.createGain();
+    o1.type = 'sawtooth'; o2.type = 'sawtooth';
+    o1.frequency.setValueAtTime(f0, now); o1.frequency.exponentialRampToValueAtTime(f1, now + T);
+    o2.frequency.setValueAtTime(f0 * 1.049, now); o2.frequency.exponentialRampToValueAtTime(f1 * 1.127, now + T); // 965/920, 124/110
+    filt.type = 'bandpass'; filt.Q.value = num('q');
+    filt.frequency.setValueAtTime(f0 * 1.576, now); filt.frequency.exponentialRampToValueAtTime(f1 * 2.545, now + T); // 1450/920, 280/110
+    gain.gain.setValueAtTime(0.24, now); gain.gain.exponentialRampToValueAtTime(0.001, now + T + 0.01);
+    o1.connect(filt); o2.connect(filt); filt.connect(gain); gain.connect(master);
+    if (P('spring').checked) gain.connect(spring);
+    o1.start(now); o2.start(now); o1.stop(now + T + 0.02); o2.stop(now + T + 0.02);
+  }
+  // Same shape as envCurve in _renderExplosionBank: attack, exponential decay, times a smoothed random walk
+  function envCurve(attack, tau, turbHz, depth, length) {
+    const n = 600; const knots = Array.from({ length: Math.ceil(length * turbHz) + 3 }, () => Math.random());
+    const c = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+      const t = (i / (n - 1)) * length; const base = t < attack ? t / attack : Math.exp(-(t - attack) / tau);
+      const k = t * turbHz, i0 = Math.floor(k), f = k - i0; const turb = knots[i0] * (1 - f) + knots[i0 + 1] * f;
+      c[i] = Math.max(0.00001, base * (1 - depth + depth * turb));
+    }
+    c[n - 1] = 0; return c;
+  }
+  function layer(buf, now, chain, curve, len, level, out) {
+    const src = ctx.createBufferSource(); src.buffer = buf; src.loop = true;
+    let tail = src; for (const node of chain) { tail.connect(node); tail = node; }
+    const gn = ctx.createGain(); gn.gain.value = 0;
+    gn.gain.setValueCurveAtTime(curve.map((v) => v * level), now, len);
+    tail.connect(gn); gn.connect(out); src.start(now, Math.random()); src.stop(now + len + 0.05);
+  }
+  function boom() {
+    ensure(); if (!ctx) return;
+    const now = ctx.currentTime, tau = num('decay'), turb = P('turb').checked, dist = num('dist');
+    const out = ctx.createGain(); out.gain.value = 1 / (1 + dist / 320);          // as playExplosion
+    const muffle = ctx.createBiquadFilter(); muffle.type = 'lowpass';
+    muffle.frequency.value = Math.max(900, 18000 / (1 + dist / 140));              // as playExplosion
+    out.connect(muffle);
+    if (ctx.createStereoPanner) { const pn = ctx.createStereoPanner(); pn.pan.value = num('pan'); muffle.connect(pn); pn.connect(master); }
+    else muffle.connect(master);
+    const hp = ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 1600;
+    layer(noise, now, [hp], envCurve(0.001, 0.035, 60, 0.3, 0.2), 0.2, 0.75, out); // crack
+    const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.Q.value = 0.7;
+    lp.frequency.setValueAtTime(num('cut'), now); lp.frequency.exponentialRampToValueAtTime(240, now + 1.5);
+    const sh = ctx.createWaveShaper(); const curve = new Float32Array(1024); const drive = num('drive');
+    for (let i = 0; i < 1024; i++) curve[i] = Math.tanh(((i / 1023) * 2 - 1) * drive);
+    sh.curve = curve;
+    const roarLen = Math.min(3, tau * 6 + 0.3);
+    layer(noise, now + 0.004, [lp, sh], envCurve(0.006, tau, turb ? 18 : 1, turb ? 0.55 : 0, roarLen), roarLen, 0.85, out); // roar
+    const lp2 = ctx.createBiquadFilter(); lp2.type = 'lowpass';
+    lp2.frequency.setValueAtTime(320, now); lp2.frequency.exponentialRampToValueAtTime(90, now + 2.4);
+    const rumLen = Math.min(3, tau * 8 + 0.4);
+    layer(brown, now + 0.01, [lp2], envCurve(0.05, tau * 2.4, turb ? 7 : 1, turb ? 0.45 : 0, rumLen), rumLen, 1.1, out); // rumble
+    if (P('kick').checked) { // the original, drum-like ingredient
+      const k = ctx.createOscillator(), kg = ctx.createGain(); k.type = 'sine';
+      k.frequency.setValueAtTime(78, now); k.frequency.exponentialRampToValueAtTime(30, now + 0.42);
+      kg.gain.setValueAtTime(0.0001, now); kg.gain.exponentialRampToValueAtTime(0.7, now + 0.004); kg.gain.exponentialRampToValueAtTime(0.001, now + 0.55);
+      k.connect(kg); kg.connect(out); k.start(now); k.stop(now + 0.6);
+    }
+  }
+  root.querySelector('.al-tie').addEventListener('click', tie);
+  root.querySelector('.al-boom').addEventListener('click', boom);
+  root.querySelector('.al-mute').addEventListener('click', () => { if (ctx) ctx.suspend().then(showState); });
+  function draw() {
+    const W = canvas.width, H = canvas.height;
+    g.clearRect(0, 0, W, H);
+    g.fillStyle = Academy.css('--muted'); g.font = '12px monospace';
+    if (!analyser) { g.fillText('Oscilloscope and spectrum appear here once audio is running.', 12, 22); requestAnimationFrame(draw); return; }
+    g.fillText('waveform', 8, 14); g.fillText('spectrum (log frequency)', 8, H / 2 + 14);
+    analyser.getByteTimeDomainData(td); analyser.getByteFrequencyData(fd);
+    g.strokeStyle = Academy.css('--accent'); g.lineWidth = 1.5; g.beginPath();
+    for (let i = 0; i < td.length; i += 2) { const x = (i / td.length) * W, y = (td[i] / 255) * (H / 2 - 4) + 2; if (i) g.lineTo(x, y); else g.moveTo(x, y); }
+    g.stroke();
+    g.fillStyle = Academy.css('--accent-2');
+    const bins = fd.length, nyq = ctx.sampleRate / 2, bars = 120;
+    for (let b = 0; b < bars; b++) {
+      const f = 30 * Math.pow(nyq / 30, b / bars); const idx = Math.min(bins - 1, Math.floor((f / nyq) * bins));
+      const h = (fd[idx] / 255) * (H / 2 - 18); g.fillRect((b / bars) * W, H - h, W / bars - 1, h);
+    }
+    requestAnimationFrame(draw);
+  }
+  requestAnimationFrame(draw);
+})();</script>
+<aside class="callout try"><p>Things to try in the lab: (1) set Filter Q to 0.5 and then 20 and hear the laser go from a plain buzz to a whistling "pew"; (2) turn off "spring reverb" to hear how dry the laser is without the shared bus; (3) explode with turbulence off, then on: off sounds like a smooth "pffff", on sounds like a churning fireball; (4) tick the old drum "kick" and hear why it was removed; (5) drag Distance to 800 and Pan to −1: far, dull, on your left, just like a TIE blowing up off your port wing.</p></aside>
+
+<h2>Pitfalls and weak spots</h2>
+<aside class="callout bug"><ul>
+  <li><strong>Stale header comment.</strong> The file starts with "Works completely offline with zero external audio assets." That was true once; today the explosion is <code>assets/audio/explosion.wav</code> and the music is an MP3.</li>
+  <li><strong>Redundant music check.</strong> <code>_checkLocalStarWarsTheme</code> sends a <code>HEAD</code> request for <code>./assets/star_wars_theme.mp3</code> and, if found, sets it as the "custom" track. But the default track (<code>_pickTrackForWave</code>) is already that same file, so this does nothing useful except an extra request. Likewise <code>_pickTrackForWave(wave)</code> ignores its <code>wave</code> argument: per-wave tracks were planned, never added.</li>
+  <li><strong>Small per-shot allocations.</strong> The voice caps rebuild their arrays with <code>.filter()</code> on every call ({{ref:src/audio.js|find=this._explosionEnds = (this._explosionEnds || []).filter((t) => t > now);}}). Harmless at these rates, but a fixed-size ring buffer would create no garbage.</li>
+  <li><strong>Not every sound is capped.</strong> <code>playPlayerHit</code> has no cap, and the X-Wing laser relies only on the fire timer. Fine today, but worth knowing if you add rapid-fire weapons.</li>
+  <li><strong>Only explosions are spatialised.</strong> A TIE firing from your far left sounds identical to one dead ahead. The death explosion (<code>playExplosion(2.0)</code> in <code>_beginPlayerDeath</code>) is unpanned on purpose: it's your own ship.</li>
+  <li><strong>The first explosions can be silent.</strong> If something blows up before the WAV is decoded, <code>playExplosion</code> just returns. In practice the file loads during the menu.</li>
+</ul></aside>
+<aside class="callout why"><p>Why synthesise at all? This started as a zero-asset web game: no downloads, instant start, and sounds that can follow the game continuously (the engine). The one exception, explosions, shows the usual end point of that path: when a sound needs to be rich and is heard constantly, it's worth pre-rendering and shipping it, then varying it at playback time.</p></aside>
+
+<h2>Recap</h2>
+<ul>
+  <li>One <code>AudioContext</code> is created during the menu (<code>prepare</code>, suspended) and resumed on the first click (<code>init</code>), satisfying the autoplay policy without stalling LAUNCH.</li>
+  <li>All effects end in <code>masterGain</code> → <code>DynamicsCompressor</code> → speakers; lasers also send to a shared spring-style feedback-delay bus.</li>
+  <li>One-shot effects build fresh nodes: oscillators or noise → filter (often sweeping) → gain envelope (exponential decay to 0.001) and stop themselves.</li>
+  <li>The engine hum is a permanent pair of oscillators steered with <code>setTargetAtTime</code>, only when the target changes.</li>
+  <li>Explosions play a chosen pre-rendered WAV, decoded once, with pitch variation, distance gain and low-pass, stereo pan from the camera, and voice caps; the offline generator is the fallback.</li>
+  <li>Music is an <code>&lt;audio&gt;</code> element (streamed), ducked with <code>setMusicIntensity</code>.</li>
+</ul>
+
+<h2>Where to look next</h2>
+<ul>
+  <li><a href="07-weapons-and-collisions.html">Weapons &amp; Collisions</a>: where firing and hits trigger these sounds.</li>
+  <li><a href="10-visual-effects.html">Visual Effects</a>: the explosion's visual half.</li>
+  <li><a href="13-game-flow-and-levels.html">Game Flow &amp; Levels</a>: menu, pause, hyperspace and game over, which drive music intensity.</li>
+  <li><a href="14-performance.html">Performance &amp; Quality</a>: the other start-up warm-ups that work alongside <code>prepare()</code>.</li>
+</ul>

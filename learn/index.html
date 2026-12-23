@@ -1,0 +1,551 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Learn Your Starfighter · Starfighter Academy</title>
+<meta name="color-scheme" content="light dark">
+<script>(function(){var r=document.documentElement;try{var t=localStorage.getItem('swsf-learn-theme');if(t)r.dataset.theme=t;}catch(e){}
+var ls=[];window.Academy={theme:function(){return r.dataset.theme||(window.matchMedia&&matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');},
+onTheme:function(cb){ls.push(cb);},_listeners:ls,css:function(n){return getComputedStyle(r).getPropertyValue(n).trim();}};})();</script>
+<style>:root {
+  --bg: #f6f7fb; --panel: #ffffff; --panel-2: #eef1f7; --text: #1b2230; --muted: #5b6577; --border: #d9dee8;
+  --accent: #c48a00; --accent-2: #0a7ea4; --link: #0a6c8f; --code-bg: #f3f5f9; --code-text: #1f2633;
+  --hl-bg: rgba(255, 200, 40, 0.22); --shadow: 0 1px 2px rgba(16, 24, 40, 0.06), 0 4px 16px rgba(16, 24, 40, 0.06);
+  --tk-k: #8a2fb8; --tk-s: #0b7a3e; --tk-n: #b15a00; --tk-c: #7a8494; --tk-f: #1c5fd6; --tk-t: #a3157a; --tk-p: #0f6f8a; --tk-lib: #c0392b;
+  --key: #0a7ea4; --warn: #c27c00; --try: #18864b; --why: #6b4fd6; --bug: #c43c3c; --analogy: #b35b9e; --alt: #4f6bd6; --note: #5b6577;
+  --radius: 10px; --sidebar-w: 270px; --font: system-ui, -apple-system, 'Segoe UI', Roboto, Ubuntu, sans-serif;
+  --mono: 'Cascadia Code', 'JetBrains Mono', Consolas, 'SF Mono', Menlo, monospace;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0b0f17; --panel: #121826; --panel-2: #182033; --text: #e3e8f2; --muted: #95a0b5; --border: #263049;
+    --accent: #ffcc33; --accent-2: #4fd1ff; --link: #6cc8ff; --code-bg: #0e1422; --code-text: #dde4f0;
+    --hl-bg: rgba(255, 204, 51, 0.16); --shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 6px 20px rgba(0, 0, 0, 0.35);
+    --tk-k: #c792ea; --tk-s: #a5e075; --tk-n: #f7a35c; --tk-c: #6b7790; --tk-f: #82aaff; --tk-t: #ffcb6b; --tk-p: #89ddff; --tk-lib: #ff7a7a;
+    --key: #4fc3f7; --warn: #ffb74d; --try: #66d18f; --why: #b39dff; --bug: #ff7b7b; --analogy: #f48fd6; --alt: #8fa8ff; --note: #95a0b5;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0b0f17; --panel: #121826; --panel-2: #182033; --text: #e3e8f2; --muted: #95a0b5; --border: #263049;
+  --accent: #ffcc33; --accent-2: #4fd1ff; --link: #6cc8ff; --code-bg: #0e1422; --code-text: #dde4f0;
+  --hl-bg: rgba(255, 204, 51, 0.16); --shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 6px 20px rgba(0, 0, 0, 0.35);
+  --tk-k: #c792ea; --tk-s: #a5e075; --tk-n: #f7a35c; --tk-c: #6b7790; --tk-f: #82aaff; --tk-t: #ffcb6b; --tk-p: #89ddff; --tk-lib: #ff7a7a;
+  --key: #4fc3f7; --warn: #ffb74d; --try: #66d18f; --why: #b39dff; --bug: #ff7b7b; --analogy: #f48fd6; --alt: #8fa8ff; --note: #95a0b5;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+html { scroll-padding-top: 72px; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.65 var(--font); -webkit-font-smoothing: antialiased; }
+a { color: var(--link); text-underline-offset: 2px; }
+a:hover { text-decoration-thickness: 2px; }
+.skip { position: absolute; left: -999px; top: 8px; background: var(--panel); padding: 6px 12px; z-index: 100; }
+.skip:focus { left: 8px; }
+:focus-visible { outline: 2px solid var(--accent-2); outline-offset: 2px; border-radius: 4px; }
+
+/* ---------- top bar ---------- */
+.topbar { position: sticky; top: 0; z-index: 30; display: flex; align-items: center; gap: 12px; height: 56px; padding: 0 16px;
+  background: color-mix(in srgb, var(--panel) 88%, transparent); backdrop-filter: blur(8px); border-bottom: 1px solid var(--border); }
+.brand { font-weight: 800; letter-spacing: 0.02em; color: var(--text); text-decoration: none; white-space: nowrap; }
+.brand .logo { color: var(--accent); }
+.crumb { color: var(--muted); font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.crumb::before { content: '/'; margin-right: 10px; opacity: 0.5; }
+.spacer { flex: 1; }
+.progress-pill { font-size: 13px; color: var(--muted); border: 1px solid var(--border); border-radius: 999px; padding: 2px 10px; white-space: nowrap; }
+.progress-pill .pp-n { color: var(--accent); font-weight: 700; }
+.theme-toggle, .sb-toggle { background: var(--panel-2); color: var(--text); border: 1px solid var(--border); border-radius: 8px; width: 36px; height: 34px; cursor: pointer; font-size: 16px; }
+.sb-toggle { display: none; }
+
+/* ---------- layout ---------- */
+.layout { display: grid; grid-template-columns: var(--sidebar-w) minmax(0, 1fr); }
+.sidebar { position: sticky; top: 56px; height: calc(100vh - 56px); overflow-y: auto; padding: 18px 12px 40px; border-right: 1px solid var(--border); background: var(--panel); }
+.sidebar ul { list-style: none; margin: 0 0 6px; padding: 0; }
+.sidebar a { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: 8px; color: var(--text); text-decoration: none; font-size: 14px; line-height: 1.35; }
+.sidebar a:hover { background: var(--panel-2); }
+.sidebar a[aria-current="page"] { background: color-mix(in srgb, var(--accent) 16%, transparent); font-weight: 650; }
+.sb-num { color: var(--muted); font: 12px var(--mono); min-width: 18px; }
+.sb-done { margin-left: auto; color: var(--try); font-weight: 800; opacity: 0; }
+.sidebar a.done .sb-done { opacity: 1; }
+.sb-group { margin: 16px 10px 6px; font-size: 11px; text-transform: uppercase; letter-spacing: 0.12em; color: var(--muted); font-weight: 700; }
+main { min-width: 0; }
+.page { max-width: 900px; margin: 0 auto; padding: 32px 28px 60px; }
+.page-head h1 { font-size: clamp(28px, 4vw, 40px); line-height: 1.15; margin: 4px 0 10px; letter-spacing: -0.01em; }
+.eyebrow { margin: 0; color: var(--accent); font-weight: 700; font-size: 13px; text-transform: uppercase; letter-spacing: 0.12em; }
+.lede { font-size: 19px; color: var(--muted); margin: 0 0 18px; }
+.content h2 { font-size: 26px; margin: 46px 0 12px; padding-top: 6px; border-top: 1px solid var(--border); letter-spacing: -0.01em; }
+.content h3 { font-size: 20px; margin: 30px 0 8px; }
+.content h4 { font-size: 16px; margin: 22px 0 6px; }
+.content p, .content li { max-width: 74ch; }
+.content img, .content svg { max-width: 100%; }
+.content table { border-collapse: collapse; width: 100%; margin: 14px 0 20px; font-size: 15px; }
+.content th, .content td { border: 1px solid var(--border); padding: 7px 10px; text-align: left; vertical-align: top; }
+.content th { background: var(--panel-2); }
+.content code { font: 0.88em var(--mono); background: var(--code-bg); border: 1px solid var(--border); border-radius: 5px; padding: 1px 5px; }
+kbd { font: 12px var(--mono); border: 1px solid var(--border); border-bottom-width: 2px; border-radius: 5px; padding: 1px 6px; background: var(--panel); }
+.small { font-size: 14px; font-weight: 400; }
+hr { border: 0; border-top: 1px solid var(--border); margin: 30px 0; }
+
+/* ---------- table of contents ---------- */
+.toc { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: 12px 18px; margin: 10px 0 24px; box-shadow: var(--shadow); }
+.toc-title { margin: 0 0 4px; font-weight: 700; font-size: 13px; text-transform: uppercase; letter-spacing: 0.1em; color: var(--muted); }
+.toc ol { margin: 0; padding-left: 20px; columns: 2; column-gap: 28px; font-size: 15px; }
+.toc li { break-inside: avoid; }
+
+/* ---------- code ---------- */
+.codeblock { margin: 16px 0 22px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--code-bg); overflow: hidden; box-shadow: var(--shadow); }
+.codeblock figcaption { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 7px 12px; font-size: 13px; border-bottom: 1px solid var(--border); background: var(--panel-2); }
+.codeblock .path { font: 600 13px var(--mono); color: var(--accent-2); }
+.codeblock .range { color: var(--muted); font: 12px var(--mono); }
+.codeblock .ctitle { font-weight: 600; }
+.codeblock .ext { font-size: 12px; color: var(--muted); text-decoration: none; border: 1px solid var(--border); border-radius: 6px; padding: 1px 7px; }
+.codeblock .ext:hover { color: var(--text); }
+.copy { font-size: 12px; background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 2px 9px; cursor: pointer; }
+.codeblock pre { margin: 0; padding: 10px 0; overflow-x: auto; max-height: 560px; }
+.content .codeblock code, .codeblock code { font: 13.5px/1.55 var(--mono); color: var(--code-text); display: block; min-width: max-content; border: 0; padding: 0; background: none; border-radius: 0; }
+.codeblock .line { display: block; padding: 0 14px 0 0; }
+.codeblock .line .ln { display: inline-block; width: 4.2em; padding-right: 1em; text-align: right; color: var(--tk-c); user-select: none; opacity: 0.8; }
+.codeblock.snippet .line { padding-left: 14px; }
+.codeblock .line.hl { background: var(--hl-bg); box-shadow: inset 3px 0 0 var(--accent); }
+.codeblock .line.flash { background: color-mix(in srgb, var(--accent-2) 22%, transparent); }
+.tk-k { color: var(--tk-k); } .tk-s { color: var(--tk-s); } .tk-n { color: var(--tk-n); } .tk-c { color: var(--tk-c); font-style: italic; }
+.tk-f { color: var(--tk-f); } .tk-t { color: var(--tk-t); } .tk-p { color: var(--tk-p); } .tk-lib { color: var(--tk-lib); font-weight: 600; }
+a.ref { text-decoration: none; }
+a.ref code { color: var(--accent-2); }
+.lnref { font: 600 12px var(--mono); color: var(--panel); background: var(--accent-2); border-radius: 5px; padding: 1px 6px; cursor: pointer; white-space: nowrap; }
+.annot { list-style: none; padding: 0; margin: 8px 0 22px; }
+.annot li { margin: 8px 0; padding-left: 4px; }
+.build-error { color: #fff; background: #c43c3c; padding: 4px 8px; border-radius: 6px; font: 13px var(--mono); }
+
+/* ---------- callouts ---------- */
+.callout { --c: var(--note); margin: 18px 0; padding: 12px 16px 12px 18px; border: 1px solid color-mix(in srgb, var(--c) 40%, var(--border)); border-left: 4px solid var(--c); border-radius: var(--radius); background: color-mix(in srgb, var(--c) 8%, var(--panel)); }
+.callout > .label { margin: 0 0 4px; font-weight: 800; font-size: 13px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--c); }
+.callout > :last-child { margin-bottom: 0; }
+.callout.key { --c: var(--key); } .callout.warn { --c: var(--warn); } .callout.try { --c: var(--try); } .callout.why { --c: var(--why); }
+.callout.bug { --c: var(--bug); } .callout.analogy { --c: var(--analogy); } .callout.alt { --c: var(--alt); }
+.callout.key .label::before { content: '💡 '; } .callout.warn .label::before { content: '⚠️ '; } .callout.try .label::before { content: '🧪 '; }
+.callout.why .label::before { content: '🤔 '; } .callout.bug .label::before { content: '🐞 '; } .callout.analogy .label::before { content: '🔭 '; }
+.callout.alt .label::before { content: '⚖️ '; }
+
+/* ---------- diagrams & figures ---------- */
+.diagram { margin: 18px 0 24px; padding: 14px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); box-shadow: var(--shadow); overflow-x: auto; }
+.diagram figcaption, .diagram .cap { font-size: 14px; color: var(--muted); margin-top: 8px; text-align: center; }
+pre.mermaid { background: transparent; border: 0; margin: 0; text-align: center; font-family: var(--font); }
+pre.mermaid:not([data-processed]) { color: var(--muted); font: 13px var(--mono); white-space: pre; text-align: left; }
+.viz { margin: 18px 0 24px; padding: 16px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); box-shadow: var(--shadow); }
+.viz canvas { width: 100%; display: block; border-radius: 8px; background: var(--code-bg); }
+.viz .controls { display: flex; flex-wrap: wrap; gap: 10px 20px; align-items: center; margin-top: 12px; font-size: 14px; }
+.viz label { display: inline-flex; align-items: center; gap: 8px; }
+.viz input[type=range] { width: 160px; accent-color: var(--accent); }
+.viz output, .viz .val { font: 13px var(--mono); color: var(--accent-2); min-width: 4ch; display: inline-block; }
+.viz button, .demo button, .quiz button.reset { font: 14px var(--font); background: var(--panel-2); color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 5px 12px; cursor: pointer; }
+.viz button:hover, .demo button:hover { border-color: var(--accent); }
+.viz .readout { font: 13px var(--mono); color: var(--muted); white-space: pre-wrap; margin-top: 8px; }
+
+/* ---------- live three.js demos ---------- */
+.demo { margin: 18px 0 26px; border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; background: var(--panel); box-shadow: var(--shadow); }
+.demo .demo-bar { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--border); background: var(--panel-2); font-size: 14px; flex-wrap: wrap; }
+.demo .demo-title { font-weight: 700; }
+.demo .demo-body { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); }
+.demo textarea { width: 100%; min-height: 300px; resize: vertical; border: 0; border-right: 1px solid var(--border); padding: 12px; font: 13px/1.5 var(--mono); background: var(--code-bg); color: var(--code-text); tab-size: 2; }
+.demo iframe { width: 100%; height: 100%; min-height: 300px; border: 0; background: #05070d; display: block; }
+.demo .demo-err { display: none; padding: 8px 12px; background: color-mix(in srgb, var(--bug) 15%, var(--panel)); color: var(--bug); font: 13px var(--mono); border-top: 1px solid var(--border); }
+.demo .demo-err.show { display: block; }
+.demo .demo-note { color: var(--muted); font-size: 13px; }
+
+/* ---------- details / exercises ---------- */
+details { margin: 10px 0; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); }
+details > summary { cursor: pointer; padding: 9px 14px; font-weight: 600; list-style: none; }
+details > summary::before { content: '▸ '; color: var(--accent); }
+details[open] > summary::before { content: '▾ '; }
+details > :not(summary) { margin-left: 14px; margin-right: 14px; }
+details[open] { padding-bottom: 6px; }
+details.solution > summary { color: var(--try); }
+.exercise { border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); padding: 4px 18px 14px; margin: 18px 0; box-shadow: var(--shadow); }
+.exercise h3 { margin-top: 14px; }
+.exercise .tag { font-size: 12px; font-weight: 600; text-decoration: none; border: 1px solid var(--border); border-radius: 999px; padding: 2px 8px; margin-right: 6px; vertical-align: middle; }
+.lvl { font-size: 14px; border-radius: 999px; padding: 3px 12px; vertical-align: middle; color: #fff; }
+.lvl-easy { background: #2e9e5b; } .lvl-medium { background: #c98a00; } .lvl-hard { background: #c84141; }
+.ex-level h2 small { font-size: 15px; color: var(--muted); font-weight: 400; margin-left: 8px; }
+
+/* ---------- quizzes ---------- */
+.quiz { margin: 10px 0 30px; }
+.quiz-q { border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); padding: 12px 16px; margin: 14px 0; box-shadow: var(--shadow); }
+.quiz-q .prompt { font-weight: 650; margin: 0 0 8px; }
+.quiz-q .choices { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; }
+.quiz-q .choices button { width: 100%; text-align: left; font: 15px/1.45 var(--font); color: var(--text); background: var(--panel-2); border: 1px solid var(--border); border-radius: 8px; padding: 8px 12px; cursor: pointer; }
+.quiz-q .choices button:hover:not(:disabled) { border-color: var(--accent); }
+.quiz-q .choices button.correct { border-color: var(--try); background: color-mix(in srgb, var(--try) 16%, var(--panel)); }
+.quiz-q .choices button.wrong { border-color: var(--bug); background: color-mix(in srgb, var(--bug) 14%, var(--panel)); }
+.quiz-q .explain { display: none; margin-top: 10px; padding: 8px 12px; border-left: 3px solid var(--accent-2); background: var(--panel-2); border-radius: 6px; font-size: 15px; }
+.quiz-q.answered .explain { display: block; }
+.quiz-score { font-weight: 700; color: var(--accent); min-height: 1.2em; }
+
+/* ---------- index ---------- */
+.lesson-grid { list-style: none; padding: 0; margin: 10px 0 24px; display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 12px; }
+.lesson-card { position: relative; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); box-shadow: var(--shadow); }
+.lesson-card a { display: grid; grid-template-columns: auto 1fr; grid-template-areas: 'num t' 'num sub' 'num mins'; column-gap: 12px; padding: 14px 40px 14px 14px; text-decoration: none; color: var(--text); height: 100%; }
+.lesson-card .num { grid-area: num; font: 700 20px var(--mono); color: var(--accent); }
+.lesson-card .t { grid-area: t; font-weight: 700; line-height: 1.3; }
+.lesson-card .sub { grid-area: sub; color: var(--muted); font-size: 14px; line-height: 1.4; margin-top: 3px; }
+.lesson-card .mins { grid-area: mins; color: var(--muted); font-size: 12px; margin-top: 6px; }
+.lesson-card .check { position: absolute; top: 12px; right: 12px; z-index: 2; }
+.lesson-card input { width: 18px; height: 18px; accent-color: var(--try); cursor: pointer; }
+.lesson-card.done { border-color: color-mix(in srgb, var(--try) 50%, var(--border)); }
+h3.group { margin-top: 28px; }
+.path-steps { counter-reset: step; list-style: none; padding: 0; }
+.path-steps li { counter-increment: step; position: relative; padding: 4px 0 10px 44px; }
+.path-steps li::before { content: counter(step); position: absolute; left: 0; top: 2px; width: 30px; height: 30px; border-radius: 50%; background: var(--accent); color: #111; font-weight: 800; display: grid; place-items: center; }
+.hero { border: 1px solid var(--border); border-radius: 14px; padding: 18px 20px; background: linear-gradient(135deg, color-mix(in srgb, var(--accent) 12%, var(--panel)), color-mix(in srgb, var(--accent-2) 10%, var(--panel))); box-shadow: var(--shadow); }
+
+/* ---------- glossary ---------- */
+.az { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 14px; position: sticky; top: 60px; background: var(--bg); padding: 6px 0; z-index: 5; }
+.az a { font: 700 14px var(--mono); text-decoration: none; border: 1px solid var(--border); border-radius: 6px; padding: 2px 8px; background: var(--panel); }
+.glossary-filter input { width: 100%; max-width: 420px; padding: 8px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--panel); color: var(--text); font: 15px var(--font); }
+dl.glossary { margin: 0; }
+.letter { color: var(--accent); }
+.gentry { border-bottom: 1px solid var(--border); padding: 10px 0; }
+.gentry:target { background: var(--hl-bg); border-radius: 8px; padding-left: 8px; }
+.gentry dt { font-weight: 750; }
+.gentry dd { margin: 2px 0 0; }
+.gentry .seen { font-size: 13px; color: var(--muted); margin-top: 4px; }
+a.term { color: inherit; text-decoration: underline dotted var(--accent-2); text-underline-offset: 3px; }
+
+/* ---------- footer, pager ---------- */
+.complete-row { margin: 40px 0 10px; text-align: center; }
+.mark-complete { font: 600 15px var(--font); padding: 10px 20px; border-radius: 999px; border: 1px solid var(--try); background: transparent; color: var(--try); cursor: pointer; }
+.mark-complete.done { background: var(--try); color: #fff; }
+.pager { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 24px; }
+.pager a { display: block; padding: 12px 16px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); text-decoration: none; color: var(--text); font-weight: 650; }
+.pager a small { display: block; color: var(--muted); font-weight: 400; font-size: 12px; text-transform: uppercase; letter-spacing: 0.1em; }
+.pager .next { text-align: right; }
+.pager a:hover { border-color: var(--accent); }
+.foot { margin-top: 40px; color: var(--muted); font-size: 13px; text-align: center; }
+
+/* ---------- small screens ---------- */
+@media (max-width: 960px) {
+  .layout { grid-template-columns: 1fr; }
+  .sb-toggle { display: inline-block; }
+  .sidebar { position: fixed; left: 0; top: 56px; width: min(86vw, 320px); z-index: 25; transform: translateX(-105%); transition: transform 0.2s; box-shadow: var(--shadow); }
+  body.sb-open .sidebar { transform: none; }
+  .crumb { display: none; }
+  .demo .demo-body { grid-template-columns: 1fr; }
+  .demo textarea { border-right: 0; border-bottom: 1px solid var(--border); }
+  .toc ol { columns: 1; }
+  .page { padding: 22px 16px 50px; }
+}
+@media print {
+  .topbar, .sidebar, .pager, .complete-row, .toc { display: none; }
+  .layout { display: block; }
+}
+
+.small-btn { font-size: 12px; background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 2px 9px; cursor: pointer; margin-left: 6px; }
+</style>
+</head>
+<body data-slug="index">
+<a class="skip" href="#main">Skip to content</a>
+<header class="topbar">
+  <button class="sb-toggle" type="button" aria-label="Toggle course menu" aria-expanded="false">☰</button>
+  <a class="brand" href="index.html"><span class="logo" aria-hidden="true">✦</span> Starfighter Academy</a>
+  <span class="crumb">Learn Your Starfighter</span>
+  <span class="spacer"></span>
+  <span class="progress-pill" title="Pages marked complete"><span class="pp-n">0</span>/21</span>
+  <button class="theme-toggle" type="button" aria-label="Switch light/dark mode">◐</button>
+</header>
+<div class="layout">
+<aside class="sidebar" aria-label="Course navigation"><ul><li><a href="index.html" aria-current="page" data-slug="index"><span class="sb-num"></span>Course Home<span class="sb-done" aria-hidden="true">✓</span></a></li></ul><p class="sb-group">Foundations</p><ul><li><a href="00-big-picture.html" data-slug="00-big-picture"><span class="sb-num">00</span>The Big Picture<span class="sb-done" aria-hidden="true">✓</span></a></li><li><a href="01-web-and-js-foundations.html" data-slug="01-web-and-js-foundations"><span class="sb-num">01</span>Web &amp; JavaScript Foundations<span class="sb-done" aria-hidden="true">✓</span></a></li><li><a href="02-threejs-fundamentals.html" data-slug="02-threejs-fundamentals"><span class="sb-num">02</span>Three.js Fundamentals<span class="sb-done" aria-hidden="true">✓</span></a></li><li><a href="3d-math-primer.html" data-slug="3d-math-primer"><span class="sb-num"></span>3D Math Primer<span class="sb-done" aria-hidden="true">✓</span></a></li><li><a href="03-game-loop.html" data-slug="03-game-loop"><span class="sb-num">03</span>The Game Loop<span class="sb-done" aria-hidden="true">✓</span></a></li></ul><p class="sb-group">Systems</p><ul><li><a href="04-player-flight-and-camera.html" data-slug="04-player-flight-and-camera"><span class="sb-num">04</span>Player Flight &amp; Camera<span class="sb-done" aria-hidden="true">✓</span></a></li><li><a href="05-input-and-controls.html" data-slug="05-input-and-controls"><span class="sb-num">05</span>Input &amp; Controls<span class="sb-done" aria-hidden="true">✓</span></a></li><li><a href="06-enemies-and-ai.html" data-slug="06-enemies-and-ai"><span class="sb-num">06</span>Enemies &amp; AI<span class="sb-done" aria-hidden="true">✓</span></a></li><li><a href="07-weapons-and-collisions.html" data-slug="07-weapons-and-collisions"><span class="sb-num">07</span>Weapons &amp; Collisions<span class="sb-done" aria-hidden="true">✓</span></a></li><li><a href="08-procedural-models.html" data-slug="08-procedural-models"><span class="sb-num">08</span>Procedural Models<span class="sb-done" aria-hidden="true">✓</span></a></li><li><a href="09-environment-and-sky.html" data-slug="09-environment-and-sky"><span class="sb-num">09</span>Environment &amp; Sky<span class="sb-done" aria-hidden="true">✓</span></a></li><li><a href="10-visual-effects.html" data-slug="10-visual-effects"><span class="sb-num">10</span>Visual Effects<span class="sb-done" aria-hidden="true">✓</span></a></li><li><a href="11-hud-and-cockpit.html" data-slug="11-hud-and-cockpit"><span class="sb-num">11</span>HUD &amp; Cockpit<span class="sb-done" aria-hidden="true">✓</span></a></li><li><a href="12-audio.html" data-slug="12-audio"><span class="sb-num">12</span>Audio<span class="sb-done" aria-hidden="true">✓</span></a></li><li><a href="13-game-flow-and-levels.html" data-slug="13-game-flow-and-levels"><span class="sb-num">13</span>Game Flow &amp; Levels<span class="sb-done" aria-hidden="true">✓</span></a></li><li><a href="14-performance.html" data-slug="14-performance"><span class="sb-num">14</span>Performance &amp; Quality<span class="sb-done" aria-hidden="true">✓</span></a></li><li><a href="15-world-simulator.html" data-slug="15-world-simulator"><span class="sb-num">15</span>World Simulator &amp; Builder<span class="sb-done" aria-hidden="true">✓</span></a></li></ul><p class="sb-group">Practice</p><ul><li><a href="exercises.html" data-slug="exercises"><span class="sb-num"></span>Exercises<span class="sb-done" aria-hidden="true">✓</span></a></li><li><a href="quizzes.html" data-slug="quizzes"><span class="sb-num"></span>Quizzes<span class="sb-done" aria-hidden="true">✓</span></a></li></ul><p class="sb-group">Reference</p><ul><li><a href="glossary.html" data-slug="glossary"><span class="sb-num"></span>Glossary<span class="sb-done" aria-hidden="true">✓</span></a></li><li><a href="next-steps.html" data-slug="next-steps"><span class="sb-num"></span>Next Steps<span class="sb-done" aria-hidden="true">✓</span></a></li></ul></aside>
+<main id="main">
+<article class="page">
+<header class="page-head">
+  <p class="eyebrow">Course</p>
+  <h1>Learn Your Starfighter</h1>
+  <p class="lede">A hands-on course about the game you built: how every part works, why it was built that way, and how to change it yourself.</p>
+</header>
+
+<div class="content">
+
+<div class="hero">
+  <p><b>Star Wars: Rogue Starfighter</b> is a 3D space-combat game for the browser: you fly an X-Wing against waves of TIE fighters across
+  painted space sectors, jump to hyperspace between waves and unleash a Jedi shockwave. It's written in plain JavaScript with
+  <a class="term" href="glossary.html#threejs">Three.js</a>: about 12,000 lines across 13 modules, with no framework.</p>
+  <p>This course takes you through <em>your</em> code: real snippets with exact file paths and line numbers, diagrams, live editable demos,
+  quizzes and exercises that change your actual game. No previous game-development experience needed; you just need to be able to read JavaScript.</p>
+</div>
+
+<h2 id="how-to-use-this-course">How to use this course</h2>
+<ul>
+  <li><b>Open the code alongside.</b> Every code block has a <b>VS Code</b> button that opens that exact line in your editor, and a <b>GitHub</b>
+  button that shows the same lines online. Inline chips like <a class="ref" href="vscode://file/C:/Code/star-wars-starfighter/src/game.js:1197" data-file="src/game.js" data-n="1197" title="Open src/game.js at line 1197 in VS Code (GitHub link: hover menu)" data-gh="https://github.com/accessallow/star-wars-starfighter/blob/ea323e534766815bc2049c1e3c563c58619fc650/src/game.js#L1197"><code>src/game.js:1197</code></a> open VS Code too.</li>
+  <li><b>Run the game while you read.</b> In the project folder run <code>python server.py 8123</code> and open
+  <code>http://localhost:8123/?perf</code> (the <code>?perf</code> overlay shows FPS and draw calls). In the browser console the live game is available as
+  <code>starfighter</code>.</li>
+  <li><b>Try things.</b> "Try it" boxes suggest small edits to your game. Use a git branch (<code>git switch -c learning</code>) so you can always go back.</li>
+  <li><b>Track your progress.</b> Tick lessons below or press "Mark this page complete" at the end of each page. Progress is saved in this browser only.</li>
+  <li><b>Internet needed for demos.</b> Live Three.js demos and diagrams load their libraries from a CDN. Everything else works offline.</li>
+</ul>
+<aside class="callout note"><p class="label">Note</p><p>Line numbers match the project at commit <code>ea323e5</code>, the commit this course was last built from. If you edit the
+game, numbers in this course may drift by a few lines; search for the function name instead.</p></aside>
+
+<h2 id="recommended-learning-path">Recommended learning path</h2>
+<ol class="path-steps">
+  <li><b>Get the map.</b> <a href="00-big-picture.html">The Big Picture</a> shows every file, how they connect, and the life of one frame.</li>
+  <li><b>Fill gaps in the basics</b> as needed: <a href="01-web-and-js-foundations.html">Web &amp; JavaScript Foundations</a> (only what this project uses),
+  <a href="02-threejs-fundamentals.html">Three.js Fundamentals</a>, and the <a href="3d-math-primer.html">3D Math Primer</a> (vectors, rotations, quaternions, with sliders).</li>
+  <li><b>Understand the heartbeat:</b> <a href="03-game-loop.html">The Game Loop</a>. Everything else hangs off it.</li>
+  <li><b>Follow the frame's update order</b> through the system lessons: flight &amp; camera → input → enemies → weapons &amp; collisions, then how things look
+  (models, environment, effects, HUD, audio), then game flow, performance and the World Simulator.</li>
+  <li><b>Practise:</b> take the <a href="quizzes.html">quizzes</a> after each lesson and do the <a href="exercises.html">exercises</a>: easy ones as you go, hard ones at the end.</li>
+  <li><b>Keep going</b> with <a href="next-steps.html">Next Steps</a>: improvements to make and where to learn more.</li>
+</ol>
+
+<h2 id="all-lessons">All lessons</h2>
+<p class="small">Tick a box when you've finished a page. <button type="button" id="reset-progress" class="small-btn">Reset progress</button></p>
+<h3 class="group" id="foundations">Foundations</h3><ul class="lesson-grid"><li class="lesson-card" data-slug="00-big-picture"><label class="check"><input type="checkbox" data-progress="00-big-picture"><span></span></label><a href="00-big-picture.html"><span class="num">00</span><span class="t">The Big Picture</span><span class="sub">A map of the whole project: which files exist, who calls whom, where the game&#x27;s state lives, and what happens in a single frame.</span><span class="mins">30 min</span></a></li><li class="lesson-card" data-slug="01-web-and-js-foundations"><label class="check"><input type="checkbox" data-progress="01-web-and-js-foundations"><span></span></label><a href="01-web-and-js-foundations.html"><span class="num">01</span><span class="t">Web &amp; JavaScript Foundations</span><span class="sub">The JavaScript and browser features your game actually leans on, each shown where it lives in your code, plus the one idea that caused the worst bug: objects are shared by reference.</span><span class="mins">50 min</span></a></li><li class="lesson-card" data-slug="02-threejs-fundamentals"><label class="check"><input type="checkbox" data-progress="02-threejs-fundamentals"><span></span></label><a href="02-threejs-fundamentals.html"><span class="num">02</span><span class="t">Three.js Fundamentals</span><span class="sub">Renderer, scene, camera, meshes, materials, lights, textures and the scene graph, each explained through the exact way your game sets them up, with a live demo you can edit.</span><span class="mins">55 min</span></a></li><li class="lesson-card" data-slug="3d-math-primer"><label class="check"><input type="checkbox" data-progress="3d-math-primer"><span></span></label><a href="3d-math-primer.html"><span class="num">★</span><span class="t">3D Math Primer</span><span class="sub">Only the math your game uses (vectors, dot and cross products, Euler angles, quaternions, matrices, normals, projection, smoothing and collision tests), each one shown where it lives in the code and played with on a slider.</span><span class="mins">70 min</span></a></li><li class="lesson-card" data-slug="03-game-loop"><label class="check"><input type="checkbox" data-progress="03-game-loop"><span></span></label><a href="03-game-loop.html"><span class="num">03</span><span class="t">The Game Loop</span><span class="sub">How the game turns into a movie: one function, called ~60 times a second, that updates the world by &quot;delta time&quot; and then draws it.</span><span class="mins">40 min</span></a></li></ul>
+<h3 class="group" id="system-deep-dives">System deep dives</h3><ul class="lesson-grid"><li class="lesson-card" data-slug="04-player-flight-and-camera"><label class="check"><input type="checkbox" data-progress="04-player-flight-and-camera"><span></span></label><a href="04-player-flight-and-camera.html"><span class="num">04</span><span class="t">Player Flight &amp; Camera</span><span class="sub">How your keys and mouse become a banking, boosting X-Wing, and how the camera chases it without shaking.</span><span class="mins">45 min</span></a></li><li class="lesson-card" data-slug="05-input-and-controls"><label class="check"><input type="checkbox" data-progress="05-input-and-controls"><span></span></label><a href="05-input-and-controls.html"><span class="num">05</span><span class="t">Input &amp; Controls</span><span class="sub">How key presses, mouse movement and button clicks travel from the browser into your X-Wing, and the classic input bugs to watch for.</span><span class="mins">40 min</span></a></li><li class="lesson-card" data-slug="06-enemies-and-ai"><label class="check"><input type="checkbox" data-progress="06-enemies-and-ai"><span></span></label><a href="06-enemies-and-ai.html"><span class="num">06</span><span class="t">Enemies &amp; AI</span><span class="sub">How a few dozen lines of &quot;where do I want to go, what&#x27;s in my way, should I shoot?&quot; turn TIE fighters into convincing dogfighters, and how the game makes them harder wave after wave.</span><span class="mins">45 min</span></a></li><li class="lesson-card" data-slug="07-weapons-and-collisions"><label class="check"><input type="checkbox" data-progress="07-weapons-and-collisions"><span></span></label><a href="07-weapons-and-collisions.html"><span class="num">07</span><span class="t">Weapons &amp; Collisions</span><span class="sub">How the X-Wing&#x27;s beams, torpedoes and the TIEs&#x27; bolts and missiles find their targets: rays, spheres, swept segments, pooling, and what happens when something gets hit.</span><span class="mins">45 min</span></a></li><li class="lesson-card" data-slug="08-procedural-models"><label class="check"><input type="checkbox" data-progress="08-procedural-models"><span></span></label><a href="08-procedural-models.html"><span class="num">08</span><span class="t">Procedural Models</span><span class="sub">How every ship, pickup and galaxy in the game is built from code — boxes, cylinders and canvas paint — with no 3D model files at all.</span><span class="mins">40 min</span></a></li><li class="lesson-card" data-slug="09-environment-and-sky"><label class="check"><input type="checkbox" data-progress="09-environment-and-sky"><span></span></label><a href="09-environment-and-sky.html"><span class="num">09</span><span class="t">Environment &amp; Sky</span><span class="sub">How 18 painted sectors, a starfield, a nebula and 42 asteroids surround the player, and how the sky stays &quot;infinitely far away&quot; without wasting memory.</span><span class="mins">45 min</span></a></li><li class="lesson-card" data-slug="10-visual-effects"><label class="check"><input type="checkbox" data-progress="10-visual-effects"><span></span></label><a href="10-visual-effects.html"><span class="num">10</span><span class="t">Visual Effects</span><span class="sub">Explosions, sparks, smoke, shields, bolts and the Jedi blast: how thousands of particles are drawn in a handful of draw calls, and the culling bug that made every spark invisible.</span><span class="mins">50 min</span></a></li><li class="lesson-card" data-slug="11-hud-and-cockpit"><label class="check"><input type="checkbox" data-progress="11-hud-and-cockpit"><span></span></label><a href="11-hud-and-cockpit.html"><span class="num">11</span><span class="t">HUD &amp; Cockpit</span><span class="sub">How score, bars, target brackets, the radar and the cockpit dashboard are drawn over the 3D view without slowing it down.</span><span class="mins">45 min</span></a></li><li class="lesson-card" data-slug="12-audio"><label class="check"><input type="checkbox" data-progress="12-audio"><span></span></label><a href="12-audio.html"><span class="num">12</span><span class="t">Audio</span><span class="sub">How the game builds laser zaps, engine hum and explosions out of oscillators, noise and filters, and how it plays music and one recorded blast.</span><span class="mins">45 min</span></a></li><li class="lesson-card" data-slug="13-game-flow-and-levels"><label class="check"><input type="checkbox" data-progress="13-game-flow-and-levels"><span></span></label><a href="13-game-flow-and-levels.html"><span class="num">13</span><span class="t">Game Flow &amp; Levels</span><span class="sub">How the game knows whether you are in the menu, flying, paused, exploding or reading &quot;STARFIGHTER DESTROYED&quot;, and how waves, hyperspace jumps, Jedi blasts, power-ups and the high score fit around that.</span><span class="mins">45 min</span></a></li><li class="lesson-card" data-slug="14-performance"><label class="check"><input type="checkbox" data-progress="14-performance"><span></span></label><a href="14-performance.html"><span class="num">14</span><span class="t">Performance &amp; Quality</span><span class="sub">How the game fits each frame into 16.7 ms on a modest laptop: quality tiers, fewer draw calls, no shader recompiles, no garbage, and how all of it was measured.</span><span class="mins">50 min</span></a></li><li class="lesson-card" data-slug="15-world-simulator"><label class="check"><input type="checkbox" data-progress="15-world-simulator"><span></span></label><a href="15-world-simulator.html"><span class="num">15</span><span class="t">World Simulator &amp; Builder</span><span class="sub">The project&#x27;s second app, a sandbox for tuning skies, testing the warp and painting custom worlds, and what it teaches about tools, picking, undo/redo, autosave and the cost of copy-pasted code.</span><span class="mins">45 min</span></a></li></ul>
+<h3 class="group" id="practice">Practice</h3><ul class="lesson-grid"><li class="lesson-card" data-slug="exercises"><label class="check"><input type="checkbox" data-progress="exercises"><span></span></label><a href="exercises.html"><span class="num">★</span><span class="t">Exercises</span><span class="sub">Hands-on challenges that change YOUR game, graded easy, medium and hard, with hints and hidden solutions.</span><span class="mins"></span></a></li><li class="lesson-card" data-slug="quizzes"><label class="check"><input type="checkbox" data-progress="quizzes"><span></span></label><a href="quizzes.html"><span class="num">★</span><span class="t">Quizzes</span><span class="sub">Quick multiple-choice checks for every lesson, with instant feedback and an explanation for each answer.</span><span class="mins"></span></a></li></ul>
+<h3 class="group" id="reference">Reference</h3><ul class="lesson-grid"><li class="lesson-card" data-slug="glossary"><label class="check"><input type="checkbox" data-progress="glossary"><span></span></label><a href="glossary.html"><span class="num">★</span><span class="t">Glossary</span><span class="sub">Every game-dev, 3D-math, web and Three.js term used in the course, in plain words, with links to where it appears.</span><span class="mins"></span></a></li><li class="lesson-card" data-slug="next-steps"><label class="check"><input type="checkbox" data-progress="next-steps"><span></span></label><a href="next-steps.html"><span class="num">★</span><span class="t">Next Steps</span><span class="sub">What to learn after this course, concrete improvements for your game (ordered by value), and the best official resources.</span><span class="mins">15 min</span></a></li></ul>
+
+<h2 id="start-with-these-three-things">Start with these three things</h2>
+<p>If you only have an evening, understand these three parts of your codebase first. Everything else builds on them:</p>
+<ol>
+  <li><b>The frame loop</b>, <a class="ref" href="vscode://file/C:/Code/star-wars-starfighter/src/game.js:1197" data-file="src/game.js" data-n="1197" title="Open src/game.js at line 1197 in VS Code (GitHub link: hover menu)" data-gh="https://github.com/accessallow/star-wars-starfighter/blob/ea323e534766815bc2049c1e3c563c58619fc650/src/game.js#L1197"><code>src/game.js:1197</code></a>: delta time, update order, render. (<a href="03-game-loop.html">Lesson 03</a>)</li>
+  <li><b>The player's flight and camera</b>, <a class="ref" href="vscode://file/C:/Code/star-wars-starfighter/src/game.js:1769" data-file="src/game.js" data-n="1769" title="Open src/game.js at line 1769 in VS Code (GitHub link: hover menu)" data-gh="https://github.com/accessallow/star-wars-starfighter/blob/ea323e534766815bc2049c1e3c563c58619fc650/src/game.js#L1769"><code>src/game.js:1769</code></a> and <a class="ref" href="vscode://file/C:/Code/star-wars-starfighter/src/game.js:3395" data-file="src/game.js" data-n="3395" title="Open src/game.js at line 3395 in VS Code (GitHub link: hover menu)" data-gh="https://github.com/accessallow/star-wars-starfighter/blob/ea323e534766815bc2049c1e3c563c58619fc650/src/game.js#L3395"><code>src/game.js:3395</code></a>: how input becomes motion, and what you see. (<a href="04-player-flight-and-camera.html">Lesson 04</a>)</li>
+  <li><b>Enemies and their weapons</b>, <a class="ref" href="vscode://file/C:/Code/star-wars-starfighter/src/game.js:2672" data-file="src/game.js" data-n="2672" title="Open src/game.js at line 2672 in VS Code (GitHub link: hover menu)" data-gh="https://github.com/accessallow/star-wars-starfighter/blob/ea323e534766815bc2049c1e3c563c58619fc650/src/game.js#L2672"><code>src/game.js:2672</code></a> and <a class="ref" href="vscode://file/C:/Code/star-wars-starfighter/src/game.js:3067" data-file="src/game.js" data-n="3067" title="Open src/game.js at line 3067 in VS Code (GitHub link: hover menu)" data-gh="https://github.com/accessallow/star-wars-starfighter/blob/ea323e534766815bc2049c1e3c563c58619fc650/src/game.js#L3067"><code>src/game.js:3067</code></a>: AI, firing and hit detection, where most gameplay lives. (<a href="06-enemies-and-ai.html">Lessons 06</a> and <a href="07-weapons-and-collisions.html">07</a>)</li>
+</ol>
+
+</div>
+
+<nav class="pager"><span></span><a class="next" href="00-big-picture.html"><small>Next</small>The Big Picture</a></nav>
+<footer class="foot">Built for the <em>star-wars-starfighter</em> codebase at commit <code>ea323e5</code>. Line numbers refer to that commit.</footer>
+</article>
+</main>
+</div>
+<script>(function () {
+  'use strict';
+  var PROGRESS_KEY = 'swsf-learn-progress-v1';
+  var THEME_KEY = 'swsf-learn-theme';
+  var root = document.documentElement;
+  // window.Academy (theme(), onTheme(), css()) is defined in <head> so inline page scripts can use it immediately
+  var themeListeners = window.Academy._listeners;
+
+  // ---------- theme ----------
+  function currentTheme() {
+    if (root.dataset.theme) return root.dataset.theme;
+    return window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  }
+  function setTheme(t) {
+    root.dataset.theme = t;
+    try { localStorage.setItem(THEME_KEY, t); } catch (e) {}
+    themeListeners.forEach(function (cb) { try { cb(t); } catch (e) {} });
+  }
+  document.querySelector('.theme-toggle').addEventListener('click', function () {
+    setTheme(currentTheme() === 'dark' ? 'light' : 'dark');
+  });
+  if (window.matchMedia) {
+    matchMedia('(prefers-color-scheme: dark)').addEventListener('change', function () {
+      if (!root.dataset.theme) themeListeners.forEach(function (cb) { cb(currentTheme()); });
+    });
+  }
+
+  // ---------- sidebar (small screens) ----------
+  var sbBtn = document.querySelector('.sb-toggle');
+  sbBtn.addEventListener('click', function () {
+    var open = document.body.classList.toggle('sb-open');
+    sbBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+  });
+  document.querySelector('.sidebar').addEventListener('click', function (e) {
+    if (e.target.closest('a')) document.body.classList.remove('sb-open');
+  });
+
+  // ---------- progress ----------
+  function loadProgress() {
+    try { return JSON.parse(localStorage.getItem(PROGRESS_KEY)) || {}; } catch (e) { return {}; }
+  }
+  function saveProgress(p) {
+    try { localStorage.setItem(PROGRESS_KEY, JSON.stringify(p)); } catch (e) {}
+    renderProgress();
+  }
+  function renderProgress() {
+    var p = loadProgress();
+    var n = 0;
+    Object.keys(p).forEach(function (k) { if (p[k]) n++; });
+    var pill = document.querySelector('.pp-n');
+    if (pill) pill.textContent = n;
+    document.querySelectorAll('.sidebar a[data-slug]').forEach(function (a) {
+      a.classList.toggle('done', !!p[a.dataset.slug]);
+    });
+    document.querySelectorAll('input[data-progress]').forEach(function (cb) {
+      cb.checked = !!p[cb.dataset.progress];
+      var card = cb.closest('.lesson-card');
+      if (card) card.classList.toggle('done', cb.checked);
+    });
+    document.querySelectorAll('.mark-complete').forEach(function (b) {
+      var done = !!p[b.dataset.slug];
+      b.classList.toggle('done', done);
+      b.textContent = done ? '✓ Completed (click to undo)' : 'Mark this page complete';
+    });
+  }
+  document.addEventListener('change', function (e) {
+    var cb = e.target.closest('input[data-progress]');
+    if (!cb) return;
+    var p = loadProgress();
+    p[cb.dataset.progress] = cb.checked;
+    saveProgress(p);
+  });
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest('.mark-complete');
+    if (!b) return;
+    var p = loadProgress();
+    p[b.dataset.slug] = !p[b.dataset.slug];
+    saveProgress(p);
+  });
+  var resetBtn = document.getElementById('reset-progress');
+  if (resetBtn) resetBtn.addEventListener('click', function () {
+    if (confirm('Clear all progress ticks?')) saveProgress({});
+  });
+  renderProgress();
+
+  // ---------- copy buttons ----------
+  document.addEventListener('click', function (e) {
+    var btn = e.target.closest('.copy');
+    if (!btn) return;
+    var fig = btn.closest('.codeblock');
+    var text = Array.prototype.map.call(fig.querySelectorAll('.line:not(.more) .src'), function (s) { return s.textContent; }).join('\n');
+    var done = function () { btn.textContent = 'Copied'; setTimeout(function () { btn.textContent = 'Copy'; }, 1200); };
+    if (navigator.clipboard) navigator.clipboard.writeText(text).then(done, function () {});
+    else { var ta = document.createElement('textarea'); ta.value = text; document.body.appendChild(ta); ta.select(); document.execCommand('copy'); ta.remove(); done(); }
+  });
+
+  // ---------- line badges: hover/click highlights the referenced line ----------
+  function linesFor(el) {
+    return document.querySelectorAll('.codeblock .line[data-file="' + el.dataset.file + '"][data-n="' + el.dataset.n + '"]');
+  }
+  document.addEventListener('mouseover', function (e) {
+    var b = e.target.closest('.lnref, a.ref');
+    if (b) linesFor(b).forEach(function (l) { l.classList.add('flash'); });
+  });
+  document.addEventListener('mouseout', function (e) {
+    var b = e.target.closest('.lnref, a.ref');
+    if (b) linesFor(b).forEach(function (l) { l.classList.remove('flash'); });
+  });
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest('.lnref');
+    if (!b) return;
+    var l = linesFor(b)[0];
+    if (l) l.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  });
+
+  // ---------- quizzes ----------
+  document.querySelectorAll('.quiz-q').forEach(function (q, qi) {
+    var correct = parseInt(q.dataset.correct, 10);
+    var items = q.querySelectorAll('.choices > li');
+    items.forEach(function (li, i) {
+      var btn = document.createElement('button');
+      btn.type = 'button';
+      btn.innerHTML = '<b>' + String.fromCharCode(65 + i) + '.</b> ' + li.innerHTML;
+      li.innerHTML = '';
+      li.appendChild(btn);
+      btn.addEventListener('click', function () {
+        if (q.classList.contains('answered')) return;
+        q.classList.add('answered');
+        q.dataset.result = i === correct ? 'right' : 'wrong';
+        btn.classList.add(i === correct ? 'correct' : 'wrong');
+        items[correct].querySelector('button').classList.add('correct');
+        q.querySelectorAll('.choices button').forEach(function (b) { b.disabled = true; });
+        updateScore(q.closest('.quiz'));
+      });
+    });
+  });
+  function updateScore(section) {
+    if (!section) return;
+    var qs = section.querySelectorAll('.quiz-q');
+    var answered = section.querySelectorAll('.quiz-q.answered');
+    var right = section.querySelectorAll('.quiz-q[data-result="right"]');
+    var out = section.querySelector('.quiz-score');
+    if (out) out.textContent = answered.length ? 'Score: ' + right.length + ' / ' + qs.length + (answered.length < qs.length ? ' (' + (qs.length - answered.length) + ' to go)' : '') : '';
+    if (answered.length === qs.length && out && !section.querySelector('.reset')) {
+      var r = document.createElement('button');
+      r.className = 'reset';
+      r.type = 'button';
+      r.textContent = 'Try again';
+      r.addEventListener('click', function () {
+        section.querySelectorAll('.quiz-q').forEach(function (q) {
+          q.classList.remove('answered');
+          delete q.dataset.result;
+          q.querySelectorAll('.choices button').forEach(function (b) { b.disabled = false; b.classList.remove('correct', 'wrong'); });
+        });
+        r.remove();
+        out.textContent = '';
+      });
+      out.after(r);
+    }
+  }
+
+  // ---------- live three.js demos ----------
+  var THREE_URL = 'https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js';
+  var ADDONS_URL = 'https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/';
+  document.querySelectorAll('.demo').forEach(function (demo, di) {
+    var src = demo.querySelector('textarea.demo-code');
+    if (!src) return;
+    var original = src.value.replace(/^\n/, '');
+    src.value = original;
+    var title = demo.dataset.title || 'Live demo';
+    var height = parseInt(demo.dataset.height || '320', 10);
+    var bar = document.createElement('div');
+    bar.className = 'demo-bar';
+    bar.innerHTML = '<span class="demo-title">▶ ' + title + '</span><span class="spacer"></span><span class="demo-note">Edit the code, then Run</span>';
+    var run = document.createElement('button'); run.type = 'button'; run.textContent = 'Run ▶';
+    var reset = document.createElement('button'); reset.type = 'button'; reset.textContent = 'Reset';
+    bar.appendChild(run); bar.appendChild(reset);
+    var body = document.createElement('div'); body.className = 'demo-body';
+    var frame = document.createElement('iframe');
+    frame.title = title;
+    frame.setAttribute('sandbox', 'allow-scripts');
+    frame.style.height = height + 'px';
+    src.style.height = height + 'px';
+    var errBox = document.createElement('div'); errBox.className = 'demo-err';
+    src.parentNode.insertBefore(body, src);
+    body.appendChild(src); body.appendChild(frame);
+    demo.insertBefore(bar, body);
+    demo.appendChild(errBox);
+    src.addEventListener('keydown', function (e) {
+      if (e.key === 'Tab') { e.preventDefault(); var s = src.selectionStart; src.setRangeText('  ', s, src.selectionEnd, 'end'); }
+      if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); go(); }
+    });
+    var id = 'demo' + di;
+    function go() {
+      errBox.classList.remove('show');
+      var code = src.value.replace(/<\/script/gi, '<\\/script');
+      frame.srcdoc = '<!doctype html><html><head><meta charset="utf-8"><style>html,body{margin:0;height:100%;overflow:hidden;background:#05070d;color:#cfe3ff;font:13px system-ui}</style>' +
+        '<script type="importmap">{"imports":{"three":"' + THREE_URL + '","three/addons/":"' + ADDONS_URL + '"}}<\/script>' +
+        '<script>function __r(m){parent.postMessage({demo:"' + id + '",error:String(m)},"*")}window.addEventListener("error",function(e){__r(e.message||"Script error (check the CDN / your internet connection)")});window.addEventListener("unhandledrejection",function(e){__r(e.reason&&e.reason.message||e.reason)});<\/script>' +
+        '</head><body><script type="module">\n' + code + '\n<\/script></body></html>';
+    }
+    window.addEventListener('message', function (e) {
+      if (e.data && e.data.demo === id && e.data.error) { errBox.textContent = '⚠ ' + e.data.error; errBox.classList.add('show'); }
+    });
+    run.addEventListener('click', go);
+    reset.addEventListener('click', function () { src.value = original; go(); });
+    // run when scrolled into view (saves work for pages with many demos)
+    if ('IntersectionObserver' in window) {
+      var io = new IntersectionObserver(function (entries) {
+        entries.forEach(function (en) { if (en.isIntersecting) { go(); io.disconnect(); } });
+      }, { rootMargin: '200px' });
+      io.observe(demo);
+    } else go();
+  });
+
+  // ---------- glossary filter ----------
+  var gf = document.getElementById('gfilter');
+  if (gf) gf.addEventListener('input', function () {
+    var q = gf.value.trim().toLowerCase();
+    document.querySelectorAll('.gentry').forEach(function (g) { g.style.display = !q || g.textContent.toLowerCase().indexOf(q) >= 0 ? '' : 'none'; });
+    document.querySelectorAll('h3.letter').forEach(function (h) { h.style.display = q ? 'none' : ''; });
+  });
+})();
+</script>
+
+</body>
+</html>

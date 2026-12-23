@@ -1,0 +1,35 @@
+<div class="quiz-q" data-correct="2">
+  <p class="prompt">Why do the SHIELDS / HULL / LASERS bars change <code>transform: scaleX()</code> instead of <code>width</code>?</p>
+  <ul class="choices"><li><code>width</code> doesn't accept percentages on <code>div</code> elements</li><li><code>scaleX</code> makes the bars look sharper on high-DPI screens</li><li>A transform on a layered element is handled by the compositor, so the browser skips layout and paint</li><li>Transforms are the only property CSS transitions can animate</li></ul>
+  <div class="explain">Changing <code>width</code> changes geometry, so the browser re-runs layout (for the whole HUD, in the original code) and paint. <code>transform</code> on an element with its own layer (<code>will-change: transform</code>) only needs compositing. Width does accept percentages, and transitions can animate width too, just more expensively.</div>
+</div>
+<div class="quiz-q" data-correct="0">
+  <p class="prompt">After <code>v.copy(enemy.mesh.position).project(camera)</code>, the HUD checks <code>v.z &gt; 1</code>. What does that mean, and what else does the code do about it?</p>
+  <ul class="choices"><li>The enemy is behind the camera; its x/y come out mirrored, so the code flips <code>sx</code>/<code>sy</code> before placing an edge arrow</li><li>The enemy is too far away to see, so the code hides it from the radar</li><li>The enemy is above the ship, so the code draws the bracket at the top of the screen</li><li>The projection failed, so the code retries next frame</li></ul>
+  <div class="explain">In NDC, visible depth is −1..1. A point behind a perspective camera gets z &gt; 1 and, because the perspective divide is by a negative number, its x and y are mirrored. <code>sx = w - sx; sy = h - sy</code> undoes that so the off-screen arrow points the right way.</div>
+</div>
+<div class="quiz-q" data-correct="3">
+  <p class="prompt">Why does <code>_animate</code> fill <code>this._hudState</code> instead of calling <code>hud.update(dt, { score: this.score, … })</code>?</p>
+  <ul class="choices"><li>Object literals can't hold more than 16 properties</li><li>So the HUD can modify game values through the shared object</li><li>Because <code>hud.update</code> is called from a Web Worker</li><li>A new 30-property object every frame would create garbage for the garbage collector; reusing one object creates none</li></ul>
+  <div class="explain">Allocating a fresh object 60 times a second is harmless at first but eventually triggers garbage-collection pauses. Reusing one object avoids that. The HUD only reads the state; it never writes game values back.</div>
+</div>
+<div class="quiz-q" data-correct="1">
+  <p class="prompt">What does <code>HudManager.prewarm()</code> do, and why?</p>
+  <ul class="choices"><li>It preloads the HUD's fonts from a CDN so text appears faster</li><li>It shows the whole HUD at opacity 0.01 under the menu (inert), so first layout, raster and CSS-effect setup happen before LAUNCH, and revealing the HUD is just an opacity change</li><li>It renders the HUD into a WebGL texture once</li><li>It runs <code>hud.update</code> 600 times to fill the caches</li></ul>
+  <div class="explain">The first appearance of the HUD used to stall the LAUNCH click by about half a second. Painting it invisibly in advance moves that one-time cost into the idle menu. Opacity 0.01 (not 0) ensures the browser really paints it; <code>inert</code> keeps it from taking clicks.</div>
+</div>
+<div class="quiz-q" data-correct="2">
+  <p class="prompt">How does the radar turn an enemy's world position into a blip that is "ahead" when the enemy is in front of your nose?</p>
+  <ul class="choices"><li>It projects the position with the camera and uses screen x/y</li><li>It uses the world x and z directly, so north is always up</li><li>It subtracts the ship's position and applies the inverse of the ship's quaternion, then draws local x to the right and local z downwards (forward, −z, ends up at the top)</li><li>It measures the angle with <code>Math.atan2</code> and ignores distance</li></ul>
+  <div class="explain">The inverse quaternion "un-rotates" the offset into ship space. Since the ship's forward axis is −z and the radar draws +z downwards, things in front appear at the top. Distance is kept (scaled by <code>range = 520</code> and clamped to 0.9 of the radius).</div>
+</div>
+<div class="quiz-q" data-correct="1">
+  <p class="prompt">Which statement about <code>CockpitOverlay</code> is true?</p>
+  <ul class="choices"><li>It is a 3D cockpit mesh attached to the camera</li><li>It is static SVG built from template-string helpers; only four needles are updated (about 12 times a second) and blinking lamps are CSS <code>steps()</code> animations</li><li>It redraws the entire dashboard SVG every frame from game state</li><li>Its lamps and screens show real game data such as hyperdrive status</li></ul>
+  <div class="explain">The dashboard is generated once by functions like <code>gaugeMarkup</code>, <code>crt</code> and <code>lamp</code>. Per frame (when visible) it at most rotates the needles via SVG <code>transform</code> attributes (12 Hz, dirty-checked) and jolts the layer on hits. The lamps and CRTs are decoration only.</div>
+</div>
+<div class="quiz-q" data-correct="0">
+  <p class="prompt">The lesson says target brackets are probably one frame late. Why?</p>
+  <ul class="choices"><li><code>project()</code> uses <code>camera.matrixWorldInverse</code>, which Three.js refreshes inside <code>renderer.render()</code>, and <code>hud.update</code> runs before the render call</li><li>The HUD runs at 30 Hz on every tier</li><li>DOM updates are always applied one frame after they are made</li><li>Enemy positions are updated after the HUD</li></ul>
+  <div class="explain"><code>_updateCamera</code> moves the camera, then <code>hud.update</code> projects with the camera's matrix from the previous render. Calling <code>this.camera.updateMatrixWorld()</code> before <code>hud.update</code> makes the projection use this frame's camera.</div>
+</div>

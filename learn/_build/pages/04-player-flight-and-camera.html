@@ -1,0 +1,539 @@
+<!--
+title: Player Flight & Camera
+subtitle: How your keys and mouse become a banking, boosting X-Wing, and how the camera chases it without shaking.
+minutes: 45
+-->
+<h2>What this system does</h2>
+<p>Every frame, two methods in <code>src/game.js</code> do the "flying": {{ref:src/game.js|symbol=_updatePlayer}} turns
+the current input into a new orientation, speed and position for your X-Wing, and {{ref:src/game.js|symbol=_updateCamera}}
+places the camera so you see that ship from behind (chase view) or from inside (cockpit view).</p>
+<p>Nothing here uses a physics engine. There are no forces, no mass, no drag coefficients. The ship is an
+<b>arcade flight model</b>: a handful of numbers (<code>yaw</code>, <code>pitch</code>, <code>roll</code>, <code>speed</code>)
+that are nudged towards "what the pilot wants" a little every frame, then turned into a Three.js rotation and a step forward.</p>
+
+<aside class="callout analogy"><p>Think of a film shoot. The <b>playerRoot</b> is a camera dolly on invisible rails: it decides exactly
+where the ship is and which way it points. The <b>playerModel</b> is an actor standing on the dolly who leans into the turns
+(banking) and spreads the wings, purely for show. The <b>chase camera</b> is a second dolly tied to the first one with a
+stiff spring: it follows, it lags a tiny bit in turns, but it never wobbles on its own.</p></aside>
+
+<p>By the end of this lesson you will be able to read every line of the flight code, know which numbers to change to
+make the ship feel different, and understand a real bug the performance pass fixed: the X-Wing used to <em>shake</em> on
+screen whenever the frame rate wobbled.</p>
+
+<h2>How it connects</h2>
+<figure class="diagram"><pre class="mermaid">
+flowchart LR
+  IN["Input state<br/>keys Set, mouseDelta"] --> UP["_updatePlayer(dt)"]
+  UP --> ROOT["playerRoot<br/>position + rotation"]
+  UP --> MODEL["playerModel<br/>bank, S-foils, flames"]
+  UP --> SND["sound.updateEngine"]
+  UP --> HUDB["hud.setBoostFx"]
+  UP --> AST["asteroids push-out"]
+  AST --> DMG["_damagePlayer"]
+  HYP["_updateHyperspace(dt)"] --> ROOT
+  ROOT --> CAM["_updateCamera(dt)"]
+  CAM --> CAMERA["THREE camera<br/>fov, position, up"]
+  CAMERA --> RENDER["renderer.render"]
+</pre><figcaption>Input feeds <code>_updatePlayer</code>; the ship's root transform feeds the camera. During a hyperspace jump
+<code>_updateHyperspace</code> flies the ship instead.</figcaption></figure>
+
+<p>Both methods are called from the main loop, {{ref:src/game.js|symbol=_animate}}. Look at the order:</p>
+{{code:src/game.js|find=// Active Playing Loop|after=18|hl=this._updatePlayer(dt);;this._updateCamera(dt);|title=_animate: who runs when}}
+<ol class="annot">
+  <li>{{ln:src/game.js|find=this._updateHyperspace(dt);}} <b>Warp takes over.</b> While <code>isWarping</code> is true the pilot has no control:
+    the hyperspace code steers and moves the ship, but the camera still runs.</li>
+  <li>{{ln:src/game.js|find=this._updatePlayer(dt);}} <b>Player first.</b> Only in <code>'playing'</code> mode. In the short <code>'dying'</code> mode
+    (the half-second explosion before game over) the ship is frozen but enemies, particles and the camera keep updating.</li>
+  <li>{{ln:src/game.js|find=this._updateCamera(dt);|nth=2}} <b>Camera last.</b> It runs after everything has moved, so it frames the ship's
+    <em>final</em> position for this frame. If the camera ran first, it would always be one frame behind, which you would see as lag.</li>
+</ol>
+<aside class="callout key"><p>Order inside a frame matters: <b>move things, then place the camera, then render.</b> This is the
+<a class="term" href="glossary.html#update-vs-render">update vs render</a> split from the <a href="03-game-loop.html">game loop lesson</a>, applied to one system.</p></aside>
+
+<h2>The flight state</h2>
+<p>All the flight numbers live as plain fields on the giant game object (see <a class="term" href="glossary.html#god-class">god class</a>). Here they are, set in the constructor:</p>
+{{code:src/game.js|find=// Flight state|after=14|title=Constructor: flight fields}}
+<table>
+  <tr><th>Field</th><th>Meaning</th><th>Units</th></tr>
+  <tr><td><code>yaw</code></td><td>Heading: turning left/right around the world's up axis (<a class="term" href="glossary.html#yaw">yaw</a>)</td><td>radians</td></tr>
+  <tr><td><code>pitch</code></td><td>Nose up/down (<a class="term" href="glossary.html#pitch">pitch</a>)</td><td>radians, clamped to ±1.32 (about ±76°)</td></tr>
+  <tr><td><code>roll</code></td><td>Spin around the nose (<a class="term" href="glossary.html#roll">roll</a>), Q/E</td><td>radians</td></tr>
+  <tr><td><code>yawVel</code>, <code>pitchVel</code></td><td>How fast yaw/pitch are currently changing because of the keyboard</td><td>radians per second</td></tr>
+  <tr><td><code>noPitchTimer</code></td><td>Seconds since you last pitched with the keyboard (used by auto-levelling)</td><td>seconds</td></tr>
+  <tr><td><code>speed</code> and friends</td><td>Current speed; min 20, cruise 46, max 72 (W), boost 112 (Shift)</td><td>world units per second</td></tr>
+  <tr><td><code>cameraShake</code></td><td>Current shake strength, decays over time</td><td>world units</td></tr>
+  <tr><td><code>visualBank</code></td><td>Cosmetic lean of the model in turns</td><td>radians</td></tr>
+</table>
+<p>The ship itself is built just above, as <em>two</em> nested objects:</p>
+{{code:src/game.js|find=// Player X-Wing container|after=5|hl=rotation.order = 'YXZ'|title=Constructor: root and model}}
+<ol class="annot">
+  <li>{{ln:src/game.js|find=this.playerRoot = new THREE.Group();}} <b>playerRoot</b> is an empty <code>Group</code>: the "physics" transform. Position, heading
+    and the camera all follow this object.</li>
+  <li>{{ln:src/game.js|find=this.playerRoot.rotation.order = 'YXZ';}} <b>Rotation order YXZ.</b> When Three.js turns the three Euler angles into a
+    real rotation it applies them in this order: yaw (Y) first, then pitch (X), then roll (Z). Explained below.</li>
+  <li>{{ln:src/game.js|find=this.playerModel = createXWing(}} <b>playerModel</b> is the actual X-Wing mesh hierarchy (from <code>src/models.js</code>), a child of the root.
+    Anything done to the model (banking, wing angles) does not change where the ship flies.</li>
+</ol>
+<aside class="callout why"><p>Splitting "where the ship really is" from "how it looks" is a classic trick. You can tilt, wobble and
+animate the visual model as much as you like for drama while the gameplay transform stays clean and predictable. The camera
+and the lasers aim along the root, so a cosmetic 15° bank never makes your shots miss.</p></aside>
+
+<h2>Step 1: Steering with keyboard and mouse</h2>
+<p>Here is the start of {{ref:src/game.js|symbol=_updatePlayer}}:</p>
+{{code:src/game.js|find=_updatePlayer(dt) {|after=40|hl=const dampSpeed = this.autoStab;this.yaw += yawFromMouse|title=_updatePlayer: steering}}
+<ol class="annot">
+  <li>{{ln:src/game.js|find=const yawFromMouse = -this.mouseDelta.x;}} <b>Mouse = direct.</b> <code>mouseDelta</code> is how far the mouse moved since the
+    last frame (already multiplied by a sensitivity, see the <a href="05-input-and-controls.html">input lesson</a>). It is read and then reset to zero:
+    each mouse movement is used exactly once. Moving the mouse right gives a positive x, and the minus sign turns that into a negative
+    yaw change, i.e. a turn to the right.</li>
+  <li>{{ln:src/game.js|find=targetYawRate += 1.65;}} <b>Keyboard = desired rates.</b> Keys do not change the angle
+    directly. They set a <em>target turn rate</em>: 1.65 rad/s (about 95°/s) for yaw, 1.35 rad/s for pitch. Holding A and D together cancels out.</li>
+  <li>{{ln:src/game.js|find=// Target Focus Assist}} <b>Focus assist (hold Z or Ctrl).</b> If an enemy is locked, the code computes the yaw and pitch that
+    would point at the target's lead position (<code>atan2</code>/<code>asin</code> turn a direction into angles), and replaces the keyboard targets with
+    "turn towards that, proportionally to how far off you are", clamped to a maximum rate. The two <code>while</code> loops wrap the yaw difference into
+    −π..π so the ship turns the short way round.</li>
+  <li>{{ln:src/game.js|find=const dampSpeed = this.autoStab ? 12 : 7;}} <b>Damping.</b> The actual turn rates <code>yawVel</code>/<code>pitchVel</code> chase the targets
+    with a <a class="term" href="glossary.html#lerp">lerp</a>. Each frame they close <code>dt × 12</code> of the gap (or <code>dt × 7</code> with auto-stabilisation off).
+    That is what makes keyboard turns ease in and ease out instead of snapping. This is <a class="term" href="glossary.html#damping">damping</a>.</li>
+  <li>{{ln:src/game.js|find=this.yaw += yawFromMouse + this.yawVel * dt;}} <b>Integrate.</b> Rate × <code>dt</code> = change this frame. The mouse movement is added
+    without <code>dt</code>, because it is already "an amount of turning", not a speed.</li>
+  <li>{{ln:src/game.js|find=this.pitch + pitchFromMouse + this.pitchVel * dt,}} <b>Pitch clamp.</b> Pitch is kept within ±1.32 rad. You can never fly straight up
+    or loop. That is deliberate (see the Euler section) and is why the README's "steer 360°" is only true for yaw.</li>
+</ol>
+
+<aside class="callout key"><p><b>Two kinds of input, two treatments.</b> The mouse already gives a distance, so it is applied 1:1 and feels
+instant. Keys are just on/off, so the code invents smooth motion from them with a target rate plus damping.</p></aside>
+
+<h3>The damping formula, and its small flaw</h3>
+<p>The pattern <code>value = lerp(value, target, Math.min(1, dt * k))</code> appears all over this file. Read it as "move a fraction of
+the remaining gap towards the target". With <code>k = 12</code> at 60 fps the fraction is 0.2 per frame, so about 90% of the gap
+is closed in a sixth of a second.</p>
+<p>It is <em>almost</em> <a class="term" href="glossary.html#frame-rate-independence">frame-rate independent</a> but not quite. The
+mathematically exact version is <code>1 - Math.exp(-k * dt)</code>. For small <code>dt × k</code> the two agree; for big ones they drift apart:</p>
+<table>
+  <tr><th>Frame time</th><th><code>dt × 12</code> (game)</th><th><code>1 − e<sup>−12·dt</sup></code> (exact)</th></tr>
+  <tr><td>1/144 s (144 fps)</td><td>0.083</td><td>0.080</td></tr>
+  <tr><td>1/60 s</td><td>0.200</td><td>0.181</td></tr>
+  <tr><td>1/30 s</td><td>0.400</td><td>0.330</td></tr>
+  <tr><td>0.05 s (the clamp)</td><td>0.600</td><td>0.451</td></tr>
+</table>
+<p>So on a slow machine the keyboard turning responds a bit snappier than on a fast one. For steering that is barely
+noticeable. For the camera it was very noticeable, which is the story of the next big section.</p>
+
+<h2>Step 2: Roll and auto-stabilisation</h2>
+{{code:src/game.js|find=// Optional manual roll with Q / E|after=19|title=_updatePlayer: roll and auto-level}}
+<ol class="annot">
+  <li>{{ln:src/game.js|find=if (this.keys.has('KeyQ')) rollInput += 1;}} <b>Roll keys.</b> Q rolls left, E rolls right, at 2 rad/s, with no damping and no limit.</li>
+  <li>{{ln:src/game.js|find=this.roll = THREE.MathUtils.lerp(this.roll, 0, Math.min(1, dt * 6.5));}} <b>Auto-stab levels the wings.</b> When you let go and
+    auto-stabilisation is on (toggle with B), roll eases back to zero.</li>
+  <li>{{ln:src/game.js|find=if (this.autoStab && Math.abs(targetPitchRate) < 0.05) {}} <b>Pitch auto-level.</b> If you have not pitched with the keyboard for 1.5 s
+    (<code>noPitchTimer</code>), pitch slowly relaxes towards level. The line <code>lerp(pitch, pitch * 0.85, dt * 0.6)</code> works out to "lose about 9% of the
+    pitch per second": a gentle drift, not a snap.</li>
+</ol>
+<aside class="callout bug"><p><b>The auto-level ignores the mouse.</b> The idle test only looks at <code>targetPitchRate</code>, which comes from the arrow
+keys (or focus assist). If you fly with the mouse only, <code>noPitchTimer</code> keeps counting and the nose slowly sinks or rises back toward level
+even while you are actively aiming up with the mouse. You may never have noticed because your hand corrects it, but it is
+there. A fix would be to also reset the timer when <code>pitchFromMouse</code> is non-zero.</p></aside>
+
+<h2>Step 3: Turning angles into a rotation (Euler YXZ)</h2>
+<p>After the leash (next section), the three angles are written into the root in one line:</p>
+{{code:src/game.js|find=// Subtle, smooth banking of the X-Wing model|before=2|after=3|title=Angles into the scene graph, plus the cosmetic bank}}
+<p><code>rotation</code> is a Three.js <code>Euler</code>: three angles plus an order (the <a class="term" href="glossary.html#rotation-order">rotation order</a>). With order <code>'YXZ'</code> the rotation is built
+like a camera operator would do it:</p>
+<ol>
+  <li><b>Y (yaw)</b> first, around the world's vertical axis: pick a compass heading.</li>
+  <li><b>X (pitch)</b> next, around the ship's own (already yawed) sideways axis: tilt the nose up or down.</li>
+  <li><b>Z (roll)</b> last, around the ship's own nose: spin.</li>
+</ol>
+<p>This is exactly the order that "first-person shooter" cameras use, and it has two consequences worth knowing:</p>
+<ul>
+  <li><b><a class="term" href="glossary.html#gimbal-lock">Gimbal lock</a> is avoided by the clamp.</b> If pitch reached exactly ±90°, yaw and roll would spin around the same axis and you would lose
+    a degree of freedom (<a href="3d-math-primer.html">the math primer</a> shows this visually). Clamping pitch at ±1.32 rad keeps you safely away.</li>
+  <li><b>Roll does not steer.</b> Because roll is applied last, it only spins the ship around its nose. Mouse-up still raises the nose relative
+    to the <em>horizon</em>, not relative to the rolled wings. Roll 90° with Q and pull the mouse up: the ship climbs, which on your rolled screen
+    looks like sliding sideways. Real aircraft (and flight sims) turn by banking and pulling; this game turns like a first-person camera.</li>
+</ul>
+<aside class="callout alt"><p><b>The alternative: quaternion flight.</b> Many space games store the orientation directly as a
+<a href="3d-math-primer.html">quaternion</a> and every frame multiply in small local rotations ("pitch 2° around my own right axis").
+That allows loops, barrel rolls and full six-degrees-of-freedom flight with no gimbal lock. The price: no simple "yaw" number for the HUD
+compass, auto-levelling becomes harder (what is "level" when you are upside down?), and new players get disoriented. For an arcade
+dogfighter, the clamped Euler approach is a reasonable, beginner-friendly choice.</p></aside>
+<p>Three.js converts the Euler into <code>playerRoot.quaternion</code> automatically (the two are kept in sync), which is why the code
+can then say <code>applyQuaternion(this.playerRoot.quaternion)</code> to get the ship's forward direction.</p>
+
+<h3>Visual banking: lean without turning</h3>
+<p><a class="term" href="glossary.html#banking">Banking</a> here is purely cosmetic. The last two lines of the snippet above tilt only the <b>model</b>: the target bank is the current yaw rate × 0.16, clamped
+to ±0.26 rad (about 15°), smoothed with the same lerp pattern. Because <code>yawVel</code> only comes from the keyboard and focus assist,
+<b>mouse turns do not bank the ship</b>, only A/D (or arrows) do. Try it in the game: sweep the mouse and the X-Wing stays flat; tap A and it leans.</p>
+<aside class="callout try"><p>In {{ref:src/game.js|find=const targetBank = THREE.MathUtils.clamp(this.yawVel * 0.16}}, change <code>0.16</code> to
+<code>0.4</code> and both <code>0.26</code> to <code>0.7</code>. Keyboard turns now look like an aggressive knife-edge bank, yet the ship flies
+exactly the same path, because only <code>playerModel</code> changed.</p></aside>
+
+<h2>Step 4: Staying in the arena</h2>
+{{code:src/game.js|find=// Soft arena boundary leash|after=9|title=The invisible leash}}
+<p>If you fly more than <code>ARENA_RADIUS</code> (1200 units, defined at the top of the file) from the origin, the code quietly adds
+some yaw towards the centre every frame: <code>diff × dt × 1.5</code>, so roughly a third of the remaining heading error per second at
+60 fps. There is no wall and no message; the ship just drifts round. It only corrects <b>yaw</b>, not pitch, so climbing straight
+away from the arena is corrected only slowly, by the auto-level.</p>
+
+<h2>Step 5: Throttle, boost and moving forward</h2>
+{{code:src/game.js|find=// Throttle & Afterburner Boost|after=18|hl=this.boostEnergy > 4;applyQuaternion(this.playerRoot.quaternion)|title=Throttle, afterburner and the step forward}}
+<ol class="annot">
+  <li>{{ln:src/game.js|find=const isBoosting = (this.keys.has('ShiftLeft')}} <b>Can I boost?</b> Shift is held and there is more than 4 energy left.</li>
+  <li>{{ln:src/game.js|find=let targetSpeed = this.cruiseSpeed;}} <b>Pick a target speed.</b> Nothing held: cruise (46). W: max (72). S: min (20). Shift beats both: boost (112).
+    If W and S are both held, S wins because it is checked second.</li>
+  <li>{{ln:src/game.js|find=this.boostEnergy = Math.max(0, this.boostEnergy - 32 * dt);}} <b>Energy budget.</b> Boosting drains 32 per second (a full bar lasts
+    about 3 s); not boosting refills 18 per second (about 5.5 s from empty).</li>
+  <li>{{ln:src/game.js|find=this.speed = THREE.MathUtils.lerp(this.speed, targetSpeed, Math.min(1, dt * 4.5));}} <b>Ease the speed</b> towards the target: an
+    exponential-ish spool-up, so boosting feels like an engine, not a teleport.</li>
+  <li>{{ln:src/game.js|find=this._forward.set(0, 0, -1).applyQuaternion(this.playerRoot.quaternion);|nth=3}} <b>Which way is forward?</b> In Three.js a model's "front" is
+    conventionally −Z. Rotating the vector (0, 0, −1) by the ship's quaternion gives forward in world space. <code>_forward</code> is a vector created once in the
+    constructor and reused every frame, so no garbage is created.</li>
+  <li>{{ln:src/game.js|find=this.playerRoot.position.addScaledVector(this._forward, this.speed * dt);|nth=3}} <b>Move.</b> position += forward × speed × dt. This is
+    <em>Euler integration</em>, the simplest possible physics, and it is correct here because the velocity is exactly the forward direction; there is no drift
+    or inertia.</li>
+</ol>
+<aside class="callout bug"><p><b>Boost sputters when empty (no hysteresis).</b> When the energy drops to 4, boosting stops; the very next frame
+it regenerates to just above 4, so boosting starts again; the frame after it drains below 4 again… Hold Shift on an empty tank and the
+afterburner flickers on and off every frame (watch the HUD boost effect). Compare the lasers in
+{{ref:src/game.js|find=if (this.beamOverheated && this.laserEnergy >= 18) {}}: once they overheat they stay off until energy is back to 18.
+That "different thresholds for off and on" is called <a class="term" href="glossary.html#hysteresis">hysteresis</a>, and boost should have it too.
+It is one of the exercises.</p></aside>
+
+<h3>S-foils, engine flames and the engine sound</h3>
+{{code:src/game.js|find=// Engine flame flicker|after=11|title=Cosmetics driven by speed}}
+<ul>
+  <li><b>Flames</b> stretch along Z with speed, plus a random flicker term each frame.</li>
+  <li><b>S-foils</b> (the wings) ease towards <code>ATTACK_WING_ANGLES</code> (0.27 rad, the open "X") or, while boosting, <code>BOOST_WING_ANGLES</code>
+    (0.16 rad, partly folded). A third set, <code>CRUISE_WING_ANGLES</code>, is only used during hyperspace. All three are constants at the top of the file.</li>
+  <li><b>Engine sound</b> receives the speed as a 0..1 value between min and max (it can exceed 1 while boosting).</li>
+</ul>
+<aside class="callout warn"><p>The wing lerp uses <code>dt * 8</code> <em>without</em> <code>Math.min(1, …)</code>. With a long frame the factor could exceed 1
+and overshoot. It never does here only because <code>_animate</code> clamps <code>dt</code> to 0.05 (8 × 0.05 = 0.4). If someone raises that clamp,
+this line is a latent bug.</p></aside>
+
+<h3>Bumping into asteroids</h3>
+{{code:src/game.js|find=// Asteroid collision check|after=9|title=Sphere push-out}}
+<p>The simplest collision response there is: if the ship's centre is inside an asteroid's sphere (plus 3.2 units of margin), teleport the ship
+out along the line from the asteroid's centre, to 3.8 units beyond the surface, and deal 18 damage. The asteroid is not moved. It is cheap and robust:
+you can never get stuck inside a rock. The <a href="07-weapons-and-collisions.html">collisions lesson</a> covers sphere tests in depth.</p>
+
+<h2>Hyperspace and sector relocation</h2>
+<p>Between waves, {{ref:src/game.js|symbol=_updateHyperspace}} takes the controls: it turns the ship towards open space at a capped 4.6 rad/s,
+levels roll, folds the S-foils to cruise angles and accelerates up to cruise + 420 along the same "rotate (0,0,−1) by the quaternion" path.
+Halfway through, the ship is teleported to the next sector:</p>
+{{code:src/game.js|find=_relocateSector() {|after=10|hl=this._camOffsetValid = false;|title=_relocateSector: new heading, reset camera}}
+<p>Notice the last highlighted line. The chase camera stores a smoothed offset from the ship (next section). After a teleport and a random new heading,
+smoothing from the old offset would swing the camera across the sky. Setting <code>_camOffsetValid = false</code> tells the camera "snap, don't glide",
+exactly once. The same flag is cleared at {{ref:src/game.js|find=this._camOffsetValid = false;|nth=2}} in <code>startNewGame</code> and in
+<code>_beginPlayerDeath</code>.</p>
+
+<h2>The camera: field of view</h2>
+<p>Now the second method. {{ref:src/game.js|symbol=_updateCamera}} starts with the lens:</p>
+{{code:src/game.js|find=_updateCamera(dt) {|after=27|hl=targetFov = 66 + speedRatio * 18;;this.camera.updateProjectionMatrix();|title=_updateCamera: speed and warp FOV}}
+<ol class="annot">
+  <li>{{ln:src/game.js|find=const speedRatio = (this.speed - this.minSpeed) / (this.boostSpeed - this.minSpeed);}} <b>Speed widens the view.</b>
+    The <a class="term" href="glossary.html#field-of-view">field of view</a> (FOV, the vertical angle the camera sees, in degrees) goes from 66° at minimum speed to 84°
+    at full boost. Cruise is about 71°. A wider FOV makes the stars and asteroids rush past the edges faster, which the brain reads as speed.</li>
+  <li>{{ln:src/game.js|find=targetFov = 68 + fovKick * 38;}} <b>Hyperspace kick.</b> During a warp it swings out to 106°, shaped by <code>t * t * (3 - 2 * t)</code>:
+    the <em>smoothstep</em> curve, which starts and ends gently. The chase distance also grows by 3 units.</li>
+  <li>{{ln:src/game.js|find=if (Math.abs(this.camera.fov - prevFov) > 1e-4) {}} <b>Only rebuild when needed.</b> Changing <code>fov</code> does nothing until
+    <code>updateProjectionMatrix()</code> recomputes the camera's projection matrix. The check skips that work on the many frames where the FOV has settled.</li>
+</ol>
+
+<h2>The chase camera</h2>
+{{code:src/game.js|find=if (this.cameraMode === 'cockpit' && this.mode !== 'dying') {|after=31|hl=this._camOffset.lerp(desiredOffset, 1 - Math.exp(-30 * dt));|title=_updateCamera: cockpit and chase}}
+<ol class="annot">
+  <li>{{ln:src/game.js|find=const back = chaseBack + this.speed * 0.025}} <b>How far back.</b> 13 units, plus a bit more the faster you go (more on that
+    <code>0.025</code> in a moment), plus 22 extra while the ship is exploding.</li>
+  <li>{{ln:src/game.js|find=const desiredOffset = this._camTargetPos.set(0, 2.7, back).applyQuaternion(this.playerRoot.quaternion);}} <b>Desired offset.</b> "2.7 up
+    and <code>back</code> behind, <em>in the ship's own frame</em>", rotated into world space by the ship's quaternion. If the ship turns, the desired offset turns with it.</li>
+  <li>{{ln:src/game.js|find=if (!this._camOffsetValid) {}} <b>First frame / after a teleport:</b> copy it exactly (the snap discussed above).</li>
+  <li>{{ln:src/game.js|find=this._camOffset.lerp(desiredOffset, 1 - Math.exp(-30 * dt));}} <b>Smooth the offset, not the position.</b> The stored
+    offset glides towards the desired one using <a class="term" href="glossary.html#exponential-smoothing">exponential smoothing</a>. When you turn,
+    the camera briefly swings wide, then tucks back in behind.</li>
+  <li>{{ln:src/game.js|find=this.camera.position.copy(this.playerRoot.position).add(this._camOffset);}} <b>Camera = ship + offset.</b> The camera is always
+    rigidly attached to the ship's <em>current</em> position; only the direction of the offset lags.</li>
+  <li>{{ln:src/game.js|find=.set(0, 2.7, -220)}} <b>Look far ahead,</b> 220 units in front of the ship at the same height as the camera. The view axis is therefore
+    parallel to the ship's nose, so lasers fired straight ahead line up with the screen centre reticle.</li>
+  <li>{{ln:src/game.js|find=this.camera.up.copy(this._up).applyQuaternion(this.playerRoot.quaternion);}} <b>Roll with the ship.</b> <code>lookAt</code> needs to
+    know which way is "up"; using the ship's up makes the horizon tilt when you roll with Q/E. The cosmetic <code>visualBank</code> is <em>not</em> included, so
+    banking shows as the X-Wing leaning on screen.</li>
+</ol>
+<p>This is a <a class="term" href="glossary.html#chase-camera">chase camera</a>. Play with one in the live demo below (it uses the same numbers and
+the same maths; press <kbd>C</kbd> inside it to toggle the cockpit view, and try changing <code>SMOOTH</code>).</p>
+
+<div class="demo" data-title="Chase camera with offset smoothing (same maths as _updateCamera)" data-height="340"><textarea class="demo-code" spellcheck="false">
+import * as THREE from 'three';
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setSize(innerWidth, innerHeight);
+document.body.appendChild(renderer.domElement);
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x05070d);
+const camera = new THREE.PerspectiveCamera(68, innerWidth / innerHeight, 0.2, 4000);
+scene.add(new THREE.HemisphereLight(0xffffff, 0x334466, 2));
+
+// Space dust that wraps around the ship, so you can feel the motion
+const N = 600, dust = new Float32Array(N * 3);
+for (let i = 0; i &lt; N * 3; i++) dust[i] = (Math.random() - 0.5) * 200;
+const dustGeo = new THREE.BufferGeometry();
+dustGeo.setAttribute('position', new THREE.BufferAttribute(dust, 3));
+scene.add(new THREE.Points(dustGeo, new THREE.PointsMaterial({ size: 0.4, color: 0x9fd8ff })));
+
+// playerRoot = physics transform, playerModel = visual (banks)
+const playerRoot = new THREE.Group();
+playerRoot.rotation.order = 'YXZ';
+const playerModel = new THREE.Mesh(new THREE.ConeGeometry(1, 4, 4), new THREE.MeshStandardMaterial({ color: 0xdddddd, flatShading: true }));
+playerModel.geometry.rotateX(-Math.PI / 2);          // nose towards -Z, like the X-Wing
+playerRoot.add(playerModel);
+scene.add(playerRoot);
+
+const SMOOTH = 30;                                   // the game's value. Try 3 (lazy) or 300 (rigid)
+const speed = 46;                                    // cruiseSpeed
+let yaw = 0, pitch = 0, yawVel = 0, bank = 0, cockpit = false, first = true, last = performance.now();
+const offset = new THREE.Vector3(), desired = new THREE.Vector3(), fwd = new THREE.Vector3(), look = new THREE.Vector3();
+addEventListener('keydown', (e) =&gt; { if (e.code === 'KeyC') cockpit = !cockpit; });
+
+renderer.setAnimationLoop((now) =&gt; {
+  const dt = Math.min(0.05, (now - last) / 1000); last = now;
+  const t = now / 1000;
+  const targetYawRate = Math.sin(t * 0.7) * 1.65;   // a fake pilot holding A, then D
+  yawVel += (targetYawRate - yawVel) * Math.min(1, dt * 12);
+  yaw += yawVel * dt;
+  pitch = Math.sin(t * 0.45) * 0.5;
+  playerRoot.rotation.set(pitch, yaw, 0, 'YXZ');
+  bank += (THREE.MathUtils.clamp(yawVel * 0.16, -0.26, 0.26) - bank) * Math.min(1, dt * 7);
+  playerModel.rotation.z = bank;
+  fwd.set(0, 0, -1).applyQuaternion(playerRoot.quaternion);
+  playerRoot.position.addScaledVector(fwd, speed * dt);
+  const p = playerRoot.position;                     // wrap dust into a 200-unit box around the ship
+  for (let i = 0; i &lt; N * 3; i++) { const c = p.getComponent(i % 3); dust[i] = c + ((((dust[i] - c) + 100) % 200 + 200) % 200) - 100; }
+  dustGeo.attributes.position.needsUpdate = true;
+
+  playerModel.visible = !cockpit;
+  if (cockpit) {                                      // same as the game's cockpit camera
+    camera.position.set(0, 0.72, -0.8).applyQuaternion(playerRoot.quaternion).add(p);
+    camera.quaternion.copy(playerRoot.quaternion);
+  } else {                                            // same as the game's chase camera
+    desired.set(0, 2.7, 13 + speed * 0.025).applyQuaternion(playerRoot.quaternion);
+    if (first) { offset.copy(desired); first = false; } else offset.lerp(desired, 1 - Math.exp(-SMOOTH * dt));
+    camera.position.copy(p).add(offset);
+    look.set(0, 2.7, -220).applyQuaternion(playerRoot.quaternion).add(p);
+    camera.up.set(0, 1, 0).applyQuaternion(playerRoot.quaternion);
+    camera.lookAt(look);
+  }
+  renderer.render(scene, camera);
+});
+</textarea></div>
+
+<h3>Why the X-Wing used to shake</h3>
+<p>The comment in the code tells the story: the old camera did <code>camera.position.lerp(target, dt * 24)</code>, smoothing the camera's
+<em>world position</em> towards a point behind the ship. That sounds harmless. Here is why it was not.</p>
+<p>The ship moves forward <code>speed × dt</code> every frame. The camera closes a fraction <code>a = 24 × dt</code> of the gap every frame. After a
+while they settle into a steady lag <code>g</code> where the camera's catch-up equals the ship's advance. Solving
+<code>g = (g + v·dt)(1 − a)</code> gives:</p>
+<pre class="code" data-lang="js" data-title="Steady-state lag of the old camera (v = speed)">
+lag = v * (1 - 24 * dt) / 24
+
+// at 46 units/s:
+//   dt = 1/60  ->  lag = 1.15 units   (ship sits 1.15 further ahead than intended)
+//   dt = 1/30  ->  lag = 0.38 units
+//   dt = 0.05  ->  lag = -0.38 units  (24 * 0.05 = 1.2 > 1: the lerp OVERSHOOTS)
+</pre>
+<p>The lag depends on <code>dt</code>. Real frame times are never perfectly even (garbage collection, a shader compile, the browser doing something),
+so the lag jumped from frame to frame, and the ship visibly jittered forwards and backwards relative to the camera: on screen it pulsed in size and
+bobbed. At boost speed the effect was 2.4 times bigger.</p>
+<p>The fix has two parts:</p>
+<ol>
+  <li><b>Smooth the offset, not the position.</b> When flying straight, the desired offset never changes, so the smoothed offset doesn't either, so the
+    ship sits at <em>exactly</em> the same spot on screen whatever the frame time. Only rotation produces lag, and lag in rotation looks like a nice
+    cinematic swing rather than jitter.</li>
+  <li><b>Use <code>1 − e<sup>−k·dt</sup></code></b> as the lerp factor. Smoothing by that factor over two frames of 1/120 s gives exactly the same result as
+    one frame of 1/60 s, so the motion is genuinely frame-rate independent. It can never exceed 1, so it never overshoots.</li>
+</ol>
+<p>And the mysterious <code>this.speed * 0.025</code>? Plug <code>dt = 1/60</code> into the old lag formula: <code>(1 − 24/60) / 24 = 0.025</code>. The
+new code adds, on purpose, the old 60 fps lag as a fixed distance, so the "ship pulls ahead when you boost" feel survived, minus the shaking.</p>
+
+<p>See it for yourself. Both lanes simulate the same ship at the same speed with the same random frame times. The top lane uses the old
+world-position lerp, the bottom one the new offset smoothing. Turn up the jitter.</p>
+
+<div class="viz" id="viz-cam-jitter">
+  <canvas width="800" height="330"></canvas>
+  <div class="controls">
+    <label>Frame-time jitter <input type="range" min="0" max="1" step="0.05" value="0.5" data-k="jitter"><output>0.5</output></label>
+    <label>Ship speed <input type="range" min="20" max="112" step="1" value="46" data-k="speed"><output>46</output></label>
+    <button data-act="pause">Pause</button>
+  </div>
+  <div class="readout"></div>
+</div>
+<script>(function(){
+  const root = document.getElementById('viz-cam-jitter');
+  const c = root.querySelector('canvas'), ctx = c.getContext('2d');
+  const out = root.querySelector('.readout');
+  const col = (v) => Academy.css(v);
+  const P = { jitter: 0.5, speed: 46 };
+  root.querySelectorAll('input[type=range]').forEach((inp) => {
+    inp.addEventListener('input', () => { P[inp.dataset.k] = Number(inp.value); inp.nextElementSibling.textContent = inp.value; });
+  });
+  let paused = false;
+  root.querySelector('[data-act=pause]').addEventListener('click', (e) => { paused = !paused; e.target.textContent = paused ? 'Resume' : 'Pause'; });
+  // 1-D along the flight direction. Camera wants to sit BACK = 13 units behind the ship.
+  const BACK = 13;
+  const sim = { ship: 0, oldCam: -BACK - 1.15, hist: [], dt: 1 / 60 };
+  const H = 220;
+  function step() {
+    let dt = 1 / 60 + P.jitter * (Math.random() - 0.35) * 0.05;
+    dt = Math.max(0.004, Math.min(0.05, dt));
+    sim.dt = dt;
+    sim.ship += P.speed * dt;
+    const target = sim.ship - BACK;
+    sim.oldCam += (target - sim.oldCam) * (dt * 24);          // old: Vector3.lerp(target, dt * 24), no clamp
+    const oldDist = sim.ship - sim.oldCam;
+    const newDist = BACK + P.speed * 0.025;                     // new: offset is constant when flying straight
+    sim.hist.push([oldDist, newDist]);
+    if (sim.hist.length > H) sim.hist.shift();
+  }
+  function shipShape(x, y, s, color) {
+    ctx.save(); ctx.translate(x, y); ctx.scale(s, s);
+    ctx.strokeStyle = color; ctx.lineWidth = 2.2 / s; ctx.beginPath();
+    ctx.moveTo(-26, -16); ctx.lineTo(26, 16); ctx.moveTo(-26, 16); ctx.lineTo(26, -16);
+    ctx.stroke(); ctx.fillStyle = color; ctx.beginPath(); ctx.arc(0, 0, 6, 0, Math.PI * 2); ctx.fill(); ctx.restore();
+  }
+  function lane(y0, label, idx, color) {
+    const h = 150, last = sim.hist[sim.hist.length - 1] || [14, 14];
+    const dist = last[idx];
+    ctx.fillStyle = col('--text'); ctx.font = '13px system-ui'; ctx.fillText(label, 10, y0 + 14);
+    // (1) what you see: ship size ~ 1/distance, vertical position ~ 1/distance
+    const vx = 10, vy = y0 + 22, vw = 190, vh = h - 30;
+    ctx.fillStyle = '#05070d'; ctx.fillRect(vx, vy, vw, vh);
+    ctx.fillStyle = '#9fb6d8';
+    for (let i = 0; i < 30; i++) {
+      const sx = vx + ((i * 73 + sim.ship * (3 + (i % 5))) % vw), sy = vy + ((i * 41) % vh);
+      ctx.fillRect(sx, sy, 1.5, 1.5);
+    }
+    const s = 14 / Math.max(6, dist);
+    shipShape(vx + vw / 2, vy + vh / 2 + 34 * s, s * 1.3, color);
+    ctx.fillStyle = col('--muted'); ctx.font = '11px system-ui'; ctx.fillText('what you see', vx + 4, vy + vh - 5);
+    // (2) side view: camera at left, ship at distance
+    const sx0 = 220, sw = 270, px = 22;  // px per unit, origin at dist 10
+    ctx.strokeStyle = col('--border'); ctx.beginPath(); ctx.moveTo(sx0, vy + vh / 2); ctx.lineTo(sx0 + sw, vy + vh / 2); ctx.stroke();
+    for (let u = 10; u <= 22; u++) { const x = sx0 + (u - 10) * px; ctx.beginPath(); ctx.moveTo(x, vy + vh / 2 - 3); ctx.lineTo(x, vy + vh / 2 + 3); ctx.stroke(); }
+    ctx.fillStyle = col('--muted'); ctx.fillText('camera-to-ship distance (side view)', sx0, vy + 12);
+    const shipX = sx0 + (dist - 10) * px;
+    ctx.fillStyle = col('--accent-2'); ctx.fillRect(sx0 - 14, vy + vh / 2 - 7, 12, 14);
+    ctx.fillStyle = col('--muted'); ctx.fillText('cam', sx0 - 18, vy + vh / 2 + 22);
+    shipShape(Math.max(sx0, Math.min(sx0 + sw, shipX)), vy + vh / 2, 0.45, color);
+    ctx.fillStyle = col('--text'); ctx.fillText(dist.toFixed(2) + ' units', Math.max(sx0, Math.min(sx0 + sw - 60, shipX - 20)), vy + vh / 2 + 26);
+    // (3) history graph
+    const gx = 510, gw = 280;
+    ctx.strokeStyle = col('--border'); ctx.strokeRect(gx, vy, gw, vh);
+    ctx.strokeStyle = color; ctx.lineWidth = 1.6; ctx.beginPath();
+    sim.hist.forEach((hv, i) => {
+      const x = gx + (i / (H - 1)) * gw, y = vy + vh - ((hv[idx] - 11) / 7) * vh;
+      if (i === 0) ctx.moveTo(x, Math.max(vy, Math.min(vy + vh, y))); else ctx.lineTo(x, Math.max(vy, Math.min(vy + vh, y)));
+    });
+    ctx.stroke(); ctx.lineWidth = 1;
+    ctx.fillStyle = col('--muted'); ctx.fillText('distance over the last ' + H + ' frames', gx + 4, vy + 12);
+  }
+  function frame() {
+    if (!paused) step();
+    ctx.clearRect(0, 0, c.width, c.height);
+    lane(0, 'OLD: camera.position.lerp(target, dt * 24)', 0, col('--bug'));
+    lane(165, 'NEW: offset.lerp(desired, 1 - Math.exp(-30 * dt))', 1, col('--try'));
+    const hs = sim.hist.map((h) => h[0]);
+    const mn = Math.min(...hs), mx = Math.max(...hs);
+    out.textContent = 'this frame dt = ' + (sim.dt * 1000).toFixed(1) + ' ms   |   old camera distance swings between ' + mn.toFixed(2) + ' and ' + mx.toFixed(2) +
+      ' units   |   new camera distance: always ' + (BACK + P.speed * 0.025).toFixed(2);
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+})();</script>
+
+<aside class="callout try"><p>Set jitter to 0: the old camera is perfectly steady too (at a constant 60 fps the bug is invisible, which is why it
+survived development on a fast machine). Now set the speed to 112 and the jitter to 1: the old ship jumps by more than two units from frame to frame.</p></aside>
+
+<h3>The cockpit camera</h3>
+<p>The cockpit branch (first lines of the snippet above) is much simpler: put the camera at <code>(0, 0.72, −0.8)</code> in the ship's frame (just above
+and in front of the ship's centre, where the pilot's eyes are) and copy the ship's quaternion directly. No smoothing at all, so the view is welded to the
+ship. {{ref:src/game.js|symbol=toggleCamera}} also hides the X-Wing model (you would otherwise see the inside of its polygons) and shows the SVG canopy
+overlay from <code>src/cockpit.js</code> (see the <a href="11-hud-and-cockpit.html">HUD & cockpit lesson</a>).</p>
+
+<h2>Camera shake and the death pull-back</h2>
+{{code:src/game.js|find=// Apply camera shake|after=7|title=Shake: random offset with exponential decay}}
+<p><a class="term" href="glossary.html#camera-shake">Camera shake</a> sells impacts. Many events "kick" the camera by raising <code>cameraShake</code> with <code>Math.max</code> (so a small hit never cancels a big one):</p>
+<table>
+  <tr><th>Event</th><th>Shake</th><th>Where</th></tr>
+  <tr><td>Hit with shields up / down</td><td>0.5 / 0.9</td><td>{{ref:src/game.js|find=hadShield ? 0.5 : 0.9}}</td></tr>
+  <tr><td>Any enemy destroyed (bigger for bombers and Vader)</td><td>0.55 × explosion scale (1, 1.5 or 2.2)</td><td>{{ref:src/game.js|find=0.55 * scale}}</td></tr>
+  <tr><td>Jedi Blast launched</td><td>0.48</td><td>{{ref:src/game.js|find=this.cameraShake = Math.max(this.cameraShake, 0.48);}}</td></tr>
+  <tr><td>Asteroid destroyed or hit by a torpedo</td><td>0.22 to 0.38</td><td>{{ref:src/game.js|find=this.cameraShake = Math.max(this.cameraShake, 0.38);}}</td></tr>
+  <tr><td>Your X-Wing explodes</td><td>1.3</td><td>{{ref:src/game.js|find=this.cameraShake = Math.max(this.cameraShake, 1.3);}}</td></tr>
+</table>
+<p>Each frame the camera is pushed by a random amount up to ±half the shake on world X and Y, and the shake decays by
+<code>Math.pow(0.04, dt)</code>: after one second 4% remains, whatever the frame rate. That decay is properly frame-rate independent (it is the
+same exponential idea as the camera smoothing, written differently). The shake is added <em>after</em> the camera is placed, and the next frame recomputes
+the position from scratch, so shakes never accumulate into drift.</p>
+<aside class="callout bug"><p><b>Three small weaknesses of this shake.</b> (1) It jitters along <em>world</em> X and Y, not the camera's own right/up axes. When
+you are pitched steeply, the world-Y part points along your view direction and the shake looks weaker. (2) It picks a fresh random offset every frame,
+so on a 144 Hz monitor it looks more frantic than at 60 Hz. (3) It only translates; most games also add a small random <em>rotation</em>, which reads much
+more strongly. A common upgrade is smooth noise (e.g. a sum of sines) applied in camera space.</p></aside>
+
+<h3>The dying pull-back</h3>
+{{code:src/game.js|find=_beginPlayerDeath() {|after=19|hl=this.mode = 'dying';;this._camOffsetValid = false;|title=_beginPlayerDeath}}
+<p>When your hull hits zero, the game enters <code>'dying'</code> for half a second before the game-over screen. The model is hidden, a big explosion
+is spawned where it was, and in <code>_updateCamera</code> two things change: the cockpit branch is skipped (<code>this.mode !== 'dying'</code>) so you
+always see the blast from outside, and <code>back</code> grows by 22. Because the offset is smoothed with <code>1 − e<sup>−30·dt</sup></code>, the camera
+whips back in roughly a tenth of a second to frame the fireball. From the cockpit the offset is invalidated so the camera snaps straight to the chase
+position rather than flying out through the ship.</p>
+
+<h2>Why it is built this way, and alternatives</h2>
+<aside class="callout why"><p><b>Arcade over simulation.</b> A newcomer should be able to point and shoot within seconds. Direct mouse aim, damped keyboard turns,
+a pitch clamp, auto-levelling and an invisible arena leash all remove ways to get lost. The cost is realism: no inertia, no loops, and roll is cosmetic.
+For a wave-based dogfighter that is the right trade.</p></aside>
+<aside class="callout alt"><p><b>Other ways to do flight and cameras:</b></p>
+<ul>
+  <li><b>Inertial (Newtonian) flight:</b> keep a velocity vector and add thrust as acceleration, so the ship drifts when you turn (Elite, Everspace). More
+    skill, more fun for veterans, harder to aim.</li>
+  <li><b>Quaternion 6-DOF rotation:</b> as described above, allows loops; needs a different auto-level idea.</li>
+  <li><b>Spring-damper camera:</b> the camera has its own velocity and is pulled by a spring (Unity's <code>SmoothDamp</code>, a "critically damped spring").
+    Smoother starts and stops than exponential smoothing, at the cost of slight overshoot if tuned badly.</li>
+  <li><b>Rigid camera</b> (offset with no smoothing): zero lag, zero shake, but turns feel stiff and the ship never "swings" on screen.</li>
+  <li><b>Fixed timestep:</b> instead of making every formula dt-proof, run the simulation at a fixed 60 Hz (see the
+    <a class="term" href="glossary.html#fixed-timestep">fixed timestep</a> idea in the game loop lesson). Then even naive lerps are deterministic.</li>
+</ul></aside>
+
+<h2>Pitfalls and weak spots</h2>
+<ul>
+  <li><b>Magic numbers everywhere.</b> 1.65, 1.35, 12, 7, 6.5, 0.16, 0.26, 4.5, 32, 18, 2.7, 13, 0.025, 30… Each is reasonable, none is named. Gathering them
+    in one <code>FLIGHT</code> config object (like <code>ENEMY_SPECS</code> at the top of the file) would make tuning much easier. See
+    <a class="term" href="glossary.html#magic-number">magic number</a>.</li>
+  <li><b>Two smoothing styles.</b> The camera uses the exact <code>1 − exp(−k·dt)</code>; everything else uses <code>min(1, dt·k)</code>. Harmless today, but a small
+    <code>damp(current, target, k, dt)</code> helper used everywhere would remove the inconsistency.</li>
+  <li><b>Boost without hysteresis</b> (sputters on empty) and <b>auto-level ignoring the mouse</b>, both described above.</li>
+  <li><b>Mouse movement during hyperspace is stored up.</b> <code>_updatePlayer</code> is the only thing that empties <code>mouseDelta</code>, and it does not run during
+    a warp. Move the mouse while jumping and the whole movement is applied in one go on the first frame after the jump, snapping your heading.
+    Details in the <a href="05-input-and-controls.html">input lesson</a>.</li>
+  <li><b>The arena leash only corrects yaw.</b></li>
+  <li><b>Duplicated flight code.</b> The world simulator has its own, slightly different flight model in
+    {{ref:src/simulator.js|symbol=_updateFlight}} (pitch rate 1.25 instead of 1.35, clamp 1.35 instead of 1.32, W/S ramp speed instead of picking a target).
+    Tune one and the other will not follow.</li>
+</ul>
+
+<h2>Recap</h2>
+<ul>
+  <li>The ship is two objects: <b>playerRoot</b> (where it really is) and <b>playerModel</b> (banking, wings, flames: looks only).</li>
+  <li><b>Mouse</b> movement changes yaw/pitch directly; <b>keys</b> set target turn rates that are reached through damping.</li>
+  <li>Angles go into an Euler with order <b>YXZ</b>; pitch is clamped to avoid gimbal lock, so you cannot loop, and roll does not steer.</li>
+  <li>Speed eases towards cruise/max/min/boost; position += forward × speed × dt, with forward = (0,0,−1) rotated by the ship's quaternion.</li>
+  <li>The chase camera smooths an <b>offset relative to the ship</b> with <code>1 − e<sup>−30·dt</sup></code>. The old world-position lerp made the lag depend on
+    the frame time, which made the ship shake.</li>
+  <li>FOV widens with speed (66°→84°) and kicks to 106° in hyperspace; shake decays by <code>0.04<sup>dt</sup></code>.</li>
+</ul>
+
+<h2>Where to look next</h2>
+<ul>
+  <li><a href="05-input-and-controls.html">Input & Controls</a>: where <code>keys</code> and <code>mouseDelta</code> come from.</li>
+  <li><a href="3d-math-primer.html">3D Math Primer</a>: vectors, Euler angles vs quaternions, <code>applyQuaternion</code>.</li>
+  <li><a href="03-game-loop.html">The Game Loop</a>: <code>dt</code>, its 0.05 clamp, and frame-rate independence.</li>
+  <li><a href="11-hud-and-cockpit.html">HUD & Cockpit</a>: the overlay shown in cockpit view.</li>
+</ul>

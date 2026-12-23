@@ -1,0 +1,11 @@
+[
+  {"term": "Game loop", "id": "game-loop", "def": "The function that runs once per frame forever: read input, update the world, draw it. Here it is <code>StarfighterGame._animate</code>.", "lesson": "03-game-loop"},
+  {"term": "Frame", "id": "frame", "def": "One picture drawn to the screen. At 60 frames per second (FPS) each frame has about 16.7 ms of time budget.", "lesson": "03-game-loop"},
+  {"term": "FPS (frames per second)", "id": "fps", "def": "How many frames are drawn each second. 60 is smooth; below ~30 feels choppy.", "lesson": "03-game-loop"},
+  {"term": "requestAnimationFrame", "id": "requestanimationframe", "def": "Browser function that calls your function just before the next screen refresh and passes a high-precision timestamp. The standard way to run a game loop in a browser.", "lesson": "03-game-loop"},
+  {"term": "Delta time (dt)", "id": "delta-time", "def": "Seconds since the previous frame. Multiplying speeds by dt makes movement independent of frame rate: 46 units/second moves 46 units per second at 30 or 144 FPS.", "lesson": "03-game-loop"},
+  {"term": "Frame-rate independence", "id": "frame-rate-independence", "def": "Gameplay that behaves the same however fast the computer draws frames, achieved by scaling every per-frame change by delta time.", "lesson": "03-game-loop"},
+  {"term": "Update vs. render", "id": "update-vs-render", "def": "The two halves of a frame: <em>update</em> changes the game state (positions, health, timers); <em>render</em> draws the current state.", "lesson": "03-game-loop"},
+  {"term": "Fixed timestep", "id": "fixed-timestep", "def": "An alternative loop design that advances physics in equal steps (e.g. exactly 1/60 s) regardless of frame time, for perfectly repeatable simulation. This game uses a variable (clamped) timestep instead.", "lesson": "03-game-loop"},
+  {"term": "Hitch (frame spike)", "id": "hitch", "def": "A single frame that takes much longer than normal (e.g. 200 ms), felt as a stutter. Common causes: shader compilation, big texture uploads, garbage collection.", "lesson": "03-game-loop"}
+]

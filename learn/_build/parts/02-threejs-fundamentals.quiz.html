@@ -1,0 +1,70 @@
+<div class="quiz-q" data-correct="1">
+  <p class="prompt">The game creates its camera with <code>new THREE.PerspectiveCamera(68, innerWidth / innerHeight, 0.2, 16000)</code>. What do 0.2 and 16000 mean?</p>
+  <ul class="choices">
+    <li>The minimum and maximum zoom levels.</li>
+    <li>The near and far planes: only things between 0.2 and 16,000 units from the camera are drawn.</li>
+    <li>The camera's speed limits in units per second.</li>
+    <li>The horizontal and vertical field of view.</li>
+  </ul>
+  <div class="explain">The four arguments are vertical FOV (68°), aspect ratio, near plane and far plane. Anything closer than 0.2 or farther than 16,000 is clipped, and the ratio between them affects depth precision.</div>
+</div>
+<div class="quiz-q" data-correct="3">
+  <p class="prompt">Which direction is "forward" for ships in this game, and why does the missile cone get <code>rotateX(-Math.PI / 2)</code>?</p>
+  <ul class="choices">
+    <li>+Z; the rotation makes the cone point at the camera.</li>
+    <li>+Y; the rotation lays the cone flat for the radar.</li>
+    <li>+X; the rotation is needed for additive blending.</li>
+    <li>−Z; <code>ConeGeometry</code> points up (+Y) by default, and the rotation bakes it into pointing down −Z.</li>
+  </ul>
+  <div class="explain">Three.js cameras look down −Z and the game uses the same convention for ships and projectiles (<code>this._forward.set(0, 0, -1).applyQuaternion(…)</code>). Built-in shapes don't follow that convention, so they're rotated once at creation.</div>
+</div>
+<div class="quiz-q" data-correct="0">
+  <p class="prompt">Why is <code>MAT.tieRedGlow</code> a <code>MeshBasicMaterial</code> while <code>MAT.tieHull</code> is a <code>MeshStandardMaterial</code>?</p>
+  <ul class="choices">
+    <li>Basic materials ignore lights, so a glowing window looks equally bright from every side; the hull should be shaded by the sun and rim light.</li>
+    <li>Basic materials are the only ones that can be red.</li>
+    <li>Standard materials cannot be shared between meshes.</li>
+    <li>Basic materials are required for InstancedMesh.</li>
+  </ul>
+  <div class="explain"><code>MeshStandardMaterial</code> does physically based lighting (roughness, metalness, lights). <code>MeshBasicMaterial</code> just paints its colour, which is cheaper and perfect for things that emit light.</div>
+</div>
+<div class="quiz-q" data-correct="2">
+  <p class="prompt">Why does <code>LightPool</code> create its point lights once and "switch them off" with <code>intensity = 0</code> instead of adding and removing lights as explosions happen?</p>
+  <ul class="choices">
+    <li>Because <code>scene.remove</code> doesn't work on lights.</li>
+    <li>Because point lights cannot change colour after creation.</li>
+    <li>Because the number of lights is compiled into every lit material's shader; changing it forces recompiles, which cause a visible freeze.</li>
+    <li>Because intensity 0 makes the light cast shadows.</li>
+  </ul>
+  <div class="explain">Three.js builds lit shader programs with the light count baked in. Keeping the count constant means shaders compile once (at load, via <code>compileAsync</code>). That's also why hiding the model that holds <code>boostLight</code> on HIGH causes a one-time hitch.</div>
+</div>
+<div class="quiz-q" data-correct="1">
+  <p class="prompt">What is the difference between <code>playerRoot</code> and <code>playerModel</code>?</p>
+  <ul class="choices">
+    <li><code>playerRoot</code> is the cockpit camera; <code>playerModel</code> is the chase camera.</li>
+    <li><code>playerRoot</code> is the invisible "physics" transform used by flight, aiming and the camera; <code>playerModel</code> is its visible child that adds a cosmetic bank.</li>
+    <li>They are two copies of the X-Wing, one for each quality tier.</li>
+    <li><code>playerModel</code> holds the position and <code>playerRoot</code> holds the rotation.</li>
+  </ul>
+  <div class="explain">The model is a child of the root, so it follows the root automatically. Its extra roll (<code>playerModel.rotation.z = this.visualBank</code>) is purely visual and never affects gameplay.</div>
+</div>
+<div class="quiz-q" data-correct="3">
+  <p class="prompt">Why does <code>models.js</code> set <code>map.colorSpace = THREE.SRGBColorSpace</code> on the hull's colour texture but not on its bump map?</p>
+  <ul class="choices">
+    <li>Bump maps don't support colour spaces in Three.js r187.</li>
+    <li>It's an oversight; both should be sRGB.</li>
+    <li>sRGB makes the bump map render faster.</li>
+    <li>The colour map holds colours stored in sRGB that must be converted to linear for lighting; the bump map holds height data that must not be converted.</li>
+  </ul>
+  <div class="explain">Colour images (painted or photographed) are sRGB; data textures (bump, noise) are plain numbers. Same rule in <code>environment.js</code>: backdrops get <code>SRGBColorSpace</code>, sky-noise textures get <code>NoColorSpace</code>.</div>
+</div>
+<div class="quiz-q" data-correct="2">
+  <p class="prompt">You change <code>camera.fov</code> from 68 to 90 but the view doesn't change. What's missing?</p>
+  <ul class="choices">
+    <li><code>scene.add(camera)</code></li>
+    <li><code>renderer.setPixelRatio()</code></li>
+    <li><code>camera.updateProjectionMatrix()</code></li>
+    <li><code>camera.lookAt(0, 0, -1)</code></li>
+  </ul>
+  <div class="explain">FOV, aspect, near and far feed the projection matrix, which is only recomputed when you call <code>updateProjectionMatrix()</code>. The game does it in the resize handler and in <code>_updateCamera</code> when the FOV moved.</div>
+</div>

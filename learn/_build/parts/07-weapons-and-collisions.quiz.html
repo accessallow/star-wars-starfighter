@@ -1,0 +1,35 @@
+<div class="quiz-q" data-correct="1">
+  <p class="prompt">Why can't the X-Wing's laser beam suffer from tunnelling?</p>
+  <ul class="choices"><li>Because its bolts are slower than the TIEs' bolts</li><li>Because it is hitscan: each frame it casts a ray and hits the nearest sphere along it, so nothing travels between frames</li><li>Because it uses a swept segment test</li><li>Because enemies have a bigger hit radius</li></ul>
+  <div class="explain"><code>_updatePlayerBeams</code> never creates a moving bolt. It casts a ray with <code>_raySphereIntersect</code> against every TIE and asteroid and keeps the closest hit. With no travel there is no "jumping over" a target. The swept test belongs to the enemy bolts.</div>
+</div>
+<div class="quiz-q" data-correct="3">
+  <p class="prompt">A TIE bolt flies at 330 units/s and a slow frame lasts 0.05 s. The player's hit sphere has radius 3.6. Why does <code>_updateLasers</code> use <code>_distSqPointToSegment</code>?</p>
+  <ul class="choices"><li>Because square roots are forbidden in JavaScript</li><li>To make bolts curve toward the player</li><li>Because the instanced mesh needs segments</li><li>The bolt moves 16.5 units in that frame, more than the 7.2-unit sphere, so a point check could skip right over the player</li></ul>
+  <div class="explain">Step = speed × dt = 330 × 0.05 = 16.5 units, more than twice the sphere's diameter. Testing the segment from <code>prevPos</code> to <code>pos</code> catches every crossing, at any speed or frame rate.</div>
+</div>
+<div class="quiz-q" data-correct="0">
+  <p class="prompt">In <code>_raySphereIntersect</code>, the first root <code>t = -b - sqrt(disc)</code> is negative but <code>t2 = -b + sqrt(disc)</code> is positive. What does that mean?</p>
+  <ul class="choices"><li>The ray starts inside the sphere, so the function returns the exit distance t2</li><li>The ray misses the sphere</li><li>The sphere is entirely behind the ray</li><li>The direction vector was not normalised</li></ul>
+  <div class="explain">Entry behind the origin and exit ahead of it means the origin is inside. The function returns <code>t2</code>. A miss is a negative discriminant; a sphere fully behind gives two negative roots and returns −1.</div>
+</div>
+<div class="quiz-q" data-correct="2">
+  <p class="prompt">You have 20 shield and 100 hull, and a 30-damage hit lands (no Jedi invulnerability). What happens in <code>_damagePlayer</code>?</p>
+  <ul class="choices"><li>Shield goes to −10, hull unchanged</li><li>Hull drops by 30, shield unchanged</li><li>Shield drops to 0, hull drops by 10, and shield regeneration pauses for 3.6 s</li><li>The hit is ignored because shields were up</li></ul>
+  <div class="explain">The shield absorbs <code>min(shield, amount)</code> = 20; the leftover 10 goes to the hull. Every hit also sets <code>shieldRegenDelay = 3.6</code>, so the shield only starts recharging after 3.6 s without being hit.</div>
+</div>
+<div class="quiz-q" data-correct="1">
+  <p class="prompt">Why are all enemy bolts drawn with one <code>InstancedMesh</code> instead of one <code>Mesh</code> per bolt?</p>
+  <ul class="choices"><li>InstancedMesh does collision detection on the GPU</li><li>All bolts are drawn in a single draw call, and no Three.js objects are created or removed while bolts are fired</li><li>Because InstancedMesh supports more than 256 objects automatically</li><li>To make bolts glow</li></ul>
+  <div class="explain">An InstancedMesh draws many copies of one geometry with per-instance matrices in one draw call. Bolts are plain records; <code>_syncLaserInstances</code> writes their matrices into fixed slots. It is a pool: capacity is fixed at <code>ENEMY_LASER_CAPACITY</code> (256), and shots beyond that are dropped. Collision stays on the CPU.</div>
+</div>
+<div class="quiz-q" data-correct="3">
+  <p class="prompt">You fire a torpedo with lock progress at 0.4. What does it do?</p>
+  <ul class="choices"><li>Homes on the locked target at 195 units/s</li><li>Homes on the nearest enemy</li><li>Doesn't fire until the lock reaches 1.0</li><li>Flies straight ahead at its launch speed of 175 units/s</li></ul>
+  <div class="explain"><code>fireTorpedo</code> only sets <code>target</code> when <code>lockProgress &gt;= 0.6</code>. Without a target, <code>_updateTorpedoes</code> skips the homing block, which is also where the speed is set to 195, so the torpedo keeps its launch velocity of 175.</div>
+</div>
+<div class="quiz-q" data-correct="2">
+  <p class="prompt">What is odd about the <code>if (!remove &amp;&amp; l.isPlayer)</code> branch in <code>_updateLasers</code>?</p>
+  <ul class="choices"><li>It runs every frame for every enemy bolt</li><li>It tests player bolts against asteroids twice</li><li>It is dead code: the X-Wing now uses hitscan beams, so no laser record is ever created with <code>isPlayer: true</code></li><li>It makes player bolts tunnel</li></ul>
+  <div class="explain">The only place that pushes into <code>this.lasers</code> is <code>_fireEnemyLaser</code>, which sets <code>isPlayer: false</code>. The branch is a leftover from the old bolt-firing X-Wing and can never run.</div>
+</div>

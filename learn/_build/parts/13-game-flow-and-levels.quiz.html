@@ -1,0 +1,35 @@
+<div class="quiz-q" data-correct="2">
+  <p class="prompt">Your hull reaches 0. What is the value of <code>this.mode</code> during the next half second?</p>
+  <ul class="choices"><li><code>'gameover'</code></li><li><code>'paused'</code></li><li><code>'dying'</code></li><li>It stays <code>'playing'</code> until the overlay appears</li></ul>
+  <div class="explain"><code>_beginPlayerDeath</code> sets <code>mode = 'dying'</code> and <code>_deathTimer = 0.5</code>. Only when that timer runs out does <code>_animate</code> call <code>_gameOver()</code>, which switches to <code>'gameover'</code> and shows the overlay.</div>
+</div>
+<div class="quiz-q" data-correct="0">
+  <p class="prompt">Why does <code>resume()</code> set <code>this._lastTime = performance.now()</code>?</p>
+  <ul class="choices"><li>While paused, <code>_animate</code> returns early without updating <code>_lastTime</code>, so the first frame after resuming would otherwise compute a huge delta time</li><li>To restart the music from the beginning</li><li>To reset the wave timer</li><li>Because <code>requestAnimationFrame</code> stops while paused</li></ul>
+  <div class="explain">The paused branch of <code>_animate</code> returns before the line that updates <code>_lastTime</code>. Resetting it on resume makes the next <code>dt</code> a normal frame. (The <code>Math.min(0.05, …)</code> clamp is a second safety net.) <code>requestAnimationFrame</code> keeps running while paused.</div>
+</div>
+<div class="quiz-q" data-correct="3">
+  <p class="prompt">After you press CONTINUE, why can't a nearby TIE kill you instantly?</p>
+  <ul class="choices"><li>All enemies are deleted and the wave restarts</li><li>The game switches to <code>'paused'</code> for 2.5 s</li><li>Enemy damage is halved for the rest of the wave</li><li>A 2.5 s <code>continueGraceTimer</code> makes <code>_damagePlayer</code> ignore hits, enemy fire is cleared, and TIEs within 75 units are pushed out to 85</li></ul>
+  <div class="explain"><code>continueGame</code> keeps the remaining enemies but clears bolts and missiles, repositions close TIEs, and sets <code>continueGraceTimer = 2.5</code>; <code>_damagePlayer</code>'s guard returns early while it is above zero.</div>
+</div>
+<div class="quiz-q" data-correct="1">
+  <p class="prompt">At which point of the hyperspace warp does <code>_spawnWave(this.wave + 1)</code> normally run?</p>
+  <ul class="choices"><li>Immediately when the last enemy dies</li><li>At 86% progress, on the exit flash, with enemies starting small and scaling up</li><li>At 50% progress, together with the sector swap</li><li>After the warp ends, when <code>awaitingNextWave</code> counts down</li></ul>
+  <div class="explain">The sector is swapped at 0.5 (<code>_relocateSector</code>), but the new wave spawns at 0.86 so you "drop into" the fight. The <code>awaitingNextWave</code> branch is dead code: nothing ever sets it to <code>true</code>.</div>
+</div>
+<div class="quiz-q" data-correct="2">
+  <p class="prompt">What does the warp do if the next sector's background image isn't loaded yet?</p>
+  <ul class="choices"><li>It aborts the jump and stays in the old sector</li><li>It shows a loading screen</li><li>It pins <code>warpElapsed</code> at 70% of the duration, so you stay in the tunnel until the backdrop is ready</li><li>It spawns the next wave in front of a black sky</li></ul>
+  <div class="explain"><code>_updateHyperspace</code> checks <code>env.isCurrentBackdropReady()</code> once <code>warpElapsed</code> reaches <code>warpDuration * 0.70</code> and holds it there. The tunnel hides the wait, a classic way to mask loading.</div>
+</div>
+<div class="quiz-q" data-correct="0">
+  <p class="prompt">How are Jedi Blast charges earned?</p>
+  <ul class="choices"><li>One charge when you clear waves 5, 10, 15…, up to a maximum of 3</li><li>One charge per 10 kills</li><li>They drop as a fourth power-up type</li><li>You start every mission with 3</li></ul>
+  <div class="explain">The wave-clear check grants a charge when <code>this.wave % 5 === 0</code>, remembering <code>_lastJediGrantWave</code> so it pays out once, and only if <code>jediBlasts &lt; MAX_JEDI_BLASTS</code> (3). <code>startNewGame</code> sets charges to 0.</div>
+</div>
+<div class="quiz-q" data-correct="3">
+  <p class="prompt">Where is the high score stored, and when is it written?</p>
+  <ul class="choices"><li>In a cookie, only when you start a new mission</li><li>In a JSON file in <code>assets/</code></li><li>In memory only; it's lost on reload</li><li>In <code>localStorage</code>, written in <code>_gameOver</code> and also in <code>_destroyEnemy</code> whenever a kill beats the record</li></ul>
+  <div class="explain">The key is <code>HIGHSCORE_KEY = 'sw_rogue_starfighter_highscore'</code>. It's read once in the constructor and written in both places. Writing on every record kill works but is more often than needed.</div>
+</div>

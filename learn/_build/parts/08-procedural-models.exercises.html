@@ -1,0 +1,89 @@
+<article class="exercise" data-level="easy">
+  <h3>Repaint the X-Wing</h3>
+  <p>Give the X-Wing your own squadron colours: a pale yellow hull and blue stripes (or anything you like). Where: the hull paint call {{ref:src/models.js|find=const hullTex = paintPanelTexture(}} and the stripe material {{ref:src/models.js|find=rebelRed: new THREE.MeshStandardMaterial({|nth=2}}.</p>
+  <details class="hint"><summary>Hint 1</summary><p><code>paintPanelTexture(baseHex, lightHex, darkHex, sootAlpha)</code> takes three CSS colours: the base panel colour, a lighter one and a darker one for variation.</p></details>
+  <details class="hint"><summary>Hint 2</summary><p>The red stripes don't use the texture. They use <code>XMAT.rebelRed</code>, created inside <code>getXWingAssets</code>. Change its <code>color</code>.</p></details>
+  <details class="solution"><summary>Show solution</summary>
+    <p>In <code>getXWingAssets</code>:</p>
+    <pre class="code" data-lang="js">const hullTex = paintPanelTexture('#efe6b8', '#f6efcc', '#d8cd9c', 0.14);
+// …
+rebelRed: new THREE.MeshStandardMaterial({
+  color: 0x2a5bd7, // was 0xc22a24
+  roughness: 0.45,
+  metalness: 0.24
+}),</pre>
+    <p>Reload the page: the menu shows the repainted ship straight away. Keep the light/dark colours close to the base so the panels stay subtle.</p>
+  </details>
+</article>
+
+<article class="exercise" data-level="easy">
+  <h3>Wider attack S-foils</h3>
+  <p>Make the wings open into a more dramatic X in combat (0.4 rad instead of 0.27). Where: {{ref:src/game.js|find=const ATTACK_WING_ANGLES}}.</p>
+  <details class="hint"><summary>Hint</summary><p>The array holds one angle per wing, in the same order as <code>wingConfigs</code> in <code>models.js</code>. The signs alternate so the wings spread apart.</p></details>
+  <details class="solution"><summary>Show solution</summary>
+    <pre class="code" data-lang="js">const ATTACK_WING_ANGLES = [0.4, -0.4, -0.4, 0.4];</pre>
+    <p>For a consistent first frame, also change the starting angle in <code>wingConfigs</code> (the <code>angle: 0.27</code> values in <code>models.js</code>). Start a game and the wings now spread wider in combat, then tuck to 0.16 when you boost. Flip a sign and one wing folds the "wrong" way, which shows what the sign means.</p>
+  </details>
+</article>
+
+<article class="exercise" data-level="medium">
+  <h3>Add a new TIE variant: the "striker"</h3>
+  <p>Create a fifth enemy look: a central pod with two short, flat horizontal wings (like the TIE Striker). It should spawn in the late-game "IMPERIAL ARMADA" waves. Where: the variant branches in {{ref:src/models.js|symbol=buildTieTemplate}}, the enemy stats {{ref:src/game.js|find=const ENEMY_SPECS = {}}, the wave plan {{ref:src/game.js|find=this.waveLabel = 'IMPERIAL ARMADA';}} and the shader prewarm list {{ref:src/game.js|find=for (const v of ['fighter', 'interceptor', 'bomber', 'vader']) warm.add(createTieShip(v));}}.</p>
+  <details class="hint"><summary>Hint 1</summary><p>The non-bomber branch already builds the pod, viewport and pylon. Add an <code>else if (variant === 'striker')</code> next to <code>'interceptor'</code> and <code>'vader'</code> that adds two wide, thin <code>BoxGeometry</code> wings using <code>MAT.tieSolar</code>, plus two muzzle <code>Object3D</code>s pushed into <code>muzzleOffsets</code>.</p></details>
+  <details class="hint"><summary>Hint 2</summary><p><code>_spawnWave</code> reads <code>ENEMY_SPECS[variant]</code>, so the new variant needs an entry there (copy <code>fighter</code>'s and change the label). Add <code>'striker'</code> to the prewarm list so its template is built under the menu, not mid-fight.</p></details>
+  <details class="solution"><summary>Show solution</summary>
+    <p>In <code>buildTieTemplate</code>, before the final <code>else</code> (classic fighter):</p>
+    <pre class="code" data-lang="js">} else if (variant === 'striker') {
+  [-1, 1].forEach((side) =&gt; {
+    const wing = new THREE.Mesh(new THREE.BoxGeometry(3.6, 0.14, 2.4), MAT.tieSolar);
+    wing.position.set(side * 3.9, 0, 0.2);
+    root.add(wing);
+    const edge = new THREE.Mesh(new THREE.BoxGeometry(3.7, 0.2, 0.18), MAT.tieHull);
+    edge.position.set(side * 3.9, 0, -1.0);
+    root.add(edge);
+    const m = new THREE.Object3D();
+    m.position.set(side * 5.2, 0, -1.4);
+    root.add(m);
+    muzzleOffsets.push(m);
+  });
+}</pre>
+    <p>In <code>game.js</code>:</p>
+    <pre class="code" data-lang="js">const ENEMY_SPECS = {
+  // …existing variants…
+  striker: { label: 'TIE STRIKER', hp: 45, speed: 26, turnRate: 1.1, fireRate: 1.6, score: 180, hitRadius: 5.2, damage: 10 },
+};
+// in _spawnWave's "else" (IMPERIAL ARMADA) branch:
+if (r &lt; 0.35) plan.push('fighter');
+else if (r &lt; 0.6) plan.push('striker');
+else if (r &lt; 0.85) plan.push('interceptor');
+else plan.push('bomber');
+// in _prewarmShaders:
+for (const v of ['fighter', 'interceptor', 'bomber', 'vader', 'striker']) warm.add(createTieShip(v));</pre>
+    <p>The stats object has the same fields as <code>ENEMY_SPECS.fighter</code>. To check the result quickly, temporarily push <code>'striker'</code> into the wave-1 plan. Open <code>?perf</code>: each striker should add only ~4 draw calls because the template is merged once.</p>
+  </details>
+</article>
+
+<article class="exercise" data-level="hard">
+  <h3>Make R2-D2's dome spin</h3>
+  <p>Make the astromech's head turn slowly while you fly, and look around faster when you take damage. Right now it can't move at all: its meshes are merged into the body. Where: {{ref:src/models.js|find=const r2Group = new THREE.Group();}}, the merge step {{ref:src/models.js|find=for (const pivot of wings) mergeStaticMeshes(pivot);}} and the player update {{ref:src/game.js|find=const wingAngles = isBoosting ? BOOST_WING_ANGLES : ATTACK_WING_ANGLES;}}.</p>
+  <details class="hint"><summary>Hint 1</summary><p>Flag <code>r2Group.userData.mergeBoundary = true</code> so the body merge skips it, then call <code>mergeStaticMeshes(r2Group)</code> yourself (just like the wing pivots), so the head still costs only a few draw calls.</p></details>
+  <details class="hint"><summary>Hint 2</summary><p>Expose it to the game: add <code>r2Head: r2Group</code> to the <code>root.userData</code> object. Then in <code>_updatePlayer</code> rotate it around Y with <code>dt</code>. The socket ring is inside the group too. That's fine, since it's round.</p></details>
+  <details class="solution"><summary>Show solution</summary>
+    <pre class="code" data-lang="js">// models.js, right after creating r2Group:
+r2Group.userData.mergeBoundary = true;
+// …at the merge step:
+for (const pivot of wings) mergeStaticMeshes(pivot);
+mergeStaticMeshes(r2Group);
+mergeStaticMeshes(root);
+// …in root.userData:
+root.userData = { wings, engineFlames, muzzleOffsets, boostLight, r2Head: r2Group, /* … */ };
+
+// game.js, in _updatePlayer after the wing loop:
+const r2 = this.playerModel.userData.r2Head;
+if (r2) {
+  const lookSpeed = this.shieldRegenDelay &gt; 0 ? 4.0 : 0.6; // looks around nervously after a hit
+  r2.rotation.y += lookSpeed * dt;
+}</pre>
+    <p>Check in chase view: the blue cap and the dark "eye" box now turn. Open <code>?perf</code>: the X-Wing should cost just 1 extra draw call. R2's silver, blue and lens buckets simply move from the body to the head, and only the gunmetal socket adds a new merged mesh. Forget the explicit <code>mergeStaticMeshes(r2Group)</code> and the head stays as 5 separate meshes (+2 overall). That's the trade-off between animation and batching.</p>
+  </details>
+</article>

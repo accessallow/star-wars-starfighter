@@ -1,0 +1,94 @@
+<article class="exercise" data-level="easy">
+  <h3>Green-glowing TIE windows</h3>
+  <p>Goal: make every TIE's red cockpit rim, thrusters and accent strips glow Imperial-experiment green. Where: the
+  shared material table {{ref:src/models.js|find=tieRedGlow: new THREE.MeshBasicMaterial(}}.</p>
+  <details class="hint"><summary>Hint 1</summary><p>All TIE variants use the same <code>MAT.tieRedGlow</code> object, so one change affects them all: that's material sharing working for you.</p></details>
+  <details class="hint"><summary>Hint 2</summary><p>Colours are hex numbers <code>0xRRGGBB</code>. It's a <code>MeshBasicMaterial</code>, so lighting won't change how it looks.</p></details>
+  <details class="solution"><summary>Show solution</summary>
+    <pre class="code" data-lang="js">
+tieRedGlow: new THREE.MeshBasicMaterial({ color: 0x3cff6a }),
+</pre>
+    <p>How to verify: reload and look at the menu or wave 1. Every TIE's viewport ring and thrusters are green.
+    (The name <code>tieRedGlow</code> is now a lie: renaming it everywhere it's used is a nice extra step.)</p>
+  </details>
+</article>
+
+<article class="exercise" data-level="easy">
+  <h3>A wider (or narrower) field of view</h3>
+  <p>Goal: make the chase view feel faster by widening the base FOV, then compare with a narrow, telephoto feel.
+  Where: {{ref:src/game.js|find=targetFov = 66 + speedRatio * 18;}} in <code>_updateCamera</code> (the constructor's
+  68 is only the starting value; this line takes over every frame).</p>
+  <details class="hint"><summary>Hint 1</summary><p><code>66</code> is the FOV at minimum speed; <code>+ speedRatio * 18</code> adds up to 18° at full boost.</p></details>
+  <details class="hint"><summary>Hint 2</summary><p>You don't need to call <code>updateProjectionMatrix()</code> yourself: a few lines below, the game does it whenever the FOV changed.</p></details>
+  <details class="solution"><summary>Show solution</summary>
+    <pre class="code" data-lang="js">
+targetFov = 78 + speedRatio * 24;   // wider: more sense of speed, more distortion at the edges
+// or
+targetFov = 50 + speedRatio * 10;   // narrow: enemies look bigger, harder to keep track of
+</pre>
+    <p>How to verify: fly and boost (<kbd>Shift</kbd>). Wide FOV stretches the stars at the edges; narrow makes the
+    TIEs look larger and the radar more important.</p>
+  </details>
+</article>
+
+<article class="exercise" data-level="medium">
+  <h3>Fix the cockpit-view shader hitch</h3>
+  <p>Goal: on the HIGH tier, the X-Wing's <code>boostLight</code> is a child of <code>playerModel</code>, which
+  <code>toggleCamera</code> hides, so the scene's point-light count changes and lit shaders recompile. Re-parent the
+  light so it stays in the visible scene graph whatever the camera mode. Where: the light is created at
+  {{ref:src/models.js|find=boostLight = new THREE.PointLight(0x44d8ff, 0, 22);}}; the model is created and attached at
+  {{ref:src/game.js|find=this.playerModel = createXWing}}.</p>
+  <details class="hint"><summary>Hint 1</summary><p><code>createXWing</code> exposes the light as <code>root.userData.boostLight</code> (it may be <code>null</code> on lower tiers).</p></details>
+  <details class="hint"><summary>Hint 2</summary><p><code>parent.add(child)</code> automatically removes the child from its previous parent. The light's closures in <code>setLaserBoostGlow</code> keep working because they hold a reference to the same light object.</p></details>
+  <details class="solution"><summary>Show solution</summary>
+    <p>In the constructor, right after <code>this.playerRoot.add(this.playerModel);</code>:</p>
+    <pre class="code" data-lang="js">
+const boostLight = this.playerModel.userData.boostLight;
+if (boostLight) this.playerRoot.add(boostLight); // stays visible when the model is hidden
+</pre>
+    <p>How to verify: force the HIGH tier with <code>?quality=high</code> in the URL, add <code>&amp;perf</code> to see
+    the perf overlay (it shows <code>prog</code>, the number of compiled shader programs). Start a game and press
+    <kbd>C</kbd>. Before the fix, <code>prog</code> jumps up on the first switch; after it, it stays the same. The
+    laser-boost glow still lights the hull in chase view.</p>
+  </details>
+</article>
+
+<article class="exercise" data-level="hard">
+  <h3>Add a cinematic side camera</h3>
+  <p>Goal: make <kbd>C</kbd> cycle through three camera modes: <code>chase</code> → <code>cockpit</code> →
+  <code>side</code>, where <code>side</code> watches the X-Wing from its right wing, like a wingman's view. Where:
+  {{ref:src/game.js|symbol=toggleCamera}}, the camera code in {{ref:src/game.js|symbol=_updateCamera}}, and the two
+  places that restore model visibility when a game starts or continues
+  ({{ref:src/game.js|find=this.playerModel.visible = this.cameraMode === 'chase';|nth=2}} and the one after it).</p>
+  <details class="hint"><summary>Hint 1</summary><p>The model must be visible in every mode except <code>cockpit</code>: replace <code>=== 'chase'</code> with <code>!== 'cockpit'</code> wherever <code>playerModel.visible</code> is set from the mode.</p></details>
+  <details class="hint"><summary>Hint 2</summary><p>In <code>_updateCamera</code>, add a branch next to the cockpit one. Build an offset in the ship's <em>local</em> space (e.g. 22 units to the right, a bit up), rotate it with <code>applyQuaternion(this.playerRoot.quaternion)</code>, add the ship's position, then <code>lookAt</code> the ship.</p></details>
+  <details class="hint"><summary>Hint 3</summary><p>Set <code>camera.up</code> from the ship's up vector (as the chase branch does) so the horizon rolls with the ship. Reset <code>this._camOffsetValid = false</code> when switching, so the chase camera doesn't glide in from the side.</p></details>
+  <details class="solution"><summary>Show solution</summary>
+    <pre class="code" data-lang="js">
+toggleCamera() {
+  const order = ['chase', 'cockpit', 'side'];
+  this.cameraMode = order[(order.indexOf(this.cameraMode) + 1) % order.length];
+  this.playerModel.visible = this.cameraMode !== 'cockpit';
+  this.cockpit.setVisible(this.cameraMode === 'cockpit');
+  this._camOffsetValid = false;
+  const btn = document.getElementById('btn-camera');
+  if (btn) btn.textContent = `CAM: ${this.cameraMode.toUpperCase()}`;
+}
+
+// _updateCamera: insert between the cockpit branch and the chase `else`
+} else if (this.cameraMode === 'side' &amp;&amp; this.mode !== 'dying') {
+  const off = this._camTargetPos.set(22, 4, -6).applyQuaternion(this.playerRoot.quaternion);
+  this.camera.position.copy(this.playerRoot.position).add(off);
+  this.camera.up.copy(this._up).applyQuaternion(this.playerRoot.quaternion);
+  this.camera.lookAt(this.playerRoot.position);
+} else {
+  // ...existing chase camera...
+
+// startNewGame and continueGame:
+this.playerModel.visible = this.cameraMode !== 'cockpit';
+</pre>
+    <p>How to verify: press <kbd>C</kbd> three times and you're back in chase. In side view the X-Wing stays centred,
+    banking visibly, while the world streams past. Note the HUD reticle no longer lines up with where you shoot:
+    that's why real games keep the gameplay camera behind the ship.</p>
+  </details>
+</article>

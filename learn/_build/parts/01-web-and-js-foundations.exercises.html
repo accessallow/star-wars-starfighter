@@ -1,0 +1,128 @@
+<article class="exercise" data-level="easy">
+  <h3>Stop keys from sticking after alt-tab</h3>
+  <p>Goal: if the window loses focus while you hold <kbd>A</kbd>, the X-Wing keeps turning forever, because the
+  <code>keyup</code> never arrives. Clear the held keys (and the mouse buttons) when the window loses focus.
+  Where: {{ref:src/game.js|symbol=_bindEvents}}, next to the <code>keyup</code> listener at {{ref:src/game.js|find=this.keys.delete(e.code);}}.</p>
+  <details class="hint"><summary>Hint 1</summary><p>The window fires a <code>blur</code> event when it loses focus.</p></details>
+  <details class="hint"><summary>Hint 2</summary><p><code>this.keys</code> is a <code>Set</code>; Sets have a <code>clear()</code> method. Use an arrow function so <code>this</code> is still the game.</p></details>
+  <details class="solution"><summary>Show solution</summary>
+    <p>Add this inside <code>_bindEvents</code>:</p>
+    <pre class="code" data-lang="js">
+window.addEventListener('blur', () =&gt; {
+  this.keys.clear();
+  this.mouseDownLeft = false;
+  this.mouseDownRight = false;
+});
+</pre>
+    <p>How to verify: start a game, hold <kbd>A</kbd>, press <kbd>Alt</kbd>+<kbd>Tab</kbd> to another window, release
+    <kbd>A</kbd>, come back. Before the change the ship is still turning; after it, it flies straight.</p>
+  </details>
+</article>
+
+<article class="exercise" data-level="easy">
+  <h3>Make the high-score storage crash-proof</h3>
+  <p>Goal: <code>game.js</code> touches <code>localStorage</code> without <code>try/catch</code>, so a browser that
+  blocks storage stops the constructor. Make reading and writing the high score safe, the way
+  <code>quality.js</code> already does. Where: {{ref:src/game.js|find=this.highScore = Number(localStorage.getItem(HIGHSCORE_KEY) || 0);}},
+  plus the two <code>localStorage.setItem(HIGHSCORE_KEY, …)</code> calls in <code>_gameOver</code> and <code>_destroyEnemy</code>.
+  Compare with {{ref:src/quality.js|symbol=getQualityPreference}}.</p>
+  <details class="hint"><summary>Hint 1</summary><p>Write two small module-level helper functions near <code>HIGHSCORE_KEY</code> at the top of <code>game.js</code>, and call them in the three places.</p></details>
+  <details class="hint"><summary>Hint 2</summary><p>An empty <code>catch {}</code> (no variable) is valid modern JavaScript, as used in <code>quality.js</code>.</p></details>
+  <details class="solution"><summary>Show solution</summary>
+    <pre class="code" data-lang="js">
+// near the top of src/game.js
+function loadHighScore() {
+  try { return Number(localStorage.getItem(HIGHSCORE_KEY) || 0); } catch { return 0; }
+}
+function saveHighScore(value) {
+  try { localStorage.setItem(HIGHSCORE_KEY, String(value)); } catch { /* storage blocked */ }
+}
+
+// constructor
+this.highScore = loadHighScore();
+
+// _gameOver and _destroyEnemy
+saveHighScore(this.highScore);
+</pre>
+    <p>How to verify: the game must behave exactly as before (high score still saved: check DevTools → Application →
+    Local Storage). To test the failure path, temporarily make <code>loadHighScore</code> start with
+    <code>throw new Error('blocked');</code> inside the <code>try</code>: the game should still start, with a high
+    score of 0.</p>
+  </details>
+</article>
+
+<article class="exercise" data-level="medium">
+  <h3>Remember your best wave</h3>
+  <p>Goal: besides the high score, store the furthest wave ever reached and show it on the game-over screen as
+  e.g. <code>7 (best 9)</code>. Where: the high-score logic in {{ref:src/game.js|symbol=_gameOver}} and the
+  <code>final-wave</code> element it fills ({{ref:src/game.js|find=document.getElementById('final-wave').textContent}}).</p>
+  <details class="hint"><summary>Hint 1</summary><p>Add a second key constant next to <code>HIGHSCORE_KEY</code>, e.g. <code>const BEST_WAVE_KEY = 'sw_rogue_starfighter_bestwave';</code>. Remember localStorage stores strings.</p></details>
+  <details class="hint"><summary>Hint 2</summary><p>A template literal builds the label: <code>`${this.wave} (best ${best})`</code>.</p></details>
+  <details class="solution"><summary>Show solution</summary>
+    <pre class="code" data-lang="js">
+const BEST_WAVE_KEY = 'sw_rogue_starfighter_bestwave';   // top of game.js
+
+// in _gameOver, replacing the final-wave line:
+let best = Number(localStorage.getItem(BEST_WAVE_KEY) || 0);
+if (this.wave &gt; best) {
+  best = this.wave;
+  localStorage.setItem(BEST_WAVE_KEY, String(best));
+}
+document.getElementById('final-wave').textContent = `${this.wave} (best ${best})`;
+</pre>
+    <p>How to verify: die on wave 1, the screen shows <code>1 (best 1)</code>. Reach wave 2, die: <code>2 (best 2)</code>.
+    Reload and die on wave 1: <code>1 (best 2)</code>.</p>
+  </details>
+</article>
+
+<article class="exercise" data-level="hard">
+  <h3>Allocation-free enemy lasers (without bringing the bug back)</h3>
+  <p>Goal: <code>_fireEnemyLaser</code> still allocates a new <code>Vector3</code> (<code>startPos</code>), a new
+  <code>Quaternion</code>, a cloned velocity and a new object literal for every shot. Recycle laser records
+  through a pool instead, so firing creates no garbage, while making sure no two live bolts ever share a vector.
+  Where: {{ref:src/game.js|symbol=_fireEnemyLaser}}, removal in {{ref:src/game.js|find=this.lasers.splice(i, 1);}}
+  and {{ref:src/game.js|symbol=_clearLasers}}.</p>
+  <details class="hint"><summary>Hint 1</summary><p>Give every pooled record its <em>own</em> <code>pos</code>, <code>quat</code> and <code>vel</code>, created once. When firing, <code>copy</code> values into them; never assign a scratch vector to them.</p></details>
+  <details class="hint"><summary>Hint 2</summary><p>Every place a laser leaves <code>this.lasers</code> must hand its record back to the pool: the <code>splice</code> in <code>_updateLasers</code>, and <code>_clearLasers</code> (which empties the whole array).</p></details>
+  <details class="hint"><summary>Hint 3</summary><p>Only take a record from the pool <em>after</em> the <code>ENEMY_LASER_CAPACITY</code> check, so an early <code>return</code> can't lose one. The muzzle position can live in a dedicated scratch vector until then, because <code>spawnFlash</code> only reads its numbers.</p></details>
+  <details class="solution"><summary>Show solution</summary>
+    <pre class="code" data-lang="js">
+// constructor
+this._laserPool = [];
+this._muzzleTmp = new THREE.Vector3();
+
+// _fireEnemyLaser: replace `const startPos = new THREE.Vector3();` with
+const startPos = this._muzzleTmp;   // scratch: only read until we copy it below
+// ... unchanged aiming code ...
+if (this.lasers.length &gt;= ENEMY_LASER_CAPACITY) return;
+const dir = leadPos.sub(startPos).normalize();
+const l = this._laserPool.pop() ||
+  { pos: new THREE.Vector3(), quat: new THREE.Quaternion(), vel: new THREE.Vector3() };
+l.pos.copy(startPos);                              // own copy, not the scratch vector
+l.quat.setFromUnitVectors(this._zNeg, dir);
+l.vel.copy(dir).multiplyScalar(lSpeed);            // own copy: the bug fix, pooled
+l.isPlayer = false;
+l.harmless = !onScreen;
+l.damage = enemy.damage * ENEMY_LASER_DAMAGE_SCALE;
+l.life = 2.2;
+this.vfx.spawnFlash(startPos, 0x5cff7a, 4.2, 0.09);
+this.lasers.push(l);
+
+// _updateLasers
+if (remove) {
+  this._laserPool.push(l);
+  this.lasers.splice(i, 1);
+}
+
+// _clearLasers
+_clearLasers() {
+  for (const l of this.lasers) this._laserPool.push(l);
+  this.lasers.length = 0;
+  this.enemyLaserMesh.count = 0;
+}
+</pre>
+    <p>How to verify: play to wave 3+. Bolts must still fly straight at you and hit (if they curve away, some record
+    is sharing a vector). In the console, <code>starfighter._laserPool.length</code> should settle at a stable size
+    instead of growing forever.</p>
+  </details>
+</article>

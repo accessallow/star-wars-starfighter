@@ -1,0 +1,106 @@
+<article class="exercise" data-level="easy">
+  <h3>Make TIEs spawn facing you</h3>
+  <p>TIEs currently spawn tail-first because <code>Object3D.lookAt</code> aims an object's +Z axis at the target, while TIEs fly along −Z.
+  Fix it with one line so every TIE starts nose-on. Where: {{ref:src/game.js|find=mesh.lookAt(this.playerRoot.position);}}</p>
+  <details class="hint"><summary>Hint 1</summary><p>You don't need to change <code>lookAt</code>; you can rotate the ship afterwards.</p></details>
+  <details class="hint"><summary>Hint 2</summary><p>Turning half a circle around the ship's own vertical axis swaps +Z and −Z. <code>Object3D</code> has a method for rotating around a local axis.</p></details>
+  <details class="solution"><summary>Show solution</summary>
+    <p>Add <code>rotateY(Math.PI)</code> right after the <code>lookAt</code> call:</p>
+    <pre class="code" data-lang="js">mesh.lookAt(this.playerRoot.position);
+mesh.rotateY(Math.PI); // TIE noses are -Z; lookAt points +Z at the target</pre>
+    <p>Verify: start a game and watch the first wave closely (cockpit view helps). The TIEs should come straight at you and start firing
+    a second or so earlier than before, instead of first flying away and swinging around. Wave 1 will feel a little harder.</p>
+  </details>
+</article>
+
+<article class="exercise" data-level="easy">
+  <h3>Redesign the first two waves</h3>
+  <p>Make wave 1 a gentler 3-fighter patrol and give wave 2 a single bomber as a "mini-boss" in addition to its current ships.
+  Where: {{ref:src/game.js|find=if (waveNum === 1) {}}</p>
+  <details class="hint"><summary>Hint 1</summary><p>Each wave pushes variant names (<code>'fighter'</code>, <code>'interceptor'</code>, <code>'bomber'</code>, <code>'vader'</code>) into <code>plan</code>. Loop counts decide how many.</p></details>
+  <details class="hint"><summary>Hint 2</summary><p>The spawn code spreads ships around you based on their index in <code>plan</code>, so you don't need to touch positions.</p></details>
+  <details class="solution"><summary>Show solution</summary>
+    <pre class="code" data-lang="js">if (waveNum === 1) {
+  this.waveLabel = 'TIE PATROL';
+  for (let i = 0; i &lt; 3; i++) plan.push('fighter');
+} else if (waveNum === 2) {
+  this.waveLabel = 'INTERCEPTOR SQUADRON';
+  for (let i = 0; i &lt; 4; i++) plan.push('fighter');
+  for (let i = 0; i &lt; 3; i++) plan.push('interceptor');
+  plan.push('bomber');
+}</pre>
+    <p>Verify: wave 1's banner appears and the radar shows three contacts. In wave 2 a bomber appears and circles at long range
+    (bombers only start firing missiles from wave 4, so this one only shoots lasers). Bombers and Vader always drop a power-up when killed.</p>
+  </details>
+</article>
+
+<article class="exercise" data-level="medium">
+  <h3>Add a new enemy variant: the "ace"</h3>
+  <p>Add a fifth variant called <code>'ace'</code>: an elite TIE with 120 hp, speed 32, turnRate 1.6, fireRate 0.8, score 700, hitRadius 5.0,
+  damage 14, label <code>'TIE ACE'</code>. It should use the interceptor model, flank like an interceptor, and dodge torpedoes like one.
+  Add one ace to wave 3. Where: {{ref:src/game.js|symbol=ENEMY_SPECS}}, {{ref:src/game.js|find=const mesh = createTieShip(variant);}} and the
+  role branches in {{ref:src/game.js|find=// Wide pincer flankers}}</p>
+  <details class="hint"><summary>Hint 1</summary><p>Start with the data: add an <code>ace</code> entry to <code>ENEMY_SPECS</code>. <code>_spawnWave</code> reads all stats from there.</p></details>
+  <details class="hint"><summary>Hint 2</summary><p><code>createTieShip</code> builds models per variant name. An unknown name would fall back to the fighter look (and build a new template), so pass <code>'interceptor'</code> for aces.</p></details>
+  <details class="hint"><summary>Hint 3</summary><p>Search <code>_updateEnemies</code> for <code>e.variant === 'interceptor'</code>. There are three spots: the torpedo dodge, the flanking role, and the burst fire. Add <code>|| e.variant === 'ace'</code> where you want the ace to behave like an interceptor.</p></details>
+  <details class="solution"><summary>Show solution</summary>
+    <p>1. Data, inside <code>ENEMY_SPECS</code>:</p>
+    <pre class="code" data-lang="js">ace: {
+  label: 'TIE ACE',
+  hp: 120,
+  speed: 32,
+  turnRate: 1.6,
+  fireRate: 0.8,
+  score: 700,
+  hitRadius: 5.0,
+  damage: 14
+}</pre>
+    <p>2. Model, in <code>_spawnWave</code>:</p>
+    <pre class="code" data-lang="js">const mesh = createTieShip(variant === 'ace' ? 'interceptor' : variant);</pre>
+    <p>3. Wave 3 plan: add <code>plan.push('ace');</code> after the bombers.</p>
+    <p>4. Behaviour, in <code>_updateEnemies</code>, extend the interceptor checks:</p>
+    <pre class="code" data-lang="js">// torpedo / lock dodge
+if (this.wave &gt;= 2 &amp;&amp; (e.variant === 'interceptor' || e.variant === 'vader' || e.variant === 'ace') &amp;&amp; e.torpEvadeCooldown &lt;= 0) {
+// role
+} else if (e.variant === 'interceptor' || e.variant === 'vader' || e.variant === 'ace') {
+// bursts
+if (((e.variant === 'interceptor' || e.variant === 'ace') &amp;&amp; this.wave &gt;= 3) || (e.variant === 'vader' &amp;&amp; this.wave &gt;= 4)) {</pre>
+    <p>Mind the parentheses in the burst line: the extra pair keeps the <code>||</code> between the two variant names from mixing with the outer <code>||</code>.</p>
+    <p>Verify: in wave 3 the HUD target box shows "TIE ACE" for one ship, it takes noticeably longer to kill than an interceptor, it
+    jinks away when you hold a lock on it, and killing it adds 700 to your score. Optional polish: give aces a 1.5× explosion in
+    <code>_destroyEnemy</code> and a guaranteed power-up drop.</p>
+  </details>
+</article>
+
+<article class="exercise" data-level="hard">
+  <h3>Bombers fire three-bolt spread shots</h3>
+  <p>Make TIE bombers fire a fan of three bolts (one straight, one about 4° left, one about 4° right) instead of a single bolt.
+  Keep the fairness rule working for every bolt. Where: {{ref:src/game.js|symbol=_fireEnemyLaser}} and the firing code in
+  {{ref:src/game.js|find=// Fire green TIE lasers}}</p>
+  <details class="hint"><summary>Hint 1</summary><p>Give <code>_fireEnemyLaser</code> an optional second parameter, an angle offset in radians, defaulting to 0, so every existing call keeps working.</p></details>
+  <details class="hint"><summary>Hint 2</summary><p>After <code>dir</code> is computed and normalised, you can rotate it around the world up axis with <code>dir.applyAxisAngle(this._up, offset)</code>. Do it <em>before</em> the quaternion is built, so the bolt mesh points the way it flies.</p></details>
+  <details class="hint"><summary>Hint 3</summary><p>In <code>_updateEnemies</code>, where the normal shot is fired, branch on <code>e.variant === 'bomber'</code> and call the function three times. <code>toPlayerNorm</code> and <code>dist</code> are not stored in <code>_tmpVec</code>, so calling <code>_fireEnemyLaser</code> repeatedly is safe.</p></details>
+  <details class="solution"><summary>Show solution</summary>
+    <pre class="code" data-lang="js">_fireEnemyLaser(enemy, yawOffset = 0) {
+  // ... unchanged until dir is computed ...
+  const dir = leadPos.sub(startPos).normalize();
+  if (yawOffset !== 0) dir.applyAxisAngle(this._up, yawOffset);
+  const quat = new THREE.Quaternion().setFromUnitVectors(this._zNeg, dir);
+  // ... rest unchanged (vel: dir.clone()... keeps each bolt independent)
+}</pre>
+    <p>And in <code>_updateEnemies</code>, replace the single <code>this._fireEnemyLaser(e);</code> inside the
+    <code>aimDot &gt; 0.86</code> branch:</p>
+    <pre class="code" data-lang="js">if (e.variant === 'bomber') {
+  for (const off of [-0.07, 0, 0.07]) this._fireEnemyLaser(e, off); // ~4 degrees each side
+} else {
+  this._fireEnemyLaser(e);
+}</pre>
+    <p>Why it stays fair: each call runs its own <code>_isOnScreen</code> check, so an off-screen bomber still has a 50% chance per bolt of not
+    firing, and the rest are marked <code>harmless</code>. Watch out: three calls also play three sounds and three muzzle flashes per volley,
+    and use three slots of the 256-bolt pool. Note that rotating around the <em>world</em> up axis fans the bolts horizontally only if the
+    bomber is roughly level; for a fan in the bomber's own plane, rotate around its local up axis
+    (<code>new THREE.Vector3(0, 1, 0).applyQuaternion(enemy.mesh.quaternion)</code>).</p>
+    <p>Verify: from wave 3, watch a bomber fire: three green bolts should leave together in a fan. Shields should drain a bit faster when you fly
+    in front of bombers. If it's too strong, lower bomber <code>damage</code> in <code>ENEMY_SPECS</code>.</p>
+  </details>
+</article>

@@ -1,0 +1,48 @@
+<article class="exercise" data-level="easy">
+  <h3>Explore the live game from the console</h3>
+  <p>Run the game (<code>python server.py 8123</code>, open <code>http://localhost:8123/?perf</code>), press LAUNCH, then open DevTools (F12) → Console.
+  The game is exposed as <code>window.starfighter</code> ({{ref:src/main.js|find=window.starfighter = game}}). Find out: how many enemies are alive, what your shield value is,
+  and give yourself 50,000 points.</p>
+  <details class="hint"><summary>Hint</summary><p>The fields are listed in the "Where the game's state lives" table: <code>enemies</code>, <code>shield</code>, <code>score</code>.</p></details>
+  <details class="solution"><summary>Show solution</summary>
+<pre class="code" data-lang="js">starfighter.enemies.length   // e.g. 5
+starfighter.shield           // 0..100
+starfighter.score = 50000    // the HUD shows it on the very next frame
+starfighter.renderer.info.render.calls   // draw calls of the last frame</pre>
+  <p>The HUD updates immediately because it re-reads the state every frame. This "poke the live object" trick is the fastest way to learn any game.</p></details>
+</article>
+<article class="exercise" data-level="medium">
+  <h3>Add a version label with your own module</h3>
+  <p>Create <code>src/version.js</code> that exports a version string, import it in <code>src/main.js</code>, and show it on the start screen
+  (the start screen markup starts at {{ref:index.html|find=id="start-screen"}}).</p>
+  <details class="hint"><summary>Hint 1</summary><p>A module can be one line: <code>export const VERSION = '1.1.0';</code></p></details>
+  <details class="hint"><summary>Hint 2</summary><p>Create an element with JavaScript (<code>document.createElement('p')</code>) and append it inside <code>#start-screen</code>, or add an empty <code>&lt;p id="version"&gt;</code> to the HTML and fill it.</p></details>
+  <details class="solution"><summary>Show solution</summary>
+<pre class="code" data-lang="js" data-title="src/version.js">export const VERSION = '1.1.0 (perf + polish)';</pre>
+<pre class="code" data-lang="js" data-title="src/main.js (top)">import { VERSION } from './version.js';
+// … after the existing imports:
+const label = document.createElement('p');
+label.textContent = 'v' + VERSION;
+label.style.cssText = 'position:absolute;bottom:12px;right:16px;opacity:.6;font-size:12px';
+document.getElementById('start-screen').appendChild(label);</pre>
+  <p>Reload: the label appears on the menu. Note the <code>./</code> and <code>.js</code> in the import path: browsers need the full relative path (no bundler resolves it for you).</p></details>
+</article>
+<article class="exercise" data-level="hard">
+  <h3>Move one system out of the god class</h3>
+  <p>Extract power-up handling ({{ref:src/game.js|symbol=_updatePowerups}}) into a new module <code>src/powerups.js</code> exporting
+  <code>updatePowerups(game, dt)</code>, and call it from <code>_animate</code>. The game must behave exactly as before.</p>
+  <details class="hint"><summary>Hint 1</summary><p>Inside the method, every <code>this.</code> refers to the game. In a free function, take the game as a parameter and rename <code>this.</code> to <code>game.</code>.</p></details>
+  <details class="hint"><summary>Hint 2</summary><p>Constants used inside (like <code>POWERUP_PULL_RANGE</code>) are defined at the top of <code>game.js</code>. Either export them or move them into the new module. Watch for imports the code needs (<code>THREE</code>).</p></details>
+  <details class="solution"><summary>Show solution</summary>
+<pre class="code" data-lang="js" data-title="src/powerups.js (shape of the solution)">import * as THREE from 'three';
+export const POWERUP_PULL_RANGE = /* move the value here from game.js */ 0;
+
+export function updatePowerups(game, dt) {
+  // paste the body of _updatePowerups here and replace `this.` with `game.`
+}</pre>
+<pre class="code" data-lang="js" data-title="src/game.js">import { updatePowerups, POWERUP_PULL_RANGE } from './powerups.js';
+// in _animate, replace  this._updatePowerups(dt);  with:
+updatePowerups(this, dt);</pre>
+  <p>Test by destroying TIEs until a power-up drops and flying near it: it should be pulled in and applied as before. This is the first step of the refactor
+  suggested in the lesson: small, behaviour-preserving moves, one system at a time.</p></details>
+</article>

@@ -1,0 +1,994 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Three.js Fundamentals · Starfighter Academy</title>
+<meta name="color-scheme" content="light dark">
+<script>(function(){var r=document.documentElement;try{var t=localStorage.getItem('swsf-learn-theme');if(t)r.dataset.theme=t;}catch(e){}
+var ls=[];window.Academy={theme:function(){return r.dataset.theme||(window.matchMedia&&matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');},
+onTheme:function(cb){ls.push(cb);},_listeners:ls,css:function(n){return getComputedStyle(r).getPropertyValue(n).trim();}};})();</script>
+<style>:root {
+  --bg: #f6f7fb; --panel: #ffffff; --panel-2: #eef1f7; --text: #1b2230; --muted: #5b6577; --border: #d9dee8;
+  --accent: #c48a00; --accent-2: #0a7ea4; --link: #0a6c8f; --code-bg: #f3f5f9; --code-text: #1f2633;
+  --hl-bg: rgba(255, 200, 40, 0.22); --shadow: 0 1px 2px rgba(16, 24, 40, 0.06), 0 4px 16px rgba(16, 24, 40, 0.06);
+  --tk-k: #8a2fb8; --tk-s: #0b7a3e; --tk-n: #b15a00; --tk-c: #7a8494; --tk-f: #1c5fd6; --tk-t: #a3157a; --tk-p: #0f6f8a; --tk-lib: #c0392b;
+  --key: #0a7ea4; --warn: #c27c00; --try: #18864b; --why: #6b4fd6; --bug: #c43c3c; --analogy: #b35b9e; --alt: #4f6bd6; --note: #5b6577;
+  --radius: 10px; --sidebar-w: 270px; --font: system-ui, -apple-system, 'Segoe UI', Roboto, Ubuntu, sans-serif;
+  --mono: 'Cascadia Code', 'JetBrains Mono', Consolas, 'SF Mono', Menlo, monospace;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0b0f17; --panel: #121826; --panel-2: #182033; --text: #e3e8f2; --muted: #95a0b5; --border: #263049;
+    --accent: #ffcc33; --accent-2: #4fd1ff; --link: #6cc8ff; --code-bg: #0e1422; --code-text: #dde4f0;
+    --hl-bg: rgba(255, 204, 51, 0.16); --shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 6px 20px rgba(0, 0, 0, 0.35);
+    --tk-k: #c792ea; --tk-s: #a5e075; --tk-n: #f7a35c; --tk-c: #6b7790; --tk-f: #82aaff; --tk-t: #ffcb6b; --tk-p: #89ddff; --tk-lib: #ff7a7a;
+    --key: #4fc3f7; --warn: #ffb74d; --try: #66d18f; --why: #b39dff; --bug: #ff7b7b; --analogy: #f48fd6; --alt: #8fa8ff; --note: #95a0b5;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0b0f17; --panel: #121826; --panel-2: #182033; --text: #e3e8f2; --muted: #95a0b5; --border: #263049;
+  --accent: #ffcc33; --accent-2: #4fd1ff; --link: #6cc8ff; --code-bg: #0e1422; --code-text: #dde4f0;
+  --hl-bg: rgba(255, 204, 51, 0.16); --shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 6px 20px rgba(0, 0, 0, 0.35);
+  --tk-k: #c792ea; --tk-s: #a5e075; --tk-n: #f7a35c; --tk-c: #6b7790; --tk-f: #82aaff; --tk-t: #ffcb6b; --tk-p: #89ddff; --tk-lib: #ff7a7a;
+  --key: #4fc3f7; --warn: #ffb74d; --try: #66d18f; --why: #b39dff; --bug: #ff7b7b; --analogy: #f48fd6; --alt: #8fa8ff; --note: #95a0b5;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+html { scroll-padding-top: 72px; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.65 var(--font); -webkit-font-smoothing: antialiased; }
+a { color: var(--link); text-underline-offset: 2px; }
+a:hover { text-decoration-thickness: 2px; }
+.skip { position: absolute; left: -999px; top: 8px; background: var(--panel); padding: 6px 12px; z-index: 100; }
+.skip:focus { left: 8px; }
+:focus-visible { outline: 2px solid var(--accent-2); outline-offset: 2px; border-radius: 4px; }
+
+/* ---------- top bar ---------- */
+.topbar { position: sticky; top: 0; z-index: 30; display: flex; align-items: center; gap: 12px; height: 56px; padding: 0 16px;
+  background: color-mix(in srgb, var(--panel) 88%, transparent); backdrop-filter: blur(8px); border-bottom: 1px solid var(--border); }
+.brand { font-weight: 800; letter-spacing: 0.02em; color: var(--text); text-decoration: none; white-space: nowrap; }
+.brand .logo { color: var(--accent); }
+.crumb { color: var(--muted); font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.crumb::before { content: '/'; margin-right: 10px; opacity: 0.5; }
+.spacer { flex: 1; }
+.progress-pill { font-size: 13px; color: var(--muted); border: 1px solid var(--border); border-radius: 999px; padding: 2px 10px; white-space: nowrap; }
+.progress-pill .pp-n { color: var(--accent); font-weight: 700; }
+.theme-toggle, .sb-toggle { background: var(--panel-2); color: var(--text); border: 1px solid var(--border); border-radius: 8px; width: 36px; height: 34px; cursor: pointer; font-size: 16px; }
+.sb-toggle { display: none; }
+
+/* ---------- layout ---------- */
+.layout { display: grid; grid-template-columns: var(--sidebar-w) minmax(0, 1fr); }
+.sidebar { position: sticky; top: 56px; height: calc(100vh - 56px); overflow-y: auto; padding: 18px 12px 40px; border-right: 1px solid var(--border); background: var(--panel); }
+.sidebar ul { list-style: none; margin: 0 0 6px; padding: 0; }
+.sidebar a { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: 8px; color: var(--text); text-decoration: none; font-size: 14px; line-height: 1.35; }
+.sidebar a:hover { background: var(--panel-2); }
+.sidebar a[aria-current="page"] { background: color-mix(in srgb, var(--accent) 16%, transparent); font-weight: 650; }
+.sb-num { color: var(--muted); font: 12px var(--mono); min-width: 18px; }
+.sb-done { margin-left: auto; color: var(--try); font-weight: 800; opacity: 0; }
+.sidebar a.done .sb-done { opacity: 1; }
+.sb-group { margin: 16px 10px 6px; font-size: 11px; text-transform: uppercase; letter-spacing: 0.12em; color: var(--muted); font-weight: 700; }
+main { min-width: 0; }
+.page { max-width: 900px; margin: 0 auto; padding: 32px 28px 60px; }
+.page-head h1 { font-size: clamp(28px, 4vw, 40px); line-height: 1.15; margin: 4px 0 10px; letter-spacing: -0.01em; }
+.eyebrow { margin: 0; color: var(--accent); font-weight: 700; font-size: 13px; text-transform: uppercase; letter-spacing: 0.12em; }
+.lede { font-size: 19px; color: var(--muted); margin: 0 0 18px; }
+.content h2 { font-size: 26px; margin: 46px 0 12px; padding-top: 6px; border-top: 1px solid var(--border); letter-spacing: -0.01em; }
+.content h3 { font-size: 20px; margin: 30px 0 8px; }
+.content h4 { font-size: 16px; margin: 22px 0 6px; }
+.content p, .content li { max-width: 74ch; }
+.content img, .content svg { max-width: 100%; }
+.content table { border-collapse: collapse; width: 100%; margin: 14px 0 20px; font-size: 15px; }
+.content th, .content td { border: 1px solid var(--border); padding: 7px 10px; text-align: left; vertical-align: top; }
+.content th { background: var(--panel-2); }
+.content code { font: 0.88em var(--mono); background: var(--code-bg); border: 1px solid var(--border); border-radius: 5px; padding: 1px 5px; }
+kbd { font: 12px var(--mono); border: 1px solid var(--border); border-bottom-width: 2px; border-radius: 5px; padding: 1px 6px; background: var(--panel); }
+.small { font-size: 14px; font-weight: 400; }
+hr { border: 0; border-top: 1px solid var(--border); margin: 30px 0; }
+
+/* ---------- table of contents ---------- */
+.toc { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: 12px 18px; margin: 10px 0 24px; box-shadow: var(--shadow); }
+.toc-title { margin: 0 0 4px; font-weight: 700; font-size: 13px; text-transform: uppercase; letter-spacing: 0.1em; color: var(--muted); }
+.toc ol { margin: 0; padding-left: 20px; columns: 2; column-gap: 28px; font-size: 15px; }
+.toc li { break-inside: avoid; }
+
+/* ---------- code ---------- */
+.codeblock { margin: 16px 0 22px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--code-bg); overflow: hidden; box-shadow: var(--shadow); }
+.codeblock figcaption { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 7px 12px; font-size: 13px; border-bottom: 1px solid var(--border); background: var(--panel-2); }
+.codeblock .path { font: 600 13px var(--mono); color: var(--accent-2); }
+.codeblock .range { color: var(--muted); font: 12px var(--mono); }
+.codeblock .ctitle { font-weight: 600; }
+.codeblock .ext { font-size: 12px; color: var(--muted); text-decoration: none; border: 1px solid var(--border); border-radius: 6px; padding: 1px 7px; }
+.codeblock .ext:hover { color: var(--text); }
+.copy { font-size: 12px; background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 2px 9px; cursor: pointer; }
+.codeblock pre { margin: 0; padding: 10px 0; overflow-x: auto; max-height: 560px; }
+.content .codeblock code, .codeblock code { font: 13.5px/1.55 var(--mono); color: var(--code-text); display: block; min-width: max-content; border: 0; padding: 0; background: none; border-radius: 0; }
+.codeblock .line { display: block; padding: 0 14px 0 0; }
+.codeblock .line .ln { display: inline-block; width: 4.2em; padding-right: 1em; text-align: right; color: var(--tk-c); user-select: none; opacity: 0.8; }
+.codeblock.snippet .line { padding-left: 14px; }
+.codeblock .line.hl { background: var(--hl-bg); box-shadow: inset 3px 0 0 var(--accent); }
+.codeblock .line.flash { background: color-mix(in srgb, var(--accent-2) 22%, transparent); }
+.tk-k { color: var(--tk-k); } .tk-s { color: var(--tk-s); } .tk-n { color: var(--tk-n); } .tk-c { color: var(--tk-c); font-style: italic; }
+.tk-f { color: var(--tk-f); } .tk-t { color: var(--tk-t); } .tk-p { color: var(--tk-p); } .tk-lib { color: var(--tk-lib); font-weight: 600; }
+a.ref { text-decoration: none; }
+a.ref code { color: var(--accent-2); }
+.lnref { font: 600 12px var(--mono); color: var(--panel); background: var(--accent-2); border-radius: 5px; padding: 1px 6px; cursor: pointer; white-space: nowrap; }
+.annot { list-style: none; padding: 0; margin: 8px 0 22px; }
+.annot li { margin: 8px 0; padding-left: 4px; }
+.build-error { color: #fff; background: #c43c3c; padding: 4px 8px; border-radius: 6px; font: 13px var(--mono); }
+
+/* ---------- callouts ---------- */
+.callout { --c: var(--note); margin: 18px 0; padding: 12px 16px 12px 18px; border: 1px solid color-mix(in srgb, var(--c) 40%, var(--border)); border-left: 4px solid var(--c); border-radius: var(--radius); background: color-mix(in srgb, var(--c) 8%, var(--panel)); }
+.callout > .label { margin: 0 0 4px; font-weight: 800; font-size: 13px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--c); }
+.callout > :last-child { margin-bottom: 0; }
+.callout.key { --c: var(--key); } .callout.warn { --c: var(--warn); } .callout.try { --c: var(--try); } .callout.why { --c: var(--why); }
+.callout.bug { --c: var(--bug); } .callout.analogy { --c: var(--analogy); } .callout.alt { --c: var(--alt); }
+.callout.key .label::before { content: '💡 '; } .callout.warn .label::before { content: '⚠️ '; } .callout.try .label::before { content: '🧪 '; }
+.callout.why .label::before { content: '🤔 '; } .callout.bug .label::before { content: '🐞 '; } .callout.analogy .label::before { content: '🔭 '; }
+.callout.alt .label::before { content: '⚖️ '; }
+
+/* ---------- diagrams & figures ---------- */
+.diagram { margin: 18px 0 24px; padding: 14px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); box-shadow: var(--shadow); overflow-x: auto; }
+.diagram figcaption, .diagram .cap { font-size: 14px; color: var(--muted); margin-top: 8px; text-align: center; }
+pre.mermaid { background: transparent; border: 0; margin: 0; text-align: center; font-family: var(--font); }
+pre.mermaid:not([data-processed]) { color: var(--muted); font: 13px var(--mono); white-space: pre; text-align: left; }
+.viz { margin: 18px 0 24px; padding: 16px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); box-shadow: var(--shadow); }
+.viz canvas { width: 100%; display: block; border-radius: 8px; background: var(--code-bg); }
+.viz .controls { display: flex; flex-wrap: wrap; gap: 10px 20px; align-items: center; margin-top: 12px; font-size: 14px; }
+.viz label { display: inline-flex; align-items: center; gap: 8px; }
+.viz input[type=range] { width: 160px; accent-color: var(--accent); }
+.viz output, .viz .val { font: 13px var(--mono); color: var(--accent-2); min-width: 4ch; display: inline-block; }
+.viz button, .demo button, .quiz button.reset { font: 14px var(--font); background: var(--panel-2); color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 5px 12px; cursor: pointer; }
+.viz button:hover, .demo button:hover { border-color: var(--accent); }
+.viz .readout { font: 13px var(--mono); color: var(--muted); white-space: pre-wrap; margin-top: 8px; }
+
+/* ---------- live three.js demos ---------- */
+.demo { margin: 18px 0 26px; border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; background: var(--panel); box-shadow: var(--shadow); }
+.demo .demo-bar { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--border); background: var(--panel-2); font-size: 14px; flex-wrap: wrap; }
+.demo .demo-title { font-weight: 700; }
+.demo .demo-body { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); }
+.demo textarea { width: 100%; min-height: 300px; resize: vertical; border: 0; border-right: 1px solid var(--border); padding: 12px; font: 13px/1.5 var(--mono); background: var(--code-bg); color: var(--code-text); tab-size: 2; }
+.demo iframe { width: 100%; height: 100%; min-height: 300px; border: 0; background: #05070d; display: block; }
+.demo .demo-err { display: none; padding: 8px 12px; background: color-mix(in srgb, var(--bug) 15%, var(--panel)); color: var(--bug); font: 13px var(--mono); border-top: 1px solid var(--border); }
+.demo .demo-err.show { display: block; }
+.demo .demo-note { color: var(--muted); font-size: 13px; }
+
+/* ---------- details / exercises ---------- */
+details { margin: 10px 0; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); }
+details > summary { cursor: pointer; padding: 9px 14px; font-weight: 600; list-style: none; }
+details > summary::before { content: '▸ '; color: var(--accent); }
+details[open] > summary::before { content: '▾ '; }
+details > :not(summary) { margin-left: 14px; margin-right: 14px; }
+details[open] { padding-bottom: 6px; }
+details.solution > summary { color: var(--try); }
+.exercise { border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); padding: 4px 18px 14px; margin: 18px 0; box-shadow: var(--shadow); }
+.exercise h3 { margin-top: 14px; }
+.exercise .tag { font-size: 12px; font-weight: 600; text-decoration: none; border: 1px solid var(--border); border-radius: 999px; padding: 2px 8px; margin-right: 6px; vertical-align: middle; }
+.lvl { font-size: 14px; border-radius: 999px; padding: 3px 12px; vertical-align: middle; color: #fff; }
+.lvl-easy { background: #2e9e5b; } .lvl-medium { background: #c98a00; } .lvl-hard { background: #c84141; }
+.ex-level h2 small { font-size: 15px; color: var(--muted); font-weight: 400; margin-left: 8px; }
+
+/* ---------- quizzes ---------- */
+.quiz { margin: 10px 0 30px; }
+.quiz-q { border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); padding: 12px 16px; margin: 14px 0; box-shadow: var(--shadow); }
+.quiz-q .prompt { font-weight: 650; margin: 0 0 8px; }
+.quiz-q .choices { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; }
+.quiz-q .choices button { width: 100%; text-align: left; font: 15px/1.45 var(--font); color: var(--text); background: var(--panel-2); border: 1px solid var(--border); border-radius: 8px; padding: 8px 12px; cursor: pointer; }
+.quiz-q .choices button:hover:not(:disabled) { border-color: var(--accent); }
+.quiz-q .choices button.correct { border-color: var(--try); background: color-mix(in srgb, var(--try) 16%, var(--panel)); }
+.quiz-q .choices button.wrong { border-color: var(--bug); background: color-mix(in srgb, var(--bug) 14%, var(--panel)); }
+.quiz-q .explain { display: none; margin-top: 10px; padding: 8px 12px; border-left: 3px solid var(--accent-2); background: var(--panel-2); border-radius: 6px; font-size: 15px; }
+.quiz-q.answered .explain { display: block; }
+.quiz-score { font-weight: 700; color: var(--accent); min-height: 1.2em; }
+
+/* ---------- index ---------- */
+.lesson-grid { list-style: none; padding: 0; margin: 10px 0 24px; display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 12px; }
+.lesson-card { position: relative; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); box-shadow: var(--shadow); }
+.lesson-card a { display: grid; grid-template-columns: auto 1fr; grid-template-areas: 'num t' 'num sub' 'num mins'; column-gap: 12px; padding: 14px 40px 14px 14px; text-decoration: none; color: var(--text); height: 100%; }
+.lesson-card .num { grid-area: num; font: 700 20px var(--mono); color: var(--accent); }
+.lesson-card .t { grid-area: t; font-weight: 700; line-height: 1.3; }
+.lesson-card .sub { grid-area: sub; color: var(--muted); font-size: 14px; line-height: 1.4; margin-top: 3px; }
+.lesson-card .mins { grid-area: mins; color: var(--muted); font-size: 12px; margin-top: 6px; }
+.lesson-card .check { position: absolute; top: 12px; right: 12px; z-index: 2; }
+.lesson-card input { width: 18px; height: 18px; accent-color: var(--try); cursor: pointer; }
+.lesson-card.done { border-color: color-mix(in srgb, var(--try) 50%, var(--border)); }
+h3.group { margin-top: 28px; }
+.path-steps { counter-reset: step; list-style: none; padding: 0; }
+.path-steps li { counter-increment: step; position: relative; padding: 4px 0 10px 44px; }
+.path-steps li::before { content: counter(step); position: absolute; left: 0; top: 2px; width: 30px; height: 30px; border-radius: 50%; background: var(--accent); color: #111; font-weight: 800; display: grid; place-items: center; }
+.hero { border: 1px solid var(--border); border-radius: 14px; padding: 18px 20px; background: linear-gradient(135deg, color-mix(in srgb, var(--accent) 12%, var(--panel)), color-mix(in srgb, var(--accent-2) 10%, var(--panel))); box-shadow: var(--shadow); }
+
+/* ---------- glossary ---------- */
+.az { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 14px; position: sticky; top: 60px; background: var(--bg); padding: 6px 0; z-index: 5; }
+.az a { font: 700 14px var(--mono); text-decoration: none; border: 1px solid var(--border); border-radius: 6px; padding: 2px 8px; background: var(--panel); }
+.glossary-filter input { width: 100%; max-width: 420px; padding: 8px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--panel); color: var(--text); font: 15px var(--font); }
+dl.glossary { margin: 0; }
+.letter { color: var(--accent); }
+.gentry { border-bottom: 1px solid var(--border); padding: 10px 0; }
+.gentry:target { background: var(--hl-bg); border-radius: 8px; padding-left: 8px; }
+.gentry dt { font-weight: 750; }
+.gentry dd { margin: 2px 0 0; }
+.gentry .seen { font-size: 13px; color: var(--muted); margin-top: 4px; }
+a.term { color: inherit; text-decoration: underline dotted var(--accent-2); text-underline-offset: 3px; }
+
+/* ---------- footer, pager ---------- */
+.complete-row { margin: 40px 0 10px; text-align: center; }
+.mark-complete { font: 600 15px var(--font); padding: 10px 20px; border-radius: 999px; border: 1px solid var(--try); background: transparent; color: var(--try); cursor: pointer; }
+.mark-complete.done { background: var(--try); color: #fff; }
+.pager { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 24px; }
+.pager a { display: block; padding: 12px 16px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); text-decoration: none; color: var(--text); font-weight: 650; }
+.pager a small { display: block; color: var(--muted); font-weight: 400; font-size: 12px; text-transform: uppercase; letter-spacing: 0.1em; }
+.pager .next { text-align: right; }
+.pager a:hover { border-color: var(--accent); }
+.foot { margin-top: 40px; color: var(--muted); font-size: 13px; text-align: center; }
+
+/* ---------- small screens ---------- */
+@media (max-width: 960px) {
+  .layout { grid-template-columns: 1fr; }
+  .sb-toggle { display: inline-block; }
+  .sidebar { position: fixed; left: 0; top: 56px; width: min(86vw, 320px); z-index: 25; transform: translateX(-105%); transition: transform 0.2s; box-shadow: var(--shadow); }
+  body.sb-open .sidebar { transform: none; }
+  .crumb { display: none; }
+  .demo .demo-body { grid-template-columns: 1fr; }
+  .demo textarea { border-right: 0; border-bottom: 1px solid var(--border); }
+  .toc ol { columns: 1; }
+  .page { padding: 22px 16px 50px; }
+}
+@media print {
+  .topbar, .sidebar, .pager, .complete-row, .toc { display: none; }
+  .layout { display: block; }
+}
+
+.small-btn { font-size: 12px; background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 2px 9px; cursor: pointer; margin-left: 6px; }
+</style>
+</head>
+<body data-slug="02-threejs-fundamentals">
+<a class="skip" href="#main">Skip to content</a>
+<header class="topbar">
+  <button class="sb-toggle" type="button" aria-label="Toggle course menu" aria-expanded="false">☰</button>
+  <a class="brand" href="index.html"><span class="logo" aria-hidden="true">✦</span> Starfighter Academy</a>
+  <span class="crumb">Three.js Fundamentals</span>
+  <span class="spacer"></span>
+  <span class="progress-pill" title="Pages marked complete"><span class="pp-n">0</span>/21</span>
+  <button class="theme-toggle" type="button" aria-label="Switch light/dark mode">◐</button>
+</header>
+<div class="layout">
+<aside class="sidebar" aria-label="Course navigation"><ul><li><a href="index.html" data-slug="index"><span class="sb-num"></span>Course Home<span class="sb-done" aria-hidden="true">✓</span></a></li></ul><p class="sb-group">Foundations</p><ul><li><a href="00-big-picture.html" data-slug="00-big-picture"><span class="sb-num">00</span>The Big Picture<span class="sb-done" aria-hidden="true">✓</span></a></li><li><a href="01-web-and-js-foundations.html" data-slug="01-web-and-js-foundations"><span class="sb-num">01</span>Web &amp; JavaScript Foundations<span class="sb-done" aria-hidden="true">✓</span></a></li><li><a href="02-threejs-fundamentals.html" aria-current="page" data-slug="02-threejs-fundamentals"><span class="sb-num">02</span>Three.js Fundamentals<span class="sb-done" aria-hidden="true">✓</span></a></li><li><a href="3d-math-primer.html" data-slug="3d-math-primer"><span class="sb-num"></span>3D Math Primer<span class="sb-done" aria-hidden="true">✓</span></a></li><li><a href="03-game-loop.html" data-slug="03-game-loop"><span class="sb-num">03</span>The Game Loop<span class="sb-done" aria-hidden="true">✓</span></a></li></ul><p class="sb-group">Systems</p><ul><li><a href="04-player-flight-and-camera.html" data-slug="04-player-flight-and-camera"><span class="sb-num">04</span>Player Flight &amp; Camera<span class="sb-done" aria-hidden="true">✓</span></a></li><li><a href="05-input-and-controls.html" data-slug="05-input-and-controls"><span class="sb-num">05</span>Input &amp; Controls<span class="sb-done" aria-hidden="true">✓</span></a></li><li><a href="06-enemies-and-ai.html" data-slug="06-enemies-and-ai"><span class="sb-num">06</span>Enemies &amp; AI<span class="sb-done" aria-hidden="true">✓</span></a></li><li><a href="07-weapons-and-collisions.html" data-slug="07-weapons-and-collisions"><span class="sb-num">07</span>Weapons &amp; Collisions<span class="sb-done" aria-hidden="true">✓</span></a></li><li><a href="08-procedural-models.html" data-slug="08-procedural-models"><span class="sb-num">08</span>Procedural Models<span class="sb-done" aria-hidden="true">✓</span></a></li><li><a href="09-environment-and-sky.html" data-slug="09-environment-and-sky"><span class="sb-num">09</span>Environment &amp; Sky<span class="sb-done" aria-hidden="true">✓</span></a></li><li><a href="10-visual-effects.html" data-slug="10-visual-effects"><span class="sb-num">10</span>Visual Effects<span class="sb-done" aria-hidden="true">✓</span></a></li><li><a href="11-hud-and-cockpit.html" data-slug="11-hud-and-cockpit"><span class="sb-num">11</span>HUD &amp; Cockpit<span class="sb-done" aria-hidden="true">✓</span></a></li><li><a href="12-audio.html" data-slug="12-audio"><span class="sb-num">12</span>Audio<span class="sb-done" aria-hidden="true">✓</span></a></li><li><a href="13-game-flow-and-levels.html" data-slug="13-game-flow-and-levels"><span class="sb-num">13</span>Game Flow &amp; Levels<span class="sb-done" aria-hidden="true">✓</span></a></li><li><a href="14-performance.html" data-slug="14-performance"><span class="sb-num">14</span>Performance &amp; Quality<span class="sb-done" aria-hidden="true">✓</span></a></li><li><a href="15-world-simulator.html" data-slug="15-world-simulator"><span class="sb-num">15</span>World Simulator &amp; Builder<span class="sb-done" aria-hidden="true">✓</span></a></li></ul><p class="sb-group">Practice</p><ul><li><a href="exercises.html" data-slug="exercises"><span class="sb-num"></span>Exercises<span class="sb-done" aria-hidden="true">✓</span></a></li><li><a href="quizzes.html" data-slug="quizzes"><span class="sb-num"></span>Quizzes<span class="sb-done" aria-hidden="true">✓</span></a></li></ul><p class="sb-group">Reference</p><ul><li><a href="glossary.html" data-slug="glossary"><span class="sb-num"></span>Glossary<span class="sb-done" aria-hidden="true">✓</span></a></li><li><a href="next-steps.html" data-slug="next-steps"><span class="sb-num"></span>Next Steps<span class="sb-done" aria-hidden="true">✓</span></a></li></ul></aside>
+<main id="main">
+<article class="page">
+<header class="page-head">
+  <p class="eyebrow">Lesson 02 · 55 min</p>
+  <h1>Three.js Fundamentals</h1>
+  <p class="lede">Renderer, scene, camera, meshes, materials, lights, textures and the scene graph, each explained through the exact way your game sets them up, with a live demo you can edit.</p>
+</header>
+<nav class="toc" aria-label="On this page"><p class="toc-title">On this page</p><ol><li><a href="#the-mental-model-a-film-set">The mental model: a film set</a></li><li><a href="#renderer-scene-and-camera">Renderer, scene and camera</a></li><li><a href="#the-coordinate-system-the-game-flies-toward-z">The coordinate system: the game flies toward −Z</a></li><li><a href="#meshes-geometry-material">Meshes: geometry + material</a></li><li><a href="#materials-lit-vs-unlit">Materials: lit vs. unlit</a></li><li><a href="#lights">Lights</a></li><li><a href="#textures-canvastexture-and-colour-spaces">Textures, CanvasTexture and colour spaces</a></li><li><a href="#object3d-groups-and-local-vs-world-space">Object3D, groups and local vs. world space</a></li><li><a href="#the-render-call">The render call</a></li><li><a href="#common-beginner-pitfalls-and-how-the-game-handles-them">Common beginner pitfalls (and how the game handles them)</a></li><li><a href="#recap">Recap</a></li><li><a href="#where-to-look-next">Where to look next</a></li></ol></nav>
+<div class="content">
+
+<h2 id="the-mental-model-a-film-set">The mental model: a film set</h2>
+<p><a class="term" href="glossary.html#threejs">Three.js</a> is a library that turns a description of a 3D world into
+pictures, using the graphics card through <a class="term" href="glossary.html#webgl">WebGL</a>. You never draw
+triangles yourself. You build a <em>scene</em>, put a <em>camera</em> in it, and ask a <em>renderer</em> to take a
+picture. Do that 60 times per second while moving things between pictures, and you have a game.</p>
+<aside class="callout analogy"><p class="label">Analogy</p><p>Think of a film set. The <b>scene</b> is the stage with everything on it. <b>Meshes</b>
+are the actors and props: each has a body (<b>geometry</b>) and a costume (<b>material</b>). <b>Lights</b> are the
+studio lamps. The <b>camera</b> decides what's in frame. The <b>renderer</b> is the film crew that, on every
+<code>render(scene, camera)</code>, shoots one frame. Groups are rigs: bolt a camera-arm, a pilot and four wings onto
+one dolly and you can move them all together.</p></aside>
+<figure class="diagram"><pre class="mermaid">
+flowchart TB
+  R["WebGLRenderer"] -- "render(scene, camera) every frame" --> S["Scene"]
+  R --> C["PerspectiveCamera (68°, near 0.2, far 16000)"]
+  S --> L["Lights: ambient, sun, rimLight, LightPool"]
+  S --> PR["playerRoot (Group)"]
+  PR --> PM["playerModel (X-Wing Group)"]
+  PM --> M1["Mesh = Geometry + Material"]
+  S --> E["TIE Groups (one per enemy)"]
+  S --> IM["enemyLaserMesh (InstancedMesh)"]
+  S --> ENV["sky dome, stars, asteroids"]
+</pre><figcaption>What the game's renderer draws each frame. Everything visible hangs somewhere under the <code>Scene</code>.</figcaption></figure>
+<p>This page uses the game's real numbers everywhere. Each demo is editable: change a value, press <b>Run</b> (or
+<kbd>Ctrl</kbd>+<kbd>Enter</kbd>), and see what happens.</p>
+
+<h2 id="renderer-scene-and-camera">Renderer, scene and camera</h2>
+<p>These three objects are created at the top of the <code>StarfighterGame</code> constructor:</p>
+<figure class="codeblock" data-lang="js"><figcaption><span class="path">src/game.js</span><span class="range">lines 97–110</span><span class="spacer"></span><a class="ext" href="vscode://file/C:/Code/star-wars-starfighter/src/game.js:97" title="Open this line in VS Code">VS Code</a><a class="ext" href="https://github.com/accessallow/star-wars-starfighter/blob/ea323e534766815bc2049c1e3c563c58619fc650/src/game.js#L97-L110" target="_blank" rel="noopener" title="View on GitHub at the course commit">GitHub</a><button class="copy" type="button">Copy</button></figcaption><pre><code><span class="line" data-file="src/game.js" data-n="97"><span class="ln">97</span><span class="src"><span class="tk-c">// Three.js Renderer, Scene, Camera</span></span></span><span class="line hl" data-file="src/game.js" data-n="98"><span class="ln">98</span><span class="src"><span class="tk-k">this</span>.<span class="tk-p">renderer</span> = <span class="tk-k">new</span> <span class="tk-lib">THREE</span>.<span class="tk-p">WebGLRenderer</span>({</span></span><span class="line" data-file="src/game.js" data-n="99"><span class="ln">99</span><span class="src">  canvas,</span></span><span class="line" data-file="src/game.js" data-n="100"><span class="ln">100</span><span class="src">  antialias: <span class="tk-k">this</span>.<span class="tk-p">quality</span>.<span class="tk-p">antialias</span>,</span></span><span class="line" data-file="src/game.js" data-n="101"><span class="ln">101</span><span class="src">  powerPreference: <span class="tk-s">'high-performance'</span></span></span><span class="line" data-file="src/game.js" data-n="102"><span class="ln">102</span><span class="src">});</span></span><span class="line" data-file="src/game.js" data-n="103"><span class="ln">103</span><span class="src"><span class="tk-k">this</span>.<span class="tk-p">renderer</span>.<span class="tk-p">setSize</span>(window.<span class="tk-p">innerWidth</span>, window.<span class="tk-p">innerHeight</span>);</span></span><span class="line" data-file="src/game.js" data-n="104"><span class="ln">104</span><span class="src"><span class="tk-k">this</span>.<span class="tk-p">renderer</span>.<span class="tk-p">toneMapping</span> = <span class="tk-lib">THREE</span>.<span class="tk-p">ACESFilmicToneMapping</span>;</span></span><span class="line" data-file="src/game.js" data-n="105"><span class="ln">105</span><span class="src"><span class="tk-k">this</span>.<span class="tk-p">renderer</span>.<span class="tk-p">toneMappingExposure</span> = <span class="tk-n">1.15</span>;</span></span><span class="line" data-file="src/game.js" data-n="106"><span class="ln">106</span><span class="src"><span class="tk-c">// Dynamic resolution: drops the pixel ratio on slow devices, restores it when there is headroom</span></span></span><span class="line" data-file="src/game.js" data-n="107"><span class="ln">107</span><span class="src"><span class="tk-k">this</span>.<span class="tk-p">adaptiveRes</span> = <span class="tk-k">new</span> <span class="tk-t">AdaptiveResolution</span>(<span class="tk-k">this</span>.<span class="tk-p">renderer</span>, <span class="tk-k">this</span>.<span class="tk-p">quality</span>);</span></span><span class="line" data-file="src/game.js" data-n="108"><span class="ln">108</span><span class="src"> </span></span><span class="line hl" data-file="src/game.js" data-n="109"><span class="ln">109</span><span class="src"><span class="tk-k">this</span>.<span class="tk-p">scene</span> = <span class="tk-k">new</span> <span class="tk-lib">THREE</span>.<span class="tk-p">Scene</span>();</span></span><span class="line hl" data-file="src/game.js" data-n="110"><span class="ln">110</span><span class="src"><span class="tk-k">this</span>.<span class="tk-p">camera</span> = <span class="tk-k">new</span> <span class="tk-lib">THREE</span>.<span class="tk-p">PerspectiveCamera</span>(<span class="tk-n">68</span>, window.<span class="tk-p">innerWidth</span> / window.<span class="tk-p">innerHeight</span>, <span class="tk-n">0.2</span>, <span class="tk-n">16000</span>);</span></span></code></pre></figure>
+<ol class="annot">
+  <li><span class="lnref" data-file="src/game.js" data-n="98" title="src/game.js line 98">L98</span> <b>The renderer.</b> It takes the existing <code>&lt;canvas id="game-canvas"&gt;</code> from <code>index.html</code> (otherwise it would create its own and you'd have to append it to the page).</li>
+  <li><span class="lnref" data-file="src/game.js" data-n="100" title="src/game.js line 100">L100</span> <b>Antialiasing</b> smooths jagged triangle edges (MSAA). It can only be chosen when the WebGL context is created, which is why the quality tier is decided before the renderer exists and why changing QUALITY reloads the page. LOW turns it off.</li>
+  <li><span class="lnref" data-file="src/game.js" data-n="101" title="src/game.js line 101">L101</span> <b>powerPreference</b> asks laptops with two GPUs to use the stronger one.</li>
+  <li><span class="lnref" data-file="src/game.js" data-n="103" title="src/game.js line 103">L103</span> <b>setSize</b> sets the canvas size in CSS pixels. The <em>resolution</em> of the drawing buffer is that times the <a class="term" href="glossary.html#pixel-ratio">pixel ratio</a>, which <code>AdaptiveResolution</code> sets (and lowers on slow machines) via <code>renderer.setPixelRatio</code>.</li>
+  <li><span class="lnref" data-file="src/game.js" data-n="104" title="src/game.js line 104">L104</span> <b><a class="term" href="glossary.html#tone-mapping">Tone mapping</a></b> squeezes very bright values (explosions, additive lasers) into the screen's 0–1 range with a film-like curve instead of hard clipping to white. <code>toneMappingExposure = 1.15</code> brightens everything a little.</li>
+  <li><span class="lnref" data-file="src/game.js" data-n="109" title="src/game.js line 109">L109</span> <b>The scene</b>: an empty root container. <code>environment.js</code> later gives it a background colour and fog.</li>
+  <li><span class="lnref" data-file="src/game.js" data-n="110" title="src/game.js line 110">L110</span> <b>The camera</b>: <code>PerspectiveCamera(fov, aspect, near, far)</code>. 68° is the <em>vertical</em> <a class="term" href="glossary.html#field-of-view">field of view</a>; the aspect ratio is width ÷ height; and only things between 0.2 and 16,000 units from the camera are drawn (the <a class="term" href="glossary.html#near-far-planes">near and far planes</a>).</li>
+</ol>
+<p>Here's the same setup, minimal. The ship is a box; the numbers are the game's.</p>
+<div class="demo" data-title="Renderer + scene + camera, with the game's settings" data-height="300"><textarea class="demo-code" spellcheck="false">
+import * as THREE from 'three';
+// Same settings as the StarfighterGame constructor (src/game.js)
+const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5)); // HIGH tier's maxPixelRatio
+renderer.setSize(innerWidth, innerHeight);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;       // try THREE.NoToneMapping
+renderer.toneMappingExposure = 1.15;
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x02040a);            // environment.js
+const camera = new THREE.PerspectiveCamera(68, innerWidth / innerHeight, 0.2, 16000);
+camera.position.set(0, 2.7, 13);                          // about where the chase camera sits
+camera.lookAt(0, 0, -30);
+
+scene.add(new THREE.AmbientLight(0x5577aa, 0.95));
+const sun = new THREE.DirectionalLight(0xfff5e0, 2.4);
+sun.position.set(450, 350, 280);
+scene.add(sun);
+
+const ship = new THREE.Mesh(
+  new THREE.BoxGeometry(1.2, 0.9, 6),
+  new THREE.MeshStandardMaterial({ color: 0xdde2ea, roughness: 0.4, metalness: 0.25 })
+);
+scene.add(ship); // try commenting this line out: nothing is drawn
+
+renderer.setAnimationLoop((t) =&gt; {
+  ship.rotation.y = t / 2000;
+  renderer.render(scene, camera);
+});
+</textarea></div>
+<p>When the window changes size, both the camera's aspect ratio and the renderer's size must follow:</p>
+<figure class="codeblock" data-lang="js"><figcaption><span class="path">src/game.js</span><span class="range">lines 580–585</span><span class="spacer"></span><a class="ext" href="vscode://file/C:/Code/star-wars-starfighter/src/game.js:580" title="Open this line in VS Code">VS Code</a><a class="ext" href="https://github.com/accessallow/star-wars-starfighter/blob/ea323e534766815bc2049c1e3c563c58619fc650/src/game.js#L580-L585" target="_blank" rel="noopener" title="View on GitHub at the course commit">GitHub</a><button class="copy" type="button">Copy</button></figcaption><pre><code><span class="line" data-file="src/game.js" data-n="580"><span class="ln">580</span><span class="src">window.<span class="tk-p">addEventListener</span>(<span class="tk-s">'resize'</span>, () =&gt; {</span></span><span class="line" data-file="src/game.js" data-n="581"><span class="ln">581</span><span class="src">  <span class="tk-k">this</span>.<span class="tk-p">camera</span>.<span class="tk-p">aspect</span> = window.<span class="tk-p">innerWidth</span> / window.<span class="tk-p">innerHeight</span>;</span></span><span class="line hl" data-file="src/game.js" data-n="582"><span class="ln">582</span><span class="src">  <span class="tk-k">this</span>.<span class="tk-p">camera</span>.<span class="tk-p">updateProjectionMatrix</span>();</span></span><span class="line" data-file="src/game.js" data-n="583"><span class="ln">583</span><span class="src">  <span class="tk-k">this</span>.<span class="tk-p">renderer</span>.<span class="tk-p">setSize</span>(window.<span class="tk-p">innerWidth</span>, window.<span class="tk-p">innerHeight</span>);</span></span><span class="line" data-file="src/game.js" data-n="584"><span class="ln">584</span><span class="src">  <span class="tk-k">this</span>.<span class="tk-p">_staticRendered</span> = <span class="tk-k">false</span>;</span></span><span class="line" data-file="src/game.js" data-n="585"><span class="ln">585</span><span class="src">});</span></span></code></pre></figure>
+<aside class="callout warn"><p class="label">Watch out</p><p>Changing <code>camera.fov</code>, <code>aspect</code>, <code>near</code> or <code>far</code> does
+nothing until you call <code>camera.updateProjectionMatrix()</code>. The game changes the FOV every frame (it widens
+with speed and kicks out to 106° in hyperspace), and only recomputes the matrix when the value actually moved:
+<a class="ref" href="vscode://file/C:/Code/star-wars-starfighter/src/game.js:3420" data-file="src/game.js" data-n="3420" title="Open src/game.js at line 3420 in VS Code (GitHub link: hover menu)" data-gh="https://github.com/accessallow/star-wars-starfighter/blob/ea323e534766815bc2049c1e3c563c58619fc650/src/game.js#L3420"><code>src/game.js:3420</code></a>.</p></aside>
+
+<h2 id="the-coordinate-system-the-game-flies-toward-z">The coordinate system: the game flies toward −Z</h2>
+<p>Every position in Three.js is an <code>(x, y, z)</code> triple in a <a class="term" href="glossary.html#coordinate-system">right-handed
+coordinate system</a>: <b>+X</b> points right, <b>+Y</b> points up, and <b>+Z</b> points <em>out of the screen</em>,
+toward you. So a camera with no rotation looks down <b>−Z</b>. Your game adopts the same convention for every ship:
+"forward" is −Z. The doc comment on <code>createXWing</code> says so ("Forward direction is -Z"), and the flight code
+moves the ship like this:</p>
+<figure class="codeblock" data-lang="js"><figcaption><span class="path">src/game.js</span><span class="range">lines 1866–1868</span><span class="spacer"></span><a class="ext" href="vscode://file/C:/Code/star-wars-starfighter/src/game.js:1866" title="Open this line in VS Code">VS Code</a><a class="ext" href="https://github.com/accessallow/star-wars-starfighter/blob/ea323e534766815bc2049c1e3c563c58619fc650/src/game.js#L1866-L1868" target="_blank" rel="noopener" title="View on GitHub at the course commit">GitHub</a><button class="copy" type="button">Copy</button></figcaption><pre><code><span class="line" data-file="src/game.js" data-n="1866"><span class="ln">1866</span><span class="src"><span class="tk-c">// Move ship forward (-Z)</span></span></span><span class="line" data-file="src/game.js" data-n="1867"><span class="ln">1867</span><span class="src"><span class="tk-k">this</span>.<span class="tk-p">_forward</span>.<span class="tk-k">set</span>(<span class="tk-n">0</span>, <span class="tk-n">0</span>, -<span class="tk-n">1</span>).<span class="tk-p">applyQuaternion</span>(<span class="tk-k">this</span>.<span class="tk-p">playerRoot</span>.<span class="tk-p">quaternion</span>);</span></span><span class="line" data-file="src/game.js" data-n="1868"><span class="ln">1868</span><span class="src"><span class="tk-k">this</span>.<span class="tk-p">playerRoot</span>.<span class="tk-p">position</span>.<span class="tk-p">addScaledVector</span>(<span class="tk-k">this</span>.<span class="tk-p">_forward</span>, <span class="tk-k">this</span>.<span class="tk-p">speed</span> * dt);</span></span></code></pre></figure>
+<p>Take the local forward direction <code>(0, 0, −1)</code>, rotate it by the ship's orientation, and push the ship
+along it by <code>speed × dt</code>. (The <a href="3d-math-primer.html">3D Math Primer</a> explains
+<code>applyQuaternion</code>.) The units are whatever you decide; here 1 unit is roughly a metre: cruise speed is 46
+units/s and the arena is 1,200 units in radius.</p>
+<aside class="callout key"><p class="label">Key idea</p><p><b>Right-hand rule for rotations.</b> Point your right thumb along an axis; your fingers
+curl in the direction of a <em>positive</em> rotation. For +Y (thumb up), positive is counter-clockwise seen from
+above: a positive yaw turns the nose <em>left</em>. That's why holding <kbd>A</kbd> adds <code>+1.65</code> to the yaw
+rate and <kbd>D</kbd> subtracts it.</p></aside>
+<p>Models are built to match. Three.js's <code>ConeGeometry</code> points up (+Y) by default, so the enemy missile
+cone is rotated once, at creation, to point down −Z:</p>
+<figure class="codeblock" data-lang="js"><figcaption><span class="path">src/game.js</span><span class="range">lines 241–243</span><span class="spacer"></span><a class="ext" href="vscode://file/C:/Code/star-wars-starfighter/src/game.js:241" title="Open this line in VS Code">VS Code</a><a class="ext" href="https://github.com/accessallow/star-wars-starfighter/blob/ea323e534766815bc2049c1e3c563c58619fc650/src/game.js#L241-L243" target="_blank" rel="noopener" title="View on GitHub at the course commit">GitHub</a><button class="copy" type="button">Copy</button></figcaption><pre><code><span class="line" data-file="src/game.js" data-n="241"><span class="ln">241</span><span class="src"><span class="tk-k">this</span>.<span class="tk-p">enemyMissileGeo</span> = <span class="tk-k">new</span> <span class="tk-lib">THREE</span>.<span class="tk-p">ConeGeometry</span>(<span class="tk-n">0.45</span>, <span class="tk-n">2.2</span>, <span class="tk-n">8</span>);</span></span><span class="line" data-file="src/game.js" data-n="242"><span class="ln">242</span><span class="src"><span class="tk-k">this</span>.<span class="tk-p">enemyMissileGeo</span>.<span class="tk-p">rotateX</span>(-<span class="tk-t">Math</span>.<span class="tk-p">PI</span> / <span class="tk-n">2</span>);</span></span><span class="line" data-file="src/game.js" data-n="243"><span class="ln">243</span><span class="src"><span class="tk-k">this</span>.<span class="tk-p">enemyMissileMat</span> = <span class="tk-k">new</span> <span class="tk-lib">THREE</span>.<span class="tk-p">MeshBasicMaterial</span>({ color: <span class="tk-n">0xff6b22</span> });</span></span></code></pre></figure>
+<div class="demo" data-title="Axes, and a cone flying toward −Z" data-height="300"><textarea class="demo-code" spellcheck="false">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setSize(innerWidth, innerHeight);
+document.body.appendChild(renderer.domElement);
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x02040a);
+const camera = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.2, 1000);
+camera.position.set(18, 14, 22);
+new OrbitControls(camera, renderer.domElement); // drag to orbit
+
+scene.add(new THREE.AxesHelper(8));   // X = red, Y = green, Z = blue (+Z points toward the default camera)
+scene.add(new THREE.GridHelper(120, 30, 0x335577, 0x1a2a3a));
+
+const geo = new THREE.ConeGeometry(0.8, 3, 12);
+geo.rotateX(-Math.PI / 2);            // same trick as enemyMissileGeo: tip now points down -Z
+const ship = new THREE.Mesh(geo, new THREE.MeshNormalMaterial());
+scene.add(ship);
+
+const forward = new THREE.Vector3();
+const yawRate = 0.6;                  // positive = turn LEFT (try -0.6)
+let last = 0;
+renderer.setAnimationLoop((t) =&gt; {
+  const dt = Math.min(0.05, (t - last) / 1000); last = t;
+  ship.rotation.y += yawRate * dt;
+  forward.set(0, 0, -1).applyQuaternion(ship.quaternion); // the game's forward vector
+  ship.position.addScaledVector(forward, 10 * dt);
+  renderer.render(scene, camera);
+});
+</textarea></div>
+
+<h2 id="meshes-geometry-material">Meshes: geometry + material</h2>
+<p>A <a class="term" href="glossary.html#mesh">mesh</a> is something visible: <code>new THREE.Mesh(geometry, material)</code>.
+The <a class="term" href="glossary.html#geometry">geometry</a> is the shape (a list of corner points, called vertices,
+and the triangles between them). The <a class="term" href="glossary.html#material">material</a> decides how its
+surface looks. One geometry and one material can be shared by any number of meshes, which saves memory and GPU
+uploads.</p>
+<p>The game builds every ship from built-in shapes: <code>BoxGeometry</code>, <code>CylinderGeometry</code>,
+<code>SphereGeometry</code>, <code>TorusGeometry</code>, and <code>ExtrudeGeometry</code> for the X-Wing's hexagonal
+fuselage (a 2D outline pushed along Z, <a class="ref" href="vscode://file/C:/Code/star-wars-starfighter/src/models.js:238" data-file="src/models.js" data-n="238" title="Open src/models.js at line 238 in VS Code (GitHub link: hover menu)" data-gh="https://github.com/accessallow/star-wars-starfighter/blob/ea323e534766815bc2049c1e3c563c58619fc650/src/models.js#L238"><code>src/models.js:238</code></a>).
+The procedural models get their own lesson: <a href="08-procedural-models.html">Procedural Models</a>.</p>
+<p>A neat trick worth understanding early: you can <em>bake</em> a transform into a geometry. Look at the player's laser
+beam:</p>
+<figure class="codeblock" data-lang="js"><figcaption><span class="path">src/game.js</span><span class="range">lines 264–275</span><span class="spacer"></span><a class="ext" href="vscode://file/C:/Code/star-wars-starfighter/src/game.js:264" title="Open this line in VS Code">VS Code</a><a class="ext" href="https://github.com/accessallow/star-wars-starfighter/blob/ea323e534766815bc2049c1e3c563c58619fc650/src/game.js#L264-L275" target="_blank" rel="noopener" title="View on GitHub at the course commit">GitHub</a><button class="copy" type="button">Copy</button></figcaption><pre><code><span class="line" data-file="src/game.js" data-n="264"><span class="ln">264</span><span class="src"><span class="tk-k">const</span> beamOuterGeo = <span class="tk-k">new</span> <span class="tk-lib">THREE</span>.<span class="tk-p">CylinderGeometry</span>(<span class="tk-n">0.15</span>, <span class="tk-n">0.15</span>, <span class="tk-n">1</span>, <span class="tk-n">8</span>);</span></span><span class="line hl" data-file="src/game.js" data-n="265"><span class="ln">265</span><span class="src">beamOuterGeo.<span class="tk-p">rotateX</span>(<span class="tk-t">Math</span>.<span class="tk-p">PI</span> / <span class="tk-n">2</span>);</span></span><span class="line hl" data-file="src/game.js" data-n="266"><span class="ln">266</span><span class="src">beamOuterGeo.<span class="tk-p">translate</span>(<span class="tk-n">0</span>, <span class="tk-n">0</span>, -<span class="tk-n">0.5</span>);</span></span><span class="line" data-file="src/game.js" data-n="267"><span class="ln">267</span><span class="src"><span class="tk-k">const</span> beamOuterMat = <span class="tk-k">new</span> <span class="tk-lib">THREE</span>.<span class="tk-p">MeshBasicMaterial</span>({</span></span><span class="line" data-file="src/game.js" data-n="268"><span class="ln">268</span><span class="src">  color: <span class="tk-n">0xff2218</span>,</span></span><span class="line" data-file="src/game.js" data-n="269"><span class="ln">269</span><span class="src">  transparent: <span class="tk-k">true</span>,</span></span><span class="line" data-file="src/game.js" data-n="270"><span class="ln">270</span><span class="src">  opacity: <span class="tk-n">0.78</span>,</span></span><span class="line" data-file="src/game.js" data-n="271"><span class="ln">271</span><span class="src">  blending: <span class="tk-lib">THREE</span>.<span class="tk-p">AdditiveBlending</span>,</span></span><span class="line" data-file="src/game.js" data-n="272"><span class="ln">272</span><span class="src">  depthWrite: <span class="tk-k">false</span></span></span><span class="line" data-file="src/game.js" data-n="273"><span class="ln">273</span><span class="src">});</span></span><span class="line" data-file="src/game.js" data-n="274"><span class="ln">274</span><span class="src"><span class="tk-k">this</span>.<span class="tk-p">beamOuterMat</span> = beamOuterMat;</span></span><span class="line" data-file="src/game.js" data-n="275"><span class="ln">275</span><span class="src"> </span></span></code></pre></figure>
+<ol class="annot">
+  <li><span class="lnref" data-file="src/game.js" data-n="264" title="src/game.js line 264">L264</span> <b>A unit-length cylinder</b> standing along Y.</li>
+  <li><span class="lnref" data-file="src/game.js" data-n="265" title="src/game.js line 265">L265</span> <b>Lay it along Z</b> by moving the vertices themselves (not the mesh).</li>
+  <li><span class="lnref" data-file="src/game.js" data-n="266" title="src/game.js line 266">L266</span> <b>Shift it</b> so it runs from z = 0 to z = −1. Now its <em>origin is at one end</em>: scaling the mesh's Z by 300 gives a beam exactly 300 units long, starting at the cannon. That's what <code>beamCyl.scale.set(pulse, pulse, len)</code> does every frame.</li>
+  <li><span class="lnref" data-file="src/game.js" data-n="271" title="src/game.js line 271">L271</span> <b><a class="term" href="glossary.html#additive-blending">Additive blending</a></b>: the beam's colour is <em>added</em> to what's behind it, so overlapping glows get brighter, like light. <code>depthWrite: false</code> stops a transparent glow from hiding things drawn after it.</li>
+</ol>
+
+<h2 id="materials-lit-vs-unlit">Materials: lit vs. unlit</h2>
+<p>The shared material table at the top of <code>models.js</code> shows the two workhorses side by side:</p>
+<figure class="codeblock" data-lang="js"><figcaption><span class="path">src/models.js</span><span class="range">lines 7–47</span><span class="spacer"></span><a class="ext" href="vscode://file/C:/Code/star-wars-starfighter/src/models.js:7" title="Open this line in VS Code">VS Code</a><a class="ext" href="https://github.com/accessallow/star-wars-starfighter/blob/ea323e534766815bc2049c1e3c563c58619fc650/src/models.js#L7-L47" target="_blank" rel="noopener" title="View on GitHub at the course commit">GitHub</a><button class="copy" type="button">Copy</button></figcaption><pre><code><span class="line" data-file="src/models.js" data-n="7"><span class="ln">7</span><span class="src"><span class="tk-k">const</span> <span class="tk-t">MAT</span> = {</span></span><span class="line" data-file="src/models.js" data-n="8"><span class="ln">8</span><span class="src">  rebelRed: <span class="tk-k">new</span> <span class="tk-lib">THREE</span>.<span class="tk-p">MeshStandardMaterial</span>({ color: <span class="tk-n">0xc92828</span>, roughness: <span class="tk-n">0.4</span>, metalness: <span class="tk-n">0.25</span> }),</span></span><span class="line" data-file="src/models.js" data-n="9"><span class="ln">9</span><span class="src">  r2Blue: <span class="tk-k">new</span> <span class="tk-lib">THREE</span>.<span class="tk-p">MeshStandardMaterial</span>({ color: <span class="tk-n">0x2066cc</span>, roughness: <span class="tk-n">0.35</span>, metalness: <span class="tk-n">0.5</span> }),</span></span><span class="line" data-file="src/models.js" data-n="10"><span class="ln">10</span><span class="src"> </span></span><span class="line" data-file="src/models.js" data-n="11"><span class="ln">11</span><span class="src">  tieHull: <span class="tk-k">new</span> <span class="tk-lib">THREE</span>.<span class="tk-p">MeshStandardMaterial</span>({</span></span><span class="line" data-file="src/models.js" data-n="12"><span class="ln">12</span><span class="src">    color: <span class="tk-n">0xc2ccd9</span>,</span></span><span class="line" data-file="src/models.js" data-n="13"><span class="ln">13</span><span class="src">    roughness: <span class="tk-n">0.34</span>,</span></span><span class="line" data-file="src/models.js" data-n="14"><span class="ln">14</span><span class="src">    metalness: <span class="tk-n">0.45</span>,</span></span><span class="line" data-file="src/models.js" data-n="15"><span class="ln">15</span><span class="src">    emissive: <span class="tk-n">0x26303d</span>,</span></span><span class="line" data-file="src/models.js" data-n="16"><span class="ln">16</span><span class="src">    emissiveIntensity: <span class="tk-n">0.38</span></span></span><span class="line" data-file="src/models.js" data-n="17"><span class="ln">17</span><span class="src">  }),</span></span><span class="line" data-file="src/models.js" data-n="18"><span class="ln">18</span><span class="src">  tieDark: <span class="tk-k">new</span> <span class="tk-lib">THREE</span>.<span class="tk-p">MeshStandardMaterial</span>({</span></span><span class="line" data-file="src/models.js" data-n="19"><span class="ln">19</span><span class="src">    color: <span class="tk-n">0x8290a3</span>,</span></span><span class="line" data-file="src/models.js" data-n="20"><span class="ln">20</span><span class="src">    roughness: <span class="tk-n">0.42</span>,</span></span><span class="line" data-file="src/models.js" data-n="21"><span class="ln">21</span><span class="src">    metalness: <span class="tk-n">0.48</span>,</span></span><span class="line" data-file="src/models.js" data-n="22"><span class="ln">22</span><span class="src">    emissive: <span class="tk-n">0x161c26</span>,</span></span><span class="line" data-file="src/models.js" data-n="23"><span class="ln">23</span><span class="src">    emissiveIntensity: <span class="tk-n">0.25</span></span></span><span class="line" data-file="src/models.js" data-n="24"><span class="ln">24</span><span class="src">  }),</span></span><span class="line" data-file="src/models.js" data-n="25"><span class="ln">25</span><span class="src">  tieSolar: <span class="tk-k">new</span> <span class="tk-lib">THREE</span>.<span class="tk-p">MeshStandardMaterial</span>({</span></span><span class="line" data-file="src/models.js" data-n="26"><span class="ln">26</span><span class="src">    color: <span class="tk-n">0x2d3f59</span>,</span></span><span class="line" data-file="src/models.js" data-n="27"><span class="ln">27</span><span class="src">    roughness: <span class="tk-n">0.28</span>,</span></span><span class="line" data-file="src/models.js" data-n="28"><span class="ln">28</span><span class="src">    metalness: <span class="tk-n">0.55</span>,</span></span><span class="line" data-file="src/models.js" data-n="29"><span class="ln">29</span><span class="src">    emissive: <span class="tk-n">0x0d192b</span>,</span></span><span class="line" data-file="src/models.js" data-n="30"><span class="ln">30</span><span class="src">    emissiveIntensity: <span class="tk-n">0.35</span></span></span><span class="line" data-file="src/models.js" data-n="31"><span class="ln">31</span><span class="src">  }),</span></span><span class="line" data-file="src/models.js" data-n="32"><span class="ln">32</span><span class="src">  tieGlass: <span class="tk-k">new</span> <span class="tk-lib">THREE</span>.<span class="tk-p">MeshStandardMaterial</span>({</span></span><span class="line" data-file="src/models.js" data-n="33"><span class="ln">33</span><span class="src">    color: <span class="tk-n">0x1c2838</span>,</span></span><span class="line" data-file="src/models.js" data-n="34"><span class="ln">34</span><span class="src">    roughness: <span class="tk-n">0.15</span>,</span></span><span class="line" data-file="src/models.js" data-n="35"><span class="ln">35</span><span class="src">    metalness: <span class="tk-n">0.85</span>,</span></span><span class="line" data-file="src/models.js" data-n="36"><span class="ln">36</span><span class="src">    emissive: <span class="tk-n">0x330d0d</span>,</span></span><span class="line" data-file="src/models.js" data-n="37"><span class="ln">37</span><span class="src">    emissiveIntensity: <span class="tk-n">0.55</span></span></span><span class="line" data-file="src/models.js" data-n="38"><span class="ln">38</span><span class="src">  }),</span></span><span class="line hl" data-file="src/models.js" data-n="39"><span class="ln">39</span><span class="src">  tieRedGlow: <span class="tk-k">new</span> <span class="tk-lib">THREE</span>.<span class="tk-p">MeshBasicMaterial</span>({ color: <span class="tk-n">0xff3232</span> }),</span></span><span class="line" data-file="src/models.js" data-n="40"><span class="ln">40</span><span class="src">  vaderTrim: <span class="tk-k">new</span> <span class="tk-lib">THREE</span>.<span class="tk-p">MeshStandardMaterial</span>({</span></span><span class="line" data-file="src/models.js" data-n="41"><span class="ln">41</span><span class="src">    color: <span class="tk-n">0xe63b2e</span>,</span></span><span class="line" data-file="src/models.js" data-n="42"><span class="ln">42</span><span class="src">    roughness: <span class="tk-n">0.3</span>,</span></span><span class="line" data-file="src/models.js" data-n="43"><span class="ln">43</span><span class="src">    metalness: <span class="tk-n">0.45</span>,</span></span><span class="line" data-file="src/models.js" data-n="44"><span class="ln">44</span><span class="src">    emissive: <span class="tk-n">0x66110c</span>,</span></span><span class="line" data-file="src/models.js" data-n="45"><span class="ln">45</span><span class="src">    emissiveIntensity: <span class="tk-n">0.45</span></span></span><span class="line" data-file="src/models.js" data-n="46"><span class="ln">46</span><span class="src">  })</span></span><span class="line" data-file="src/models.js" data-n="47"><span class="ln">47</span><span class="src">};</span></span></code></pre></figure>
+<table>
+  <thead><tr><th></th><th><code>MeshStandardMaterial</code></th><th><code>MeshBasicMaterial</code></th></tr></thead>
+  <tbody>
+    <tr><td>Reacts to lights?</td><td>Yes: physically based (PBR) shading</td><td>No: always its flat colour</td></tr>
+    <tr><td>Key settings</td><td><code>color</code>, <code>roughness</code> (0 = mirror, 1 = chalk), <code>metalness</code>, <code>emissive</code> (self-glow), <code>map</code>, <code>bumpMap</code></td><td><code>color</code>, <code>map</code>, <code>transparent</code>, <code>opacity</code>, <code>blending</code></td></tr>
+    <tr><td>Cost</td><td>Higher: lighting maths for every pixel, every light</td><td>Very cheap</td></tr>
+    <tr><td>Used for</td><td>Hulls, wings, canopies, asteroids</td><td>Glows: TIE cockpit red, engine plumes, beams, power-ups</td></tr>
+  </tbody>
+</table>
+<p>Notice the TIE materials all have an <code>emissive</code> colour: a faint self-illumination so their dark hulls
+still read against black space when the sun is behind them. And <code>tieRedGlow</code> is a
+<code>MeshBasicMaterial</code> because a glowing window should look the same from every side.</p>
+<div class="demo" data-title="Standard vs Basic under the game's three lights" data-height="320"><textarea class="demo-code" spellcheck="false">
+import * as THREE from 'three';
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setSize(innerWidth, innerHeight);
+renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.15;
+document.body.appendChild(renderer.domElement);
+const scene = new THREE.Scene(); scene.background = new THREE.Color(0x02040a);
+const camera = new THREE.PerspectiveCamera(50, innerWidth / innerHeight, 0.2, 100);
+camera.position.set(0, 0, 12);
+
+const mats = [
+  new THREE.MeshStandardMaterial({ color: 0xc92828, roughness: 0.4, metalness: 0.25 }),   // MAT.rebelRed
+  new THREE.MeshStandardMaterial({ color: 0xc2ccd9, roughness: 0.34, metalness: 0.45,
+    emissive: 0x26303d, emissiveIntensity: 0.38 }),                                       // MAT.tieHull
+  new THREE.MeshBasicMaterial({ color: 0xff3232 })                                        // MAT.tieRedGlow
+];
+mats.forEach((m, i) =&gt; {
+  const s = new THREE.Mesh(new THREE.SphereGeometry(1.5, 48, 32), m);
+  s.position.x = (i - 1) * 3.8; scene.add(s);
+});
+// environment.js: ambient + "sun" + blue "rim" light from the opposite side
+const lights = {
+  ambient: new THREE.AmbientLight(0x5577aa, 0.95),
+  sun: new THREE.DirectionalLight(0xfff5e0, 2.4),
+  rim: new THREE.DirectionalLight(0x3888ff, 0.9)
+};
+lights.sun.position.set(450, 350, 280);
+lights.rim.position.set(-400, -180, -350);
+const base = {};
+const ui = document.createElement('div');
+ui.style.cssText = 'position:absolute;left:8px;top:8px;background:#0008;padding:6px 10px;border-radius:6px';
+for (const [name, l] of Object.entries(lights)) {
+  scene.add(l); base[name] = l.intensity;
+  ui.insertAdjacentHTML('beforeend', `&lt;label style="margin-right:10px"&gt;&lt;input type="checkbox" checked data-l="${name}"&gt; ${name}&lt;/label&gt;`);
+}
+document.body.appendChild(ui);
+// Toggle with intensity, not visible/remove: the light COUNT stays fixed (same trick as LightPool)
+ui.addEventListener('change', (e) =&gt; { const n = e.target.dataset.l; lights[n].intensity = e.target.checked ? base[n] : 0; });
+
+renderer.setAnimationLoop(() =&gt; renderer.render(scene, camera));
+</textarea></div>
+<aside class="callout try"><p class="label">Try it</p><p>In the demo, untick <b>sun</b> and <b>ambient</b>: the red sphere goes almost black, the
+TIE-hull sphere keeps a faint glow (its emissive), and the Basic sphere doesn't change at all. Then set
+<code>roughness: 0.05, metalness: 1</code> on the first material: metals with nothing to reflect look dark, which is
+why space games lean on emissive colours and rim lights.</p></aside>
+<p>For special effects the game writes its own GPU programs with <code>ShaderMaterial</code>: the hyperspace tunnel
+(<a class="ref" href="vscode://file/C:/Code/star-wars-starfighter/src/game.js:346" data-file="src/game.js" data-n="346" title="Open src/game.js at line 346 in VS Code (GitHub link: hover menu)" data-gh="https://github.com/accessallow/star-wars-starfighter/blob/ea323e534766815bc2049c1e3c563c58619fc650/src/game.js#L346"><code>src/game.js:346</code></a>), the laser bolts, the shield bubble, the
+sky dome. You give it GLSL source for the vertex and fragment stages plus <code>uniforms</code> (values you can change
+from JS each frame, like <code>uTime</code>). Those are covered in <a href="10-visual-effects.html">Visual Effects</a>
+and <a href="09-environment-and-sky.html">Environment &amp; Sky</a>.</p>
+
+<h2 id="lights">Lights</h2>
+<p>All the permanent lighting is created in <code>buildSpaceEnvironment</code>:</p>
+<figure class="codeblock" data-lang="js"><figcaption><span class="path">src/environment.js</span><span class="range">lines 353–366</span><span class="spacer"></span><a class="ext" href="vscode://file/C:/Code/star-wars-starfighter/src/environment.js:353" title="Open this line in VS Code">VS Code</a><a class="ext" href="https://github.com/accessallow/star-wars-starfighter/blob/ea323e534766815bc2049c1e3c563c58619fc650/src/environment.js#L353-L366" target="_blank" rel="noopener" title="View on GitHub at the course commit">GitHub</a><button class="copy" type="button">Copy</button></figcaption><pre><code><span class="line" data-file="src/environment.js" data-n="353"><span class="ln">353</span><span class="src">scene.<span class="tk-p">background</span> = <span class="tk-k">new</span> <span class="tk-lib">THREE</span>.<span class="tk-p">Color</span>(<span class="tk-n">0x02040a</span>);</span></span><span class="line" data-file="src/environment.js" data-n="354"><span class="ln">354</span><span class="src">scene.<span class="tk-p">fog</span> = <span class="tk-k">new</span> <span class="tk-lib">THREE</span>.<span class="tk-p">FogExp2</span>(<span class="tk-n">0x02040a</span>, <span class="tk-n">0.00018</span>);</span></span><span class="line" data-file="src/environment.js" data-n="355"><span class="ln">355</span><span class="src"> </span></span><span class="line" data-file="src/environment.js" data-n="356"><span class="ln">356</span><span class="src"><span class="tk-c">// Lighting</span></span></span><span class="line hl" data-file="src/environment.js" data-n="357"><span class="ln">357</span><span class="src"><span class="tk-k">const</span> ambient = <span class="tk-k">new</span> <span class="tk-lib">THREE</span>.<span class="tk-p">AmbientLight</span>(<span class="tk-n">0x5577aa</span>, <span class="tk-n">0.95</span>);</span></span><span class="line" data-file="src/environment.js" data-n="358"><span class="ln">358</span><span class="src">scene.<span class="tk-p">add</span>(ambient);</span></span><span class="line" data-file="src/environment.js" data-n="359"><span class="ln">359</span><span class="src"> </span></span><span class="line hl" data-file="src/environment.js" data-n="360"><span class="ln">360</span><span class="src"><span class="tk-k">const</span> sun = <span class="tk-k">new</span> <span class="tk-lib">THREE</span>.<span class="tk-p">DirectionalLight</span>(<span class="tk-n">0xfff5e0</span>, <span class="tk-n">2.4</span>);</span></span><span class="line" data-file="src/environment.js" data-n="361"><span class="ln">361</span><span class="src">sun.<span class="tk-p">position</span>.<span class="tk-k">set</span>(<span class="tk-n">450</span>, <span class="tk-n">350</span>, <span class="tk-n">280</span>);</span></span><span class="line" data-file="src/environment.js" data-n="362"><span class="ln">362</span><span class="src">scene.<span class="tk-p">add</span>(sun);</span></span><span class="line" data-file="src/environment.js" data-n="363"><span class="ln">363</span><span class="src"> </span></span><span class="line hl" data-file="src/environment.js" data-n="364"><span class="ln">364</span><span class="src"><span class="tk-k">const</span> rimLight = <span class="tk-k">new</span> <span class="tk-lib">THREE</span>.<span class="tk-p">DirectionalLight</span>(<span class="tk-n">0x3888ff</span>, <span class="tk-n">0.9</span>);</span></span><span class="line" data-file="src/environment.js" data-n="365"><span class="ln">365</span><span class="src">rimLight.<span class="tk-p">position</span>.<span class="tk-k">set</span>(-<span class="tk-n">400</span>, -<span class="tk-n">180</span>, -<span class="tk-n">350</span>);</span></span><span class="line" data-file="src/environment.js" data-n="366"><span class="ln">366</span><span class="src">scene.<span class="tk-p">add</span>(rimLight);</span></span></code></pre></figure>
+<ul>
+  <li><b>Background + fog.</b> <code>scene.background</code> clears the screen to near-black blue. <code>FogExp2</code> fades far objects toward that colour (with density 0.00018 a ship 1,000 units away is only ~3% faded; at 5,000 units it's over half fog).</li>
+  <li><b><a class="term" href="glossary.html#ambient-light">AmbientLight</a></b> lights every surface equally from no direction. Cheap, flat; it keeps shadowed sides from going pitch black.</li>
+  <li><b><a class="term" href="glossary.html#directional-light">DirectionalLight</a></b> (the <code>sun</code>) is infinitely far away: all its rays are parallel, coming from <code>position</code> toward its target (the origin). Only the <em>direction</em> of <code>(450, 350, 280)</code> matters, not the distance.</li>
+  <li><b><code>rimLight</code></b> is a second, weaker, blue directional light from the opposite side <code>(−400, −180, −350)</code>. It outlines silhouettes from behind, a classic film-lighting trick. When you jump to a new sector, <code>setSector</code> recolours both (<code>sun.color.setHex(theme.sunColor)</code>).</li>
+</ul>
+<p>Then there are <b><a class="term" href="glossary.html#point-light">PointLights</a></b>: bulbs that shine in all
+directions from a point and fade with distance. Explosions flash one. And here the game does something important:</p>
+<figure class="codeblock" data-lang="js"><figcaption><span class="path">src/fx.js</span><span class="range">lines 630–669</span><span class="spacer"></span><a class="ext" href="vscode://file/C:/Code/star-wars-starfighter/src/fx.js:630" title="Open this line in VS Code">VS Code</a><a class="ext" href="https://github.com/accessallow/star-wars-starfighter/blob/ea323e534766815bc2049c1e3c563c58619fc650/src/fx.js#L630-L641" target="_blank" rel="noopener" title="View on GitHub at the course commit">GitHub</a><button class="copy" type="button">Copy</button></figcaption><pre><code><span class="line" data-file="src/fx.js" data-n="630"><span class="ln">630</span><span class="src"><span class="tk-k">export</span> <span class="tk-k">class</span> <span class="tk-t">LightPool</span> {</span></span><span class="line" data-file="src/fx.js" data-n="631"><span class="ln">631</span><span class="src">  <span class="tk-f">constructor</span>(scene, count) {</span></span><span class="line" data-file="src/fx.js" data-n="632"><span class="ln">632</span><span class="src">    <span class="tk-k">this</span>.<span class="tk-p">lights</span> = [];</span></span><span class="line" data-file="src/fx.js" data-n="633"><span class="ln">633</span><span class="src">    <span class="tk-k">for</span> (<span class="tk-k">let</span> i = <span class="tk-n">0</span>; i &lt; count; i++) {</span></span><span class="line" data-file="src/fx.js" data-n="634"><span class="ln">634</span><span class="src">      <span class="tk-k">const</span> light = <span class="tk-k">new</span> <span class="tk-lib">THREE</span>.<span class="tk-p">PointLight</span>(<span class="tk-n">0xffffff</span>, <span class="tk-n">0</span>, <span class="tk-n">100</span>);</span></span><span class="line" data-file="src/fx.js" data-n="635"><span class="ln">635</span><span class="src">      light.<span class="tk-p">userData</span>.<span class="tk-p">owner</span> = <span class="tk-k">null</span>;</span></span><span class="line" data-file="src/fx.js" data-n="636"><span class="ln">636</span><span class="src">      scene.<span class="tk-p">add</span>(light);</span></span><span class="line" data-file="src/fx.js" data-n="637"><span class="ln">637</span><span class="src">      <span class="tk-k">this</span>.<span class="tk-p">lights</span>.<span class="tk-p">push</span>(light);</span></span><span class="line" data-file="src/fx.js" data-n="638"><span class="ln">638</span><span class="src">    }</span></span><span class="line" data-file="src/fx.js" data-n="639"><span class="ln">639</span><span class="src">  }</span></span><span class="line" data-file="src/fx.js" data-n="640"><span class="ln">640</span><span class="src"> </span></span><span class="line" data-file="src/fx.js" data-n="641"><span class="ln">641</span><span class="src">  <span class="tk-c">/** Acquire a light for `owner` (any object with a `light` field). May steal the dimmest light. */</span></span></span><span class="line more"><span class="ln">…</span><span class="src tk-c">// … continues to line 669</span></span></code></pre></figure>
+<aside class="callout why"><p class="label">Why it's done this way</p><p><b>Why a fixed pool of lights?</b> Three.js generates each lit material's shader with the
+number of lights baked in. Add or remove a light and <em>every</em> <code>MeshStandardMaterial</code> must be
+recompiled before the next frame: a freeze of tens to hundreds of milliseconds on a weak GPU, right as an explosion
+goes off. So the pool creates its lights once, leaves them in the scene, and "turns them off" with
+<code>intensity = 0</code>. The light count never changes, and shaders compile exactly once (helped by
+<code>renderer.compileAsync</code> in <code>_prewarmShaders</code>). On the LOW tier the pool is empty and
+<code>createNullLight()</code> returns a fake light object, so calling code needs no <code>if</code>s.</p></aside>
+<aside class="callout bug"><p class="label">Weak spot / possible bug</p><p>There's one leak in this scheme. On the HIGH tier the X-Wing carries its own
+<code>boostLight</code>, a PointLight that's a <em>child</em> of <code>playerModel</code>
+(<a class="ref" href="vscode://file/C:/Code/star-wars-starfighter/src/models.js:449" data-file="src/models.js" data-n="449" title="Open src/models.js at line 449 in VS Code (GitHub link: hover menu)" data-gh="https://github.com/accessallow/star-wars-starfighter/blob/ea323e534766815bc2049c1e3c563c58619fc650/src/models.js#L449"><code>src/models.js:449</code></a>). But Three.js only collects lights
+from <em>visible</em> parts of the scene graph, and switching to cockpit view sets
+<code>playerModel.visible = false</code>:</p></aside>
+<figure class="codeblock" data-lang="js"><figcaption><span class="path">src/game.js</span><span class="range">lines 797–803</span><span class="spacer"></span><a class="ext" href="vscode://file/C:/Code/star-wars-starfighter/src/game.js:797" title="Open this line in VS Code">VS Code</a><a class="ext" href="https://github.com/accessallow/star-wars-starfighter/blob/ea323e534766815bc2049c1e3c563c58619fc650/src/game.js#L797-L803" target="_blank" rel="noopener" title="View on GitHub at the course commit">GitHub</a><button class="copy" type="button">Copy</button></figcaption><pre><code><span class="line" data-file="src/game.js" data-n="797"><span class="ln">797</span><span class="src"><span class="tk-f">toggleCamera</span>() {</span></span><span class="line" data-file="src/game.js" data-n="798"><span class="ln">798</span><span class="src">  <span class="tk-k">this</span>.<span class="tk-p">cameraMode</span> = <span class="tk-k">this</span>.<span class="tk-p">cameraMode</span> === <span class="tk-s">'chase'</span> ? <span class="tk-s">'cockpit'</span> : <span class="tk-s">'chase'</span>;</span></span><span class="line hl" data-file="src/game.js" data-n="799"><span class="ln">799</span><span class="src">  <span class="tk-k">this</span>.<span class="tk-p">playerModel</span>.<span class="tk-p">visible</span> = <span class="tk-k">this</span>.<span class="tk-p">cameraMode</span> === <span class="tk-s">'chase'</span>;</span></span><span class="line" data-file="src/game.js" data-n="800"><span class="ln">800</span><span class="src">  <span class="tk-k">this</span>.<span class="tk-p">cockpit</span>.<span class="tk-p">setVisible</span>(<span class="tk-k">this</span>.<span class="tk-p">cameraMode</span> === <span class="tk-s">'cockpit'</span>);</span></span><span class="line" data-file="src/game.js" data-n="801"><span class="ln">801</span><span class="src">  <span class="tk-k">const</span> btn = document.<span class="tk-p">getElementById</span>(<span class="tk-s">'btn-camera'</span>);</span></span><span class="line" data-file="src/game.js" data-n="802"><span class="ln">802</span><span class="src">  <span class="tk-k">if</span> (btn) btn.<span class="tk-p">textContent</span> = <span class="tk-s">`CAM: ${this.cameraMode.toUpperCase()}`</span>;</span></span><span class="line" data-file="src/game.js" data-n="803"><span class="ln">803</span><span class="src">}</span></span></code></pre></figure>
+<p>So on HIGH, the first press of <kbd>C</kbd> (and the X-Wing's death, which also hides the model) changes the
+point-light count from 4 to 3, and every lit material recompiles: exactly the hitch the pool exists to prevent. Three.js
+caches the new shader variants, so only the first switch stutters. A fix would be to keep the light outside the
+hidden model (e.g. on <code>playerRoot</code>) or to hide the model's <em>meshes</em> instead of the whole group.</p>
+
+<h2 id="textures-canvastexture-and-colour-spaces">Textures, CanvasTexture and colour spaces</h2>
+<p>A <a class="term" href="glossary.html#texture">texture</a> is an image wrapped onto a surface. The game loads JPEGs
+for the sector backdrops, but most of its textures are <em>painted with code</em> on a hidden 2D canvas and wrapped in a
+<a class="term" href="glossary.html#canvas-texture"><code>CanvasTexture</code></a>. The X-Wing's panel-lined hull:</p>
+<figure class="codeblock" data-lang="js"><figcaption><span class="path">src/models.js</span><span class="range">lines 140–150</span><span class="spacer"></span><a class="ext" href="vscode://file/C:/Code/star-wars-starfighter/src/models.js:140" title="Open this line in VS Code">VS Code</a><a class="ext" href="https://github.com/accessallow/star-wars-starfighter/blob/ea323e534766815bc2049c1e3c563c58619fc650/src/models.js#L140-L150" target="_blank" rel="noopener" title="View on GitHub at the course commit">GitHub</a><button class="copy" type="button">Copy</button></figcaption><pre><code><span class="line" data-file="src/models.js" data-n="140"><span class="ln">140</span><span class="src"><span class="tk-k">const</span> map = <span class="tk-k">new</span> <span class="tk-lib">THREE</span>.<span class="tk-p">CanvasTexture</span>(diffCanvas);</span></span><span class="line hl" data-file="src/models.js" data-n="141"><span class="ln">141</span><span class="src">map.<span class="tk-p">colorSpace</span> = <span class="tk-lib">THREE</span>.<span class="tk-p">SRGBColorSpace</span>;</span></span><span class="line" data-file="src/models.js" data-n="142"><span class="ln">142</span><span class="src">map.<span class="tk-p">wrapS</span> = <span class="tk-lib">THREE</span>.<span class="tk-p">RepeatWrapping</span>;</span></span><span class="line" data-file="src/models.js" data-n="143"><span class="ln">143</span><span class="src">map.<span class="tk-p">wrapT</span> = <span class="tk-lib">THREE</span>.<span class="tk-p">RepeatWrapping</span>;</span></span><span class="line" data-file="src/models.js" data-n="144"><span class="ln">144</span><span class="src">map.<span class="tk-p">repeat</span>.<span class="tk-k">set</span>(<span class="tk-n">0.55</span>, <span class="tk-n">0.55</span>);</span></span><span class="line" data-file="src/models.js" data-n="145"><span class="ln">145</span><span class="src"> </span></span><span class="line" data-file="src/models.js" data-n="146"><span class="ln">146</span><span class="src"><span class="tk-k">const</span> bumpMap = <span class="tk-k">new</span> <span class="tk-lib">THREE</span>.<span class="tk-p">CanvasTexture</span>(bumpCanvas);</span></span><span class="line" data-file="src/models.js" data-n="147"><span class="ln">147</span><span class="src">bumpMap.<span class="tk-p">wrapS</span> = <span class="tk-lib">THREE</span>.<span class="tk-p">RepeatWrapping</span>;</span></span><span class="line" data-file="src/models.js" data-n="148"><span class="ln">148</span><span class="src">bumpMap.<span class="tk-p">wrapT</span> = <span class="tk-lib">THREE</span>.<span class="tk-p">RepeatWrapping</span>;</span></span><span class="line" data-file="src/models.js" data-n="149"><span class="ln">149</span><span class="src">bumpMap.<span class="tk-p">repeat</span>.<span class="tk-k">set</span>(<span class="tk-n">0.55</span>, <span class="tk-n">0.55</span>);</span></span><span class="line" data-file="src/models.js" data-n="150"><span class="ln">150</span><span class="src"> </span></span></code></pre></figure>
+<ol class="annot">
+  <li><span class="lnref" data-file="src/models.js" data-n="140" title="src/models.js line 140">L140</span> <b>Wrap a canvas</b> that was painted with panel seams, rivets and soot using the Canvas 2D API (the same API as the radar).</li>
+  <li><span class="lnref" data-file="src/models.js" data-n="141" title="src/models.js line 141">L141</span> <b><a class="term" href="glossary.html#color-space">Colour space</a>.</b> Colours you paint or photograph are stored in <em>sRGB</em> (a curve suited to human eyes). Lighting maths must happen in <em>linear</em> values. Tagging the texture <code>SRGBColorSpace</code> tells Three.js to convert it. Forget this and colour maps look washed out.</li>
+  <li><span class="lnref" data-file="src/models.js" data-n="142" title="src/models.js line 142">L142</span> <b>Wrapping and repeat</b>: tile the pattern instead of stretching it.</li>
+  <li><span class="lnref" data-file="src/models.js" data-n="146" title="src/models.js line 146">L146</span> <b>A bump map</b> is a greyscale height image that fakes small dents in the lighting. It is <em>data</em>, not colour, so it is (correctly) not tagged sRGB.</li>
+</ol>
+<p>The same rule shows up in <code>environment.js</code>: backdrop photos get <code>SRGBColorSpace</code>, while the
+pre-baked sky-noise textures, whose RGB channels are numbers for the shader, get <code>NoColorSpace</code>
+(<a class="ref" href="vscode://file/C:/Code/star-wars-starfighter/src/environment.js:318" data-file="src/environment.js" data-n="318" title="Open src/environment.js at line 318 in VS Code (GitHub link: hover menu)" data-gh="https://github.com/accessallow/star-wars-starfighter/blob/ea323e534766815bc2049c1e3c563c58619fc650/src/environment.js#L318"><code>src/environment.js:318</code></a>).</p>
+<div class="demo" data-title="A CanvasTexture hull panel, with and without sRGB" data-height="300"><textarea class="demo-code" spellcheck="false">
+import * as THREE from 'three';
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setSize(innerWidth, innerHeight);
+renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.15;
+document.body.appendChild(renderer.domElement);
+const scene = new THREE.Scene(); scene.background = new THREE.Color(0x02040a);
+const camera = new THREE.PerspectiveCamera(50, innerWidth / innerHeight, 0.2, 100);
+camera.position.set(0, 0, 9);
+scene.add(new THREE.AmbientLight(0x5577aa, 0.95));
+const sun = new THREE.DirectionalLight(0xfff5e0, 2.4); sun.position.set(450, 350, 280); scene.add(sun);
+
+function paintPanels(srgb) {          // a tiny version of paintPanelTexture() in models.js
+  const c = document.createElement('canvas'); c.width = c.height = 256;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#dde2ea'; ctx.fillRect(0, 0, 256, 256);
+  ctx.strokeStyle = '#9aa3b0'; ctx.lineWidth = 2;
+  for (let i = 0; i &lt;= 256; i += 64) { ctx.strokeRect(i, 0, 64, 128); ctx.strokeRect(i - 32, 128, 64, 128); }
+  ctx.fillStyle = '#c92828'; ctx.fillRect(0, 100, 256, 24);           // red squadron stripe
+  ctx.fillStyle = 'rgba(22, 26, 34, 0.25)';
+  for (let k = 0; k &lt; 40; k++) ctx.fillRect(Math.random() * 256, Math.random() * 256, 20, 4); // soot
+  const tex = new THREE.CanvasTexture(c);
+  if (srgb) tex.colorSpace = THREE.SRGBColorSpace;  // the line models.js has
+  return tex;
+}
+const left = new THREE.Mesh(new THREE.BoxGeometry(3, 3, 3), new THREE.MeshStandardMaterial({ map: paintPanels(true), roughness: 0.5 }));
+const right = new THREE.Mesh(new THREE.BoxGeometry(3, 3, 3), new THREE.MeshStandardMaterial({ map: paintPanels(false), roughness: 0.5 }));
+left.position.x = -2.4; right.position.x = 2.4;
+scene.add(left, right);
+document.body.insertAdjacentHTML('beforeend', '&lt;div style="position:absolute;top:8px;width:100%;display:flex;justify-content:space-around"&gt;&lt;span&gt;SRGBColorSpace&lt;/span&gt;&lt;span&gt;no colorSpace (washed out)&lt;/span&gt;&lt;/div&gt;');
+renderer.setAnimationLoop((t) =&gt; {
+  left.rotation.y = right.rotation.y = t / 3000;
+  renderer.render(scene, camera);
+});
+</textarea></div>
+<aside class="callout note"><p class="label">Note</p><p>Not every texture in the game sets a colour space.
+<code>_createRadialTexture</code> (<a class="ref" href="vscode://file/C:/Code/star-wars-starfighter/src/game.js:3358" data-file="src/game.js" data-n="3358" title="Open src/game.js at line 3358 in VS Code (GitHub link: hover menu)" data-gh="https://github.com/accessallow/star-wars-starfighter/blob/ea323e534766815bc2049c1e3c563c58619fc650/src/game.js#L3358"><code>src/game.js:3358</code></a>) paints soft glow sprites without
+<code>SRGBColorSpace</code>, so their gradient colours are treated as linear and come out a little lighter than the
+CSS colour strings suggest. For blurry additive glows nobody will notice, but it's an inconsistency to know about if
+you ever try to match a colour exactly.</p></aside>
+
+<h2 id="object3d-groups-and-local-vs-world-space">Object3D, groups and local vs. world space</h2>
+<p>Every thing in a Three.js scene (meshes, lights, cameras, groups, the scene itself) is an
+<a class="term" href="glossary.html#object3d"><code>Object3D</code></a>. Each one has a <code>position</code>,
+<code>rotation</code> (or <code>quaternion</code>) and <code>scale</code>, and a list of <code>children</code>. A
+child's transform is <em>relative to its parent</em>: that's its <a class="term" href="glossary.html#local-space">local
+space</a>. Where it really ends up, after all its parents' transforms are applied, is its
+<a class="term" href="glossary.html#world-space">world space</a> transform. This tree is the
+<a class="term" href="glossary.html#scene-graph">scene graph</a>.</p>
+<p>The player ship is built as two nested objects, and the split is deliberate:</p>
+<figure class="codeblock" data-lang="js"><figcaption><span class="path">src/game.js</span><span class="range">lines 118–123</span><span class="spacer"></span><a class="ext" href="vscode://file/C:/Code/star-wars-starfighter/src/game.js:118" title="Open this line in VS Code">VS Code</a><a class="ext" href="https://github.com/accessallow/star-wars-starfighter/blob/ea323e534766815bc2049c1e3c563c58619fc650/src/game.js#L118-L123" target="_blank" rel="noopener" title="View on GitHub at the course commit">GitHub</a><button class="copy" type="button">Copy</button></figcaption><pre><code><span class="line" data-file="src/game.js" data-n="118"><span class="ln">118</span><span class="src"><span class="tk-c">// Player X-Wing container (physics transform) + visual model (banks during turns)</span></span></span><span class="line hl" data-file="src/game.js" data-n="119"><span class="ln">119</span><span class="src"><span class="tk-k">this</span>.<span class="tk-p">playerRoot</span> = <span class="tk-k">new</span> <span class="tk-lib">THREE</span>.<span class="tk-p">Group</span>();</span></span><span class="line" data-file="src/game.js" data-n="120"><span class="ln">120</span><span class="src"><span class="tk-k">this</span>.<span class="tk-p">playerRoot</span>.<span class="tk-p">rotation</span>.<span class="tk-p">order</span> = <span class="tk-s">'YXZ'</span>;</span></span><span class="line hl" data-file="src/game.js" data-n="121"><span class="ln">121</span><span class="src"><span class="tk-k">this</span>.<span class="tk-p">playerModel</span> = <span class="tk-f">createXWing</span>({ boostLight: <span class="tk-k">this</span>.<span class="tk-p">quality</span>.<span class="tk-p">boostLight</span> });</span></span><span class="line" data-file="src/game.js" data-n="122"><span class="ln">122</span><span class="src"><span class="tk-k">this</span>.<span class="tk-p">playerRoot</span>.<span class="tk-p">add</span>(<span class="tk-k">this</span>.<span class="tk-p">playerModel</span>);</span></span><span class="line" data-file="src/game.js" data-n="123"><span class="ln">123</span><span class="src"><span class="tk-k">this</span>.<span class="tk-p">scene</span>.<span class="tk-p">add</span>(<span class="tk-k">this</span>.<span class="tk-p">playerRoot</span>);</span></span></code></pre></figure>
+<figure class="codeblock" data-lang="js"><figcaption><span class="path">src/game.js</span><span class="range">lines 1843–1848</span><span class="ctitle">In _updatePlayer</span><span class="spacer"></span><a class="ext" href="vscode://file/C:/Code/star-wars-starfighter/src/game.js:1843" title="Open this line in VS Code">VS Code</a><a class="ext" href="https://github.com/accessallow/star-wars-starfighter/blob/ea323e534766815bc2049c1e3c563c58619fc650/src/game.js#L1843-L1848" target="_blank" rel="noopener" title="View on GitHub at the course commit">GitHub</a><button class="copy" type="button">Copy</button></figcaption><pre><code><span class="line" data-file="src/game.js" data-n="1843"><span class="ln">1843</span><span class="src"><span class="tk-k">this</span>.<span class="tk-p">playerRoot</span>.<span class="tk-p">rotation</span>.<span class="tk-k">set</span>(<span class="tk-k">this</span>.<span class="tk-p">pitch</span>, <span class="tk-k">this</span>.<span class="tk-p">yaw</span>, <span class="tk-k">this</span>.<span class="tk-p">roll</span>, <span class="tk-s">'YXZ'</span>);</span></span><span class="line" data-file="src/game.js" data-n="1844"><span class="ln">1844</span><span class="src"> </span></span><span class="line" data-file="src/game.js" data-n="1845"><span class="ln">1845</span><span class="src"><span class="tk-c">// Subtle, smooth banking of the X-Wing model (capped at ~15 deg so it never spins)</span></span></span><span class="line" data-file="src/game.js" data-n="1846"><span class="ln">1846</span><span class="src"><span class="tk-k">const</span> targetBank = <span class="tk-lib">THREE</span>.<span class="tk-p">MathUtils</span>.<span class="tk-p">clamp</span>(<span class="tk-k">this</span>.<span class="tk-p">yawVel</span> * <span class="tk-n">0.16</span>, -<span class="tk-n">0.26</span>, <span class="tk-n">0.26</span>);</span></span><span class="line" data-file="src/game.js" data-n="1847"><span class="ln">1847</span><span class="src"><span class="tk-k">this</span>.<span class="tk-p">visualBank</span> = <span class="tk-lib">THREE</span>.<span class="tk-p">MathUtils</span>.<span class="tk-p">lerp</span>(<span class="tk-k">this</span>.<span class="tk-p">visualBank</span>, targetBank, <span class="tk-t">Math</span>.<span class="tk-p">min</span>(<span class="tk-n">1</span>, dt * <span class="tk-n">7</span>));</span></span><span class="line hl" data-file="src/game.js" data-n="1848"><span class="ln">1848</span><span class="src"><span class="tk-k">this</span>.<span class="tk-p">playerModel</span>.<span class="tk-p">rotation</span>.<span class="tk-p">z</span> = <span class="tk-k">this</span>.<span class="tk-p">visualBank</span>;</span></span></code></pre></figure>
+<ul>
+  <li><b><code>playerRoot</code></b> is an invisible <a class="term" href="glossary.html#group"><code>Group</code></a>: the "physics" ship. Its position and rotation are the truth that flight, collisions, aiming and the camera use.</li>
+  <li><b><code>playerModel</code></b> is the visible X-Wing, a child of the root. It only adds a cosmetic <em>bank</em> (roll around its own Z axis, up to about 15°) while turning. Because it's a child, it automatically goes wherever the root goes.</li>
+</ul>
+<aside class="callout why"><p class="label">Why it's done this way</p><p>Separating "where the ship is" from "how it looks" means the bank animation can never
+affect gameplay: the camera, the aim and the hit tests read <code>playerRoot</code>, which doesn't bank. You'll see the
+same idea in the S-foil wings: each wing hangs from a pivot <code>Group</code> so it can rotate around the right
+hinge.</p></aside>
+<p>Children are also how the game finds points <em>on</em> a ship. Each laser cannon tip is an empty
+<code>Object3D</code> placed at the muzzle in the model's local space. To fire, the game asks where that point is in
+the world right now:</p>
+<figure class="codeblock" data-lang="js"><figcaption><span class="path">src/game.js</span><span class="range">lines 2069–2074</span><span class="spacer"></span><a class="ext" href="vscode://file/C:/Code/star-wars-starfighter/src/game.js:2069" title="Open this line in VS Code">VS Code</a><a class="ext" href="https://github.com/accessallow/star-wars-starfighter/blob/ea323e534766815bc2049c1e3c563c58619fc650/src/game.js#L2069-L2074" target="_blank" rel="noopener" title="View on GitHub at the course commit">GitHub</a><button class="copy" type="button">Copy</button></figcaption><pre><code><span class="line" data-file="src/game.js" data-n="2069"><span class="ln">2069</span><span class="src"> </span></span><span class="line" data-file="src/game.js" data-n="2070"><span class="ln">2070</span><span class="src"><span class="tk-k">for</span> (<span class="tk-k">let</span> i = <span class="tk-n">0</span>; i &lt; <span class="tk-n">4</span>; i++) {</span></span><span class="line" data-file="src/game.js" data-n="2071"><span class="ln">2071</span><span class="src">  <span class="tk-k">const</span> muzzle = muzzles[i];</span></span><span class="line" data-file="src/game.js" data-n="2072"><span class="ln">2072</span><span class="src">  <span class="tk-k">const</span> { root, beamCyl, flare } = <span class="tk-k">this</span>.<span class="tk-p">playerBeams</span>[i];</span></span><span class="line hl" data-file="src/game.js" data-n="2073"><span class="ln">2073</span><span class="src">  muzzle.<span class="tk-p">getWorldPosition</span>(startPos);</span></span><span class="line" data-file="src/game.js" data-n="2074"><span class="ln">2074</span><span class="src"> </span></span></code></pre></figure>
+<p>Notice <code>this.playerRoot.updateMatrixWorld(true)</code> just before (it's a few lines above, in
+<code>_updatePlayerBeams</code>: <a class="ref" href="vscode://file/C:/Code/star-wars-starfighter/src/game.js:2006" data-file="src/game.js" data-n="2006" title="Open src/game.js at line 2006 in VS Code (GitHub link: hover menu)" data-gh="https://github.com/accessallow/star-wars-starfighter/blob/ea323e534766815bc2049c1e3c563c58619fc650/src/game.js#L2006"><code>src/game.js:2006</code></a>). Three.js
+normally recomputes world matrices once per frame, inside <code>render()</code>, and the ship has moved since then.
+<code>getWorldPosition</code> actually refreshes the muzzle's own parent chain for you, so this call is belt and braces:
+it guarantees every part of the ship hierarchy is current before anything reads it. If you ever read <code>.matrixWorld</code> directly mid-frame, that refresh is <em>required</em>.</p>
+<div class="demo" data-title="playerRoot (physics) vs playerModel (bank) vs a muzzle point" data-height="320"><textarea class="demo-code" spellcheck="false">
+import * as THREE from 'three';
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setSize(innerWidth, innerHeight);
+document.body.appendChild(renderer.domElement);
+const scene = new THREE.Scene(); scene.background = new THREE.Color(0x02040a);
+scene.add(new THREE.GridHelper(2000, 100, 0x335577, 0x1a2a3a));
+scene.add(new THREE.AmbientLight(0x5577aa, 0.95));
+const sun = new THREE.DirectionalLight(0xfff5e0, 2.4); sun.position.set(450, 350, 280); scene.add(sun);
+const camera = new THREE.PerspectiveCamera(68, innerWidth / innerHeight, 0.2, 16000);
+
+const playerRoot = new THREE.Group();          // physics transform (never banks)
+playerRoot.rotation.order = 'YXZ';
+const playerModel = new THREE.Group();         // visual model (banks)
+playerRoot.add(playerModel); scene.add(playerRoot);
+const hull = new THREE.MeshStandardMaterial({ color: 0xdde2ea, roughness: 0.4 });
+playerModel.add(new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.9, 7), hull));
+const wing = new THREE.Mesh(new THREE.BoxGeometry(6, 0.15, 1.6), hull); wing.position.z = 1.5;
+playerModel.add(wing);
+const muzzle = new THREE.Object3D(); muzzle.position.set(3, 0, -1); // local: right wingtip
+playerModel.add(muzzle);
+const marker = new THREE.Mesh(new THREE.SphereGeometry(0.35), new THREE.MeshBasicMaterial({ color: 0xff2218 }));
+scene.add(marker);                              // NOT a child: we place it in world space ourselves
+
+const info = document.createElement('pre');
+info.style.cssText = 'position:absolute;left:8px;top:0;font:12px monospace';
+document.body.appendChild(info);
+const fwd = new THREE.Vector3(), off = new THREE.Vector3(), world = new THREE.Vector3();
+let last = 0, yaw = 0;
+renderer.setAnimationLoop((t) =&gt; {
+  const dt = Math.min(0.05, (t - last) / 1000); last = t;
+  const yawVel = Math.sin(t / 1500) * 1.2;      // weave left and right
+  yaw += yawVel * dt;
+  playerRoot.rotation.set(0, yaw, 0, 'YXZ');
+  playerModel.rotation.z = THREE.MathUtils.clamp(yawVel * 0.16, -0.26, 0.26) * 3; // exaggerated bank
+  fwd.set(0, 0, -1).applyQuaternion(playerRoot.quaternion);
+  playerRoot.position.addScaledVector(fwd, 46 * dt);   // cruiseSpeed
+  playerRoot.updateMatrixWorld(true);
+  muzzle.getWorldPosition(world); marker.position.copy(world);
+  off.set(0, 2.7, 13).applyQuaternion(playerRoot.quaternion);  // chase camera offset
+  camera.position.copy(playerRoot.position).add(off);
+  camera.lookAt(playerRoot.position);
+  info.textContent = `muzzle local (3, 0, -1)\nmuzzle world (${world.x.toFixed(1)}, ${world.y.toFixed(1)}, ${world.z.toFixed(1)})`;
+  renderer.render(scene, camera);
+});
+</textarea></div>
+<aside class="callout try"><p class="label">Try it</p><p>In the demo, move the <code>marker</code> into the model with
+<code>playerModel.add(marker)</code> and set <code>marker.position.set(3, 0, -1)</code> once (delete the per-frame
+copy). It follows the wingtip for free: that is what parenting buys you. Then change the camera to follow
+<code>playerModel</code>'s world quaternion instead of the root's, and feel why the game's camera ignores the bank.</p></aside>
+
+<h2 id="the-render-call">The render call</h2>
+<p>At the end of every playing frame, after all the updates, <code>_animate</code> does:</p>
+<figure class="codeblock" data-lang="js"><figcaption><span class="path">src/game.js</span><span class="range">lines 1368–1372</span><span class="spacer"></span><a class="ext" href="vscode://file/C:/Code/star-wars-starfighter/src/game.js:1368" title="Open this line in VS Code">VS Code</a><a class="ext" href="https://github.com/accessallow/star-wars-starfighter/blob/ea323e534766815bc2049c1e3c563c58619fc650/src/game.js#L1368-L1372" target="_blank" rel="noopener" title="View on GitHub at the course commit">GitHub</a><button class="copy" type="button">Copy</button></figcaption><pre><code><span class="line" data-file="src/game.js" data-n="1368"><span class="ln">1368</span><span class="src"><span class="tk-c">// Keep skybox (stars, galaxies, nebulae, distant suns) centered on camera</span></span></span><span class="line" data-file="src/game.js" data-n="1369"><span class="ln">1369</span><span class="src"><span class="tk-k">this</span>.<span class="tk-p">env</span>.<span class="tk-p">stars</span>.<span class="tk-p">position</span>.<span class="tk-p">copy</span>(<span class="tk-k">this</span>.<span class="tk-p">camera</span>.<span class="tk-p">position</span>);</span></span><span class="line" data-file="src/game.js" data-n="1370"><span class="ln">1370</span><span class="src"><span class="tk-k">this</span>.<span class="tk-p">env</span>.<span class="tk-p">deepSpaceGroup</span>.<span class="tk-p">position</span>.<span class="tk-p">copy</span>(<span class="tk-k">this</span>.<span class="tk-p">camera</span>.<span class="tk-p">position</span>);</span></span><span class="line" data-file="src/game.js" data-n="1371"><span class="ln">1371</span><span class="src"> </span></span><span class="line hl" data-file="src/game.js" data-n="1372"><span class="ln">1372</span><span class="src"><span class="tk-k">this</span>.<span class="tk-p">renderer</span>.<span class="tk-p">render</span>(<span class="tk-k">this</span>.<span class="tk-p">scene</span>, <span class="tk-k">this</span>.<span class="tk-p">camera</span>);</span></span></code></pre></figure>
+<p><code>renderer.render(scene, camera)</code> walks the scene graph, updates every world matrix, skips invisible
+objects and anything outside the camera's view (<a class="term" href="glossary.html#frustum">frustum culling</a>), sorts
+opaque and transparent objects, and issues one <a class="term" href="glossary.html#draw-call">draw call</a> per visible
+mesh. The two lines before it are a classic skybox trick: the stars and distant galaxies are moved to the camera's
+position every frame, so you can fly forever and never get closer to them.</p>
+<p>Because each mesh costs a draw call, the game works hard to keep their number low. The clearest example is the
+enemy laser bolts: up to 256 of them, drawn as <em>one</em> <a class="term" href="glossary.html#instanced-mesh">InstancedMesh</a>,
+which draws the same geometry many times with a different transform matrix per copy:</p>
+<figure class="codeblock" data-lang="js"><figcaption><span class="path">src/game.js</span><span class="range">lines 246–250</span><span class="spacer"></span><a class="ext" href="vscode://file/C:/Code/star-wars-starfighter/src/game.js:246" title="Open this line in VS Code">VS Code</a><a class="ext" href="https://github.com/accessallow/star-wars-starfighter/blob/ea323e534766815bc2049c1e3c563c58619fc650/src/game.js#L246-L250" target="_blank" rel="noopener" title="View on GitHub at the course commit">GitHub</a><button class="copy" type="button">Copy</button></figcaption><pre><code><span class="line" data-file="src/game.js" data-n="246"><span class="ln">246</span><span class="src"><span class="tk-k">this</span>.<span class="tk-p">enemyLaserMesh</span> = <span class="tk-k">new</span> <span class="tk-lib">THREE</span>.<span class="tk-p">InstancedMesh</span>(<span class="tk-k">this</span>.<span class="tk-p">greenLaserGeo</span>, <span class="tk-k">this</span>.<span class="tk-p">greenLaserMat</span>, <span class="tk-t">ENEMY_LASER_CAPACITY</span>);</span></span><span class="line" data-file="src/game.js" data-n="247"><span class="ln">247</span><span class="src"><span class="tk-k">this</span>.<span class="tk-p">enemyLaserMesh</span>.<span class="tk-p">instanceMatrix</span>.<span class="tk-p">setUsage</span>(<span class="tk-lib">THREE</span>.<span class="tk-p">DynamicDrawUsage</span>);</span></span><span class="line" data-file="src/game.js" data-n="248"><span class="ln">248</span><span class="src"><span class="tk-k">this</span>.<span class="tk-p">enemyLaserMesh</span>.<span class="tk-p">frustumCulled</span> = <span class="tk-k">false</span>;</span></span><span class="line" data-file="src/game.js" data-n="249"><span class="ln">249</span><span class="src"><span class="tk-k">this</span>.<span class="tk-p">enemyLaserMesh</span>.<span class="tk-p">count</span> = <span class="tk-n">0</span>;</span></span><span class="line" data-file="src/game.js" data-n="250"><span class="ln">250</span><span class="src"><span class="tk-k">this</span>.<span class="tk-p">scene</span>.<span class="tk-p">add</span>(<span class="tk-k">this</span>.<span class="tk-p">enemyLaserMesh</span>);</span></span></code></pre></figure>
+<p>How those per-bolt matrices are built is in the <a href="3d-math-primer.html">3D Math Primer</a>; the performance
+side is in <a href="14-performance.html">Performance</a>.</p>
+
+<h2 id="common-beginner-pitfalls-and-how-the-game-handles-them">Common beginner pitfalls (and how the game handles them)</h2>
+<h3 id="forgetting-scene-add">Forgetting <code>scene.add</code></h3>
+<p>Creating a mesh doesn't show it. Until it's added to the scene (or to something already in it) it simply doesn't
+exist for the renderer. The reverse matters too: <code>scene.remove(mesh)</code> stops drawing it, which is how a
+destroyed TIE disappears (<a class="ref" href="vscode://file/C:/Code/star-wars-starfighter/src/game.js:3230" data-file="src/game.js" data-n="3230" title="Open src/game.js at line 3230 in VS Code (GitHub link: hover menu)" data-gh="https://github.com/accessallow/star-wars-starfighter/blob/ea323e534766815bc2049c1e3c563c58619fc650/src/game.js#L3230"><code>src/game.js:3230</code></a>).</p>
+<h3 id="the-camera-inside-an-object">The camera inside an object</h3>
+<p>In cockpit view the camera sits <em>inside</em> the X-Wing:</p>
+<figure class="codeblock" data-lang="js"><figcaption><span class="path">src/game.js</span><span class="range">lines 3424–3430</span><span class="spacer"></span><a class="ext" href="vscode://file/C:/Code/star-wars-starfighter/src/game.js:3424" title="Open this line in VS Code">VS Code</a><a class="ext" href="https://github.com/accessallow/star-wars-starfighter/blob/ea323e534766815bc2049c1e3c563c58619fc650/src/game.js#L3424-L3430" target="_blank" rel="noopener" title="View on GitHub at the course commit">GitHub</a><button class="copy" type="button">Copy</button></figcaption><pre><code><span class="line" data-file="src/game.js" data-n="3424"><span class="ln">3424</span><span class="src"><span class="tk-k">if</span> (<span class="tk-k">this</span>.<span class="tk-p">cameraMode</span> === <span class="tk-s">'cockpit'</span> &amp;&amp; <span class="tk-k">this</span>.<span class="tk-p">mode</span> !== <span class="tk-s">'dying'</span>) {</span></span><span class="line" data-file="src/game.js" data-n="3425"><span class="ln">3425</span><span class="src">  <span class="tk-k">const</span> cockpitPos = <span class="tk-k">this</span>.<span class="tk-p">_camTargetPos</span></span></span><span class="line" data-file="src/game.js" data-n="3426"><span class="ln">3426</span><span class="src">    .<span class="tk-k">set</span>(<span class="tk-n">0</span>, <span class="tk-n">0.72</span>, -<span class="tk-n">0.8</span>)</span></span><span class="line" data-file="src/game.js" data-n="3427"><span class="ln">3427</span><span class="src">    .<span class="tk-p">applyQuaternion</span>(<span class="tk-k">this</span>.<span class="tk-p">playerRoot</span>.<span class="tk-p">quaternion</span>)</span></span><span class="line" data-file="src/game.js" data-n="3428"><span class="ln">3428</span><span class="src">    .<span class="tk-p">add</span>(<span class="tk-k">this</span>.<span class="tk-p">playerRoot</span>.<span class="tk-p">position</span>);</span></span><span class="line" data-file="src/game.js" data-n="3429"><span class="ln">3429</span><span class="src">  <span class="tk-k">this</span>.<span class="tk-p">camera</span>.<span class="tk-p">position</span>.<span class="tk-p">copy</span>(cockpitPos);</span></span><span class="line" data-file="src/game.js" data-n="3430"><span class="ln">3430</span><span class="src">  <span class="tk-k">this</span>.<span class="tk-p">camera</span>.<span class="tk-p">quaternion</span>.<span class="tk-p">copy</span>(<span class="tk-k">this</span>.<span class="tk-p">playerRoot</span>.<span class="tk-p">quaternion</span>);</span></span></code></pre></figure>
+<p>From inside, you'd see the backs of the hull's triangles (or nothing, since materials by default only draw the
+front side), and the near plane would slice through the canopy. So <code>toggleCamera</code> hides
+<code>playerModel</code> and shows a 2D cockpit overlay instead, and the shield bubble is disabled in cockpit view
+for the same reason (<a class="ref" href="vscode://file/C:/Code/star-wars-starfighter/src/game.js:3391" data-file="src/game.js" data-n="3391" title="Open src/game.js at line 3391 in VS Code (GitHub link: hover menu)" data-gh="https://github.com/accessallow/star-wars-starfighter/blob/ea323e534766815bc2049c1e3c563c58619fc650/src/game.js#L3391"><code>src/game.js:3391</code></a>).</p>
+<h3 id="near-and-far-planes">Near and far planes</h3>
+<p>The depth buffer that decides "what's in front" has limited precision, spread between <code>near</code> and
+<code>far</code>, with most of it crowded near the camera. A tiny near value with a huge far value leaves little
+precision far away, and distant surfaces can flicker through each other (<em>z-fighting</em>). The game's 0.2 / 16,000
+is a ratio of 80,000:1: workable because distant things (the sky dome at radius 9,000, the planets) don't overlap
+closely. Everything you want drawn must fit inside the far plane: a sky dome of radius 20,000 would simply vanish.
+Try the sliders:</p>
+<div class="demo" data-title="FOV, near and far (and why updateProjectionMatrix matters)" data-height="320"><textarea class="demo-code" spellcheck="false">
+import * as THREE from 'three';
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setSize(innerWidth, innerHeight);
+document.body.appendChild(renderer.domElement);
+const scene = new THREE.Scene(); scene.background = new THREE.Color(0x02040a);
+const camera = new THREE.PerspectiveCamera(68, innerWidth / innerHeight, 0.2, 16000);
+camera.position.set(4, 3, 6);
+camera.lookAt(0, 0, -60);
+scene.add(new THREE.AmbientLight(0x5577aa, 0.95));
+const sun = new THREE.DirectionalLight(0xfff5e0, 2.4); sun.position.set(450, 350, 280); scene.add(sun);
+const mat = new THREE.MeshStandardMaterial({ color: 0x8290a3, roughness: 0.42, metalness: 0.48 });
+for (let i = 0; i &lt; 40; i++) {                 // a corridor of "asteroids" every 25 units down -Z
+  const m = new THREE.Mesh(new THREE.IcosahedronGeometry(2, 0), mat);
+  m.position.set(i % 2 ? 5 : -5, 0, -i * 25);
+  scene.add(m);
+}
+const ui = document.createElement('div');
+ui.style.cssText = 'position:absolute;left:8px;top:8px;background:#0009;padding:6px 10px;border-radius:6px;line-height:1.9';
+ui.innerHTML = 'fov &lt;input id="fov" type="range" min="20" max="120" value="68"&gt; &lt;b id="fv"&gt;68&lt;/b&gt;&lt;br&gt;' +
+  'near &lt;input id="near" type="range" min="0.2" max="60" step="0.2" value="0.2"&gt; &lt;b id="nv"&gt;0.2&lt;/b&gt;&lt;br&gt;' +
+  'far &lt;input id="far" type="range" min="20" max="1100" value="1100"&gt; &lt;b id="farv"&gt;1100&lt;/b&gt;&lt;br&gt;' +
+  '&lt;label&gt;&lt;input id="upd" type="checkbox" checked&gt; call updateProjectionMatrix()&lt;/label&gt;';
+document.body.appendChild(ui);
+const $ = (id) =&gt; document.getElementById(id);
+ui.addEventListener('input', () =&gt; {
+  camera.fov = +$('fov').value; camera.near = +$('near').value; camera.far = +$('far').value;
+  $('fv').textContent = camera.fov; $('nv').textContent = camera.near; $('farv').textContent = camera.far;
+  if ($('upd').checked) camera.updateProjectionMatrix(); // untick: the sliders seem to do nothing
+});
+renderer.setAnimationLoop(() =&gt; renderer.render(scene, camera));
+</textarea></div>
+<h3 id="disposing-gpu-resources">Disposing GPU resources</h3>
+<p>Removing a mesh from the scene frees nothing on the GPU. Geometries, materials and textures stay uploaded until you
+call <code>.dispose()</code> on them. The trap goes both ways: forget to dispose and memory leaks; dispose something
+<em>shared</em> and every other mesh using it breaks. The game's answer is mostly to <b>share and never dispose</b>:</p>
+<figure class="codeblock" data-lang="js"><figcaption><span class="path">src/game.js</span><span class="range">lines 3229–3231</span><span class="spacer"></span><a class="ext" href="vscode://file/C:/Code/star-wars-starfighter/src/game.js:3229" title="Open this line in VS Code">VS Code</a><a class="ext" href="https://github.com/accessallow/star-wars-starfighter/blob/ea323e534766815bc2049c1e3c563c58619fc650/src/game.js#L3229-L3231" target="_blank" rel="noopener" title="View on GitHub at the course commit">GitHub</a><button class="copy" type="button">Copy</button></figcaption><pre><code><span class="line" data-file="src/game.js" data-n="3229"><span class="ln">3229</span><span class="src"><span class="tk-c">// TIE geometry/materials are shared per variant: just detach the ship (nothing to dispose)</span></span></span><span class="line" data-file="src/game.js" data-n="3230"><span class="ln">3230</span><span class="src"><span class="tk-k">this</span>.<span class="tk-p">scene</span>.<span class="tk-p">remove</span>(e.<span class="tk-p">mesh</span>);</span></span><span class="line" data-file="src/game.js" data-n="3231"><span class="ln">3231</span><span class="src"><span class="tk-k">this</span>.<span class="tk-p">enemies</span>.<span class="tk-p">splice</span>(index, <span class="tk-n">1</span>);</span></span></code></pre></figure>
+<p>TIE templates (one geometry/material set per variant, cached in a <code>Map</code>), power-up assets and projectile
+materials are created once and reused for the whole session. Things that really are one-off get disposed: the EMP
+arc lines of a shocked TIE (<a class="ref" href="vscode://file/C:/Code/star-wars-starfighter/src/game.js:3234" data-file="src/game.js" data-n="3234" title="Open src/game.js at line 3234 in VS Code (GitHub link: hover menu)" data-gh="https://github.com/accessallow/star-wars-starfighter/blob/ea323e534766815bc2049c1e3c563c58619fc650/src/game.js#L3234"><code>src/game.js:3234</code></a>) and the temporary objects used to pre-compile
+shaders (<code>arcGeo.dispose()</code> in <code>_prewarmShaders</code>).</p>
+<h3 id="too-many-lights-added-at-the-wrong-time">Too many lights, added at the wrong time</h3>
+<p>Covered above: the light <em>count</em> is part of every lit shader, so changing it costs a recompile. Keep a fixed
+set and vary intensity, as <code>LightPool</code> does (and as the cockpit view accidentally doesn't on HIGH).</p>
+<aside class="callout alt"><p class="label">Alternatives & trade-offs</p><p>The game builds everything from code. Most Three.js projects instead model ships in
+Blender and load them with <code>GLTFLoader</code> (glTF is the "JPEG of 3D"). That gives artists control and real
+textures, at the cost of asset files, loading code and a modelling workflow. Procedural models are smaller and fully
+tweakable in code, but every rivet is a line of JavaScript.</p></aside>
+
+<h2 id="recap">Recap</h2>
+<ul>
+  <li><b>Renderer</b> (antialias from the quality tier, ACES tone mapping, exposure 1.15) draws a <b>scene</b> through a <b>camera</b> (<code>PerspectiveCamera(68, aspect, 0.2, 16000)</code>) once per frame.</li>
+  <li>Right-handed axes, +Y up, and the game's convention that <b>forward is −Z</b> for every ship and bolt.</li>
+  <li><b>Mesh = geometry + material.</b> Geometries can have transforms baked in (beam pivot at one end). Share them.</li>
+  <li><b>MeshStandardMaterial</b> reacts to light; <b>MeshBasicMaterial</b> doesn't (used for glows). <b>ShaderMaterial</b> is custom GLSL.</li>
+  <li>Lights: ambient + sun + blue rim, plus a <b>fixed pool</b> of point lights toggled by intensity to avoid shader recompiles.</li>
+  <li><b>CanvasTexture</b> paints textures in code; colour images need <code>SRGBColorSpace</code>, data textures don't.</li>
+  <li>The <b>scene graph</b>: children live in their parent's local space; <code>playerRoot</code> (physics) vs <code>playerModel</code> (cosmetic bank); <code>getWorldPosition</code> for muzzles.</li>
+  <li>Pitfalls: <code>scene.add</code>, <code>updateProjectionMatrix</code>, near/far, disposing shared resources, light counts.</li>
+</ul>
+
+<h2 id="where-to-look-next">Where to look next</h2>
+<ul>
+  <li><a href="3d-math-primer.html">3D Math Primer</a>: vectors, quaternions and matrices behind every transform on this page.</li>
+  <li><a href="04-player-flight-and-camera.html">Player Flight &amp; Camera</a>: <code>playerRoot</code>, banking and the chase/cockpit cameras in depth.</li>
+  <li><a href="08-procedural-models.html">Procedural Models</a>: how the X-Wing and TIEs are assembled and merged.</li>
+  <li><a href="10-visual-effects.html">Visual Effects</a>: ShaderMaterial, additive blending and instancing in action.</li>
+  <li><a href="14-performance.html">Performance</a>: draw calls, quality tiers and shader pre-compilation.</li>
+</ul>
+
+</div>
+<div class="complete-row"><button type="button" class="mark-complete" data-slug="02-threejs-fundamentals">Mark this page complete</button></div>
+<nav class="pager"><a class="prev" href="01-web-and-js-foundations.html"><small>Previous</small>Web &amp; JavaScript Foundations</a><a class="next" href="3d-math-primer.html"><small>Next</small>3D Math Primer</a></nav>
+<footer class="foot">Built for the <em>star-wars-starfighter</em> codebase at commit <code>ea323e5</code>. Line numbers refer to that commit.</footer>
+</article>
+</main>
+</div>
+<script>(function () {
+  'use strict';
+  var PROGRESS_KEY = 'swsf-learn-progress-v1';
+  var THEME_KEY = 'swsf-learn-theme';
+  var root = document.documentElement;
+  // window.Academy (theme(), onTheme(), css()) is defined in <head> so inline page scripts can use it immediately
+  var themeListeners = window.Academy._listeners;
+
+  // ---------- theme ----------
+  function currentTheme() {
+    if (root.dataset.theme) return root.dataset.theme;
+    return window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  }
+  function setTheme(t) {
+    root.dataset.theme = t;
+    try { localStorage.setItem(THEME_KEY, t); } catch (e) {}
+    themeListeners.forEach(function (cb) { try { cb(t); } catch (e) {} });
+  }
+  document.querySelector('.theme-toggle').addEventListener('click', function () {
+    setTheme(currentTheme() === 'dark' ? 'light' : 'dark');
+  });
+  if (window.matchMedia) {
+    matchMedia('(prefers-color-scheme: dark)').addEventListener('change', function () {
+      if (!root.dataset.theme) themeListeners.forEach(function (cb) { cb(currentTheme()); });
+    });
+  }
+
+  // ---------- sidebar (small screens) ----------
+  var sbBtn = document.querySelector('.sb-toggle');
+  sbBtn.addEventListener('click', function () {
+    var open = document.body.classList.toggle('sb-open');
+    sbBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+  });
+  document.querySelector('.sidebar').addEventListener('click', function (e) {
+    if (e.target.closest('a')) document.body.classList.remove('sb-open');
+  });
+
+  // ---------- progress ----------
+  function loadProgress() {
+    try { return JSON.parse(localStorage.getItem(PROGRESS_KEY)) || {}; } catch (e) { return {}; }
+  }
+  function saveProgress(p) {
+    try { localStorage.setItem(PROGRESS_KEY, JSON.stringify(p)); } catch (e) {}
+    renderProgress();
+  }
+  function renderProgress() {
+    var p = loadProgress();
+    var n = 0;
+    Object.keys(p).forEach(function (k) { if (p[k]) n++; });
+    var pill = document.querySelector('.pp-n');
+    if (pill) pill.textContent = n;
+    document.querySelectorAll('.sidebar a[data-slug]').forEach(function (a) {
+      a.classList.toggle('done', !!p[a.dataset.slug]);
+    });
+    document.querySelectorAll('input[data-progress]').forEach(function (cb) {
+      cb.checked = !!p[cb.dataset.progress];
+      var card = cb.closest('.lesson-card');
+      if (card) card.classList.toggle('done', cb.checked);
+    });
+    document.querySelectorAll('.mark-complete').forEach(function (b) {
+      var done = !!p[b.dataset.slug];
+      b.classList.toggle('done', done);
+      b.textContent = done ? '✓ Completed (click to undo)' : 'Mark this page complete';
+    });
+  }
+  document.addEventListener('change', function (e) {
+    var cb = e.target.closest('input[data-progress]');
+    if (!cb) return;
+    var p = loadProgress();
+    p[cb.dataset.progress] = cb.checked;
+    saveProgress(p);
+  });
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest('.mark-complete');
+    if (!b) return;
+    var p = loadProgress();
+    p[b.dataset.slug] = !p[b.dataset.slug];
+    saveProgress(p);
+  });
+  var resetBtn = document.getElementById('reset-progress');
+  if (resetBtn) resetBtn.addEventListener('click', function () {
+    if (confirm('Clear all progress ticks?')) saveProgress({});
+  });
+  renderProgress();
+
+  // ---------- copy buttons ----------
+  document.addEventListener('click', function (e) {
+    var btn = e.target.closest('.copy');
+    if (!btn) return;
+    var fig = btn.closest('.codeblock');
+    var text = Array.prototype.map.call(fig.querySelectorAll('.line:not(.more) .src'), function (s) { return s.textContent; }).join('\n');
+    var done = function () { btn.textContent = 'Copied'; setTimeout(function () { btn.textContent = 'Copy'; }, 1200); };
+    if (navigator.clipboard) navigator.clipboard.writeText(text).then(done, function () {});
+    else { var ta = document.createElement('textarea'); ta.value = text; document.body.appendChild(ta); ta.select(); document.execCommand('copy'); ta.remove(); done(); }
+  });
+
+  // ---------- line badges: hover/click highlights the referenced line ----------
+  function linesFor(el) {
+    return document.querySelectorAll('.codeblock .line[data-file="' + el.dataset.file + '"][data-n="' + el.dataset.n + '"]');
+  }
+  document.addEventListener('mouseover', function (e) {
+    var b = e.target.closest('.lnref, a.ref');
+    if (b) linesFor(b).forEach(function (l) { l.classList.add('flash'); });
+  });
+  document.addEventListener('mouseout', function (e) {
+    var b = e.target.closest('.lnref, a.ref');
+    if (b) linesFor(b).forEach(function (l) { l.classList.remove('flash'); });
+  });
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest('.lnref');
+    if (!b) return;
+    var l = linesFor(b)[0];
+    if (l) l.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  });
+
+  // ---------- quizzes ----------
+  document.querySelectorAll('.quiz-q').forEach(function (q, qi) {
+    var correct = parseInt(q.dataset.correct, 10);
+    var items = q.querySelectorAll('.choices > li');
+    items.forEach(function (li, i) {
+      var btn = document.createElement('button');
+      btn.type = 'button';
+      btn.innerHTML = '<b>' + String.fromCharCode(65 + i) + '.</b> ' + li.innerHTML;
+      li.innerHTML = '';
+      li.appendChild(btn);
+      btn.addEventListener('click', function () {
+        if (q.classList.contains('answered')) return;
+        q.classList.add('answered');
+        q.dataset.result = i === correct ? 'right' : 'wrong';
+        btn.classList.add(i === correct ? 'correct' : 'wrong');
+        items[correct].querySelector('button').classList.add('correct');
+        q.querySelectorAll('.choices button').forEach(function (b) { b.disabled = true; });
+        updateScore(q.closest('.quiz'));
+      });
+    });
+  });
+  function updateScore(section) {
+    if (!section) return;
+    var qs = section.querySelectorAll('.quiz-q');
+    var answered = section.querySelectorAll('.quiz-q.answered');
+    var right = section.querySelectorAll('.quiz-q[data-result="right"]');
+    var out = section.querySelector('.quiz-score');
+    if (out) out.textContent = answered.length ? 'Score: ' + right.length + ' / ' + qs.length + (answered.length < qs.length ? ' (' + (qs.length - answered.length) + ' to go)' : '') : '';
+    if (answered.length === qs.length && out && !section.querySelector('.reset')) {
+      var r = document.createElement('button');
+      r.className = 'reset';
+      r.type = 'button';
+      r.textContent = 'Try again';
+      r.addEventListener('click', function () {
+        section.querySelectorAll('.quiz-q').forEach(function (q) {
+          q.classList.remove('answered');
+          delete q.dataset.result;
+          q.querySelectorAll('.choices button').forEach(function (b) { b.disabled = false; b.classList.remove('correct', 'wrong'); });
+        });
+        r.remove();
+        out.textContent = '';
+      });
+      out.after(r);
+    }
+  }
+
+  // ---------- live three.js demos ----------
+  var THREE_URL = 'https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js';
+  var ADDONS_URL = 'https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/';
+  document.querySelectorAll('.demo').forEach(function (demo, di) {
+    var src = demo.querySelector('textarea.demo-code');
+    if (!src) return;
+    var original = src.value.replace(/^\n/, '');
+    src.value = original;
+    var title = demo.dataset.title || 'Live demo';
+    var height = parseInt(demo.dataset.height || '320', 10);
+    var bar = document.createElement('div');
+    bar.className = 'demo-bar';
+    bar.innerHTML = '<span class="demo-title">▶ ' + title + '</span><span class="spacer"></span><span class="demo-note">Edit the code, then Run</span>';
+    var run = document.createElement('button'); run.type = 'button'; run.textContent = 'Run ▶';
+    var reset = document.createElement('button'); reset.type = 'button'; reset.textContent = 'Reset';
+    bar.appendChild(run); bar.appendChild(reset);
+    var body = document.createElement('div'); body.className = 'demo-body';
+    var frame = document.createElement('iframe');
+    frame.title = title;
+    frame.setAttribute('sandbox', 'allow-scripts');
+    frame.style.height = height + 'px';
+    src.style.height = height + 'px';
+    var errBox = document.createElement('div'); errBox.className = 'demo-err';
+    src.parentNode.insertBefore(body, src);
+    body.appendChild(src); body.appendChild(frame);
+    demo.insertBefore(bar, body);
+    demo.appendChild(errBox);
+    src.addEventListener('keydown', function (e) {
+      if (e.key === 'Tab') { e.preventDefault(); var s = src.selectionStart; src.setRangeText('  ', s, src.selectionEnd, 'end'); }
+      if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); go(); }
+    });
+    var id = 'demo' + di;
+    function go() {
+      errBox.classList.remove('show');
+      var code = src.value.replace(/<\/script/gi, '<\\/script');
+      frame.srcdoc = '<!doctype html><html><head><meta charset="utf-8"><style>html,body{margin:0;height:100%;overflow:hidden;background:#05070d;color:#cfe3ff;font:13px system-ui}</style>' +
+        '<script type="importmap">{"imports":{"three":"' + THREE_URL + '","three/addons/":"' + ADDONS_URL + '"}}<\/script>' +
+        '<script>function __r(m){parent.postMessage({demo:"' + id + '",error:String(m)},"*")}window.addEventListener("error",function(e){__r(e.message||"Script error (check the CDN / your internet connection)")});window.addEventListener("unhandledrejection",function(e){__r(e.reason&&e.reason.message||e.reason)});<\/script>' +
+        '</head><body><script type="module">\n' + code + '\n<\/script></body></html>';
+    }
+    window.addEventListener('message', function (e) {
+      if (e.data && e.data.demo === id && e.data.error) { errBox.textContent = '⚠ ' + e.data.error; errBox.classList.add('show'); }
+    });
+    run.addEventListener('click', go);
+    reset.addEventListener('click', function () { src.value = original; go(); });
+    // run when scrolled into view (saves work for pages with many demos)
+    if ('IntersectionObserver' in window) {
+      var io = new IntersectionObserver(function (entries) {
+        entries.forEach(function (en) { if (en.isIntersecting) { go(); io.disconnect(); } });
+      }, { rootMargin: '200px' });
+      io.observe(demo);
+    } else go();
+  });
+
+  // ---------- glossary filter ----------
+  var gf = document.getElementById('gfilter');
+  if (gf) gf.addEventListener('input', function () {
+    var q = gf.value.trim().toLowerCase();
+    document.querySelectorAll('.gentry').forEach(function (g) { g.style.display = !q || g.textContent.toLowerCase().indexOf(q) >= 0 ? '' : 'none'; });
+    document.querySelectorAll('h3.letter').forEach(function (h) { h.style.display = q ? 'none' : ''; });
+  });
+})();
+</script>
+<script type="module">import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs';
+const blocks = Array.from(document.querySelectorAll('pre.mermaid'));
+blocks.forEach((b) => { b.dataset.src = b.textContent; });
+async function render() {
+  const dark = window.Academy.theme() === 'dark';
+  mermaid.initialize({ startOnLoad: false, theme: dark ? 'dark' : 'default', securityLevel: 'strict', fontFamily: 'system-ui, Segoe UI, sans-serif', flowchart: { curve: 'basis' } });
+  blocks.forEach((b) => { b.removeAttribute('data-processed'); b.innerHTML = ''; b.textContent = b.dataset.src; });
+  try { await mermaid.run({ nodes: blocks }); } catch (e) { console.warn('Mermaid', e); }
+}
+render();
+window.Academy.onTheme(render);
+</script>
+</body>
+</html>

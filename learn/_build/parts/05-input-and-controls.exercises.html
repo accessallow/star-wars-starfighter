@@ -1,0 +1,124 @@
+<article class="exercise" data-level="easy">
+  <h3>Add an "invert mouse Y" option</h3>
+  <p>Flight-sim players expect "mouse up = nose down". Add a field <code>this.invertMouseY</code> and a key (I is unused) that toggles it.
+  Where: {{ref:src/game.js|find=const pitchFromMouse = -this.mouseDelta.y;}} and the keydown handler in {{ref:src/game.js|symbol=_bindEvents}}.</p>
+  <details class="hint"><summary>Hint 1</summary><p>The minus sign in <code>-this.mouseDelta.y</code> is what makes mouse-up raise the nose. Inverting means flipping that sign.</p></details>
+  <details class="hint"><summary>Hint 2</summary><p>Add an <code>if (code === 'KeyI') …</code> line next to the other toggles. Check <code>e.repeat</code> so holding I doesn't flicker it.</p></details>
+  <details class="solution"><summary>Show solution</summary>
+    <pre class="code" data-lang="js">// constructor, near this.autoStab = true;
+this.invertMouseY = localStorage.getItem('sw_invert_y') === '1';
+
+// _bindEvents, inside the keydown handler
+if (code === 'KeyI' &amp;&amp; !e.repeat) {
+  this.invertMouseY = !this.invertMouseY;
+  localStorage.setItem('sw_invert_y', this.invertMouseY ? '1' : '0');
+}
+
+// _updatePlayer
+const pitchFromMouse = this.invertMouseY ? this.mouseDelta.y : -this.mouseDelta.y;</pre>
+    <p>Verify: press I in flight and move the mouse up; the nose should now dip. Reload: the setting is remembered. Add I to the README table.</p>
+  </details>
+</article>
+
+<article class="exercise" data-level="medium">
+  <h3>Pause when the window loses focus</h3>
+  <p>The game now forgets held keys when you Alt+Tab away ({{ref:src/game.js|find=const releaseAllInput = () => {}}), but the fight carries on without you
+  unless the mouse was locked. Make it pause whenever the window loses focus during play, and think about whether it should resume by itself when you come back.</p>
+  <details class="hint"><summary>Hint 1</summary><p><code>releaseAllInput</code> already runs on <code>blur</code>. <code>this.pause()</code> is safe to call in any mode (it returns early unless playing).</p></details>
+  <details class="hint"><summary>Hint 2</summary><p>Should it also pause when the tab is merely hidden? <code>requestAnimationFrame</code> already stops in hidden tabs, and the clock is reset on return, so the world freezes anyway.</p></details>
+  <details class="solution"><summary>Show solution</summary>
+    <pre class="code" data-lang="js">window.addEventListener('blur', () =&gt; {
+  releaseAllInput();
+  if (this.mode === 'playing') this.pause();
+});</pre>
+    <p>Don't auto-resume: the player may come back with their hands off the keyboard. Let them press P or click RESUME. Verify: start a fight, Alt+Tab away, come back: the pause screen is showing and nothing is held.</p>
+  </details>
+</article>
+
+<article class="exercise" data-level="hard">
+  <h3>A key-rebinding table (action map)</h3>
+  <p>Replace the hard-coded <code>this.keys.has('KeyW')</code> checks with an action map so keys can be rebound in one place, and saved in <code>localStorage</code>.
+  Where: the polling in {{ref:src/game.js|symbol=_updatePlayer}} and {{ref:src/game.js|find=const wantsFire = this.mouseDownLeft}}.</p>
+  <details class="hint"><summary>Hint 1</summary><p>Define a constant at the top of <code>game.js</code>: <code>{ yawLeft: ['KeyA', 'ArrowLeft'], throttleUp: ['KeyW'], … }</code>, and a method <code>_held(action)</code> that returns true if any of its codes is in <code>this.keys</code>.</p></details>
+  <details class="hint"><summary>Hint 2</summary><p>Merge saved overrides on start-up: <code>{ ...DEFAULT_BINDINGS, ...JSON.parse(localStorage.getItem('sw_bindings') || '{}') }</code>. For the one-shot keys, build a reverse lookup from code to action.</p></details>
+  <details class="solution"><summary>Show solution</summary>
+    <pre class="code" data-lang="js">const DEFAULT_BINDINGS = {
+  yawLeft: ['KeyA', 'ArrowLeft'], yawRight: ['KeyD', 'ArrowRight'],
+  pitchUp: ['ArrowUp'], pitchDown: ['ArrowDown'],
+  rollLeft: ['KeyQ'], rollRight: ['KeyE'],
+  throttleUp: ['KeyW'], throttleDown: ['KeyS'],
+  boost: ['ShiftLeft', 'ShiftRight'], focus: ['KeyZ'], fire: ['Space'],
+  camera: ['KeyC'], torpedo: ['KeyX', 'KeyR'], pause: ['KeyP', 'Escape']
+};
+
+// constructor
+this.bindings = { ...DEFAULT_BINDINGS, ...JSON.parse(localStorage.getItem('sw_bindings') || '{}') };
+
+// new methods
+_held(action) {
+  return this.bindings[action].some((c) =&gt; this.keys.has(c));
+}
+_actionFor(code) {
+  return Object.keys(this.bindings).find((a) =&gt; this.bindings[a].includes(code));
+}
+rebind(action, codes) {
+  this.bindings[action] = codes;
+  localStorage.setItem('sw_bindings', JSON.stringify(this.bindings));
+}
+
+// _updatePlayer
+if (this._held('yawLeft')) targetYawRate += 1.65;
+if (this._held('yawRight')) targetYawRate -= 1.65;
+// ...same for pitch, roll, throttle, boost, focus
+
+// _updatePlayerBeams
+const wantsFire = this.mouseDownLeft || this._held('fire');
+
+// keydown handler: one-shot actions
+const action = this._actionFor(code);
+if (action === 'camera' &amp;&amp; this.mode === 'playing') this.toggleCamera();
+if (action === 'torpedo' &amp;&amp; this.mode === 'playing') this.fireTorpedo();</pre>
+    <p>Verify in the console: <code>starfighter.rebind('fire', ['KeyK'])</code> (the game is exposed as <code>window.starfighter</code> in <code>main.js</code>), then hold K in flight.
+    Bonus: render the bindings as a table on the pause screen, and generate the README controls table from <code>DEFAULT_BINDINGS</code>.</p>
+  </details>
+</article>
+
+<article class="exercise" data-level="hard">
+  <h3>Gamepad support</h3>
+  <p>Fly with an Xbox/PlayStation controller: left stick steers, right trigger fires, A boosts, B fires a torpedo. Where: start of
+  {{ref:src/game.js|symbol=_updatePlayer}} and {{ref:src/game.js|find=const wantsFire = this.mouseDownLeft}}.</p>
+  <details class="hint"><summary>Hint 1</summary><p>Gamepads are polled: <code>const pad = navigator.getGamepads()[0];</code> every frame. On the "standard" mapping, <code>axes[0]</code>/<code>axes[1]</code> are the left stick, <code>buttons[0]</code> is A, <code>buttons[1]</code> is B, <code>buttons[7]</code> is the right trigger (with a <code>.value</code> from 0 to 1).</p></details>
+  <details class="hint"><summary>Hint 2</summary><p>Sticks never rest at exactly 0: ignore values smaller than about 0.15 (a <em>dead zone</em>). Feed the stick into <code>targetYawRate</code>/<code>targetPitchRate</code> so it gets the same damping as the keys.</p></details>
+  <details class="hint"><summary>Hint 3</summary><p>The torpedo is a one-shot action, but gamepads have no events for buttons: detect the edge yourself ("pressed now and not pressed last frame").</p></details>
+  <details class="solution"><summary>Show solution</summary>
+    <pre class="code" data-lang="js">// new method
+_readGamepad() {
+  const pad = navigator.getGamepads ? navigator.getGamepads()[0] : null;
+  const g = { yaw: 0, pitch: 0, fire: false, boost: false, torpedo: false };
+  if (!pad) return g;
+  const dz = (v) =&gt; (Math.abs(v) &lt; 0.15 ? 0 : v);
+  g.yaw = -dz(pad.axes[0]);                 // stick right = turn right (negative yaw)
+  g.pitch = -dz(pad.axes[1]);               // stick up (negative) = nose up
+  g.fire = pad.buttons[7]?.value &gt; 0.3;
+  g.boost = !!pad.buttons[0]?.pressed;
+  const b = !!pad.buttons[1]?.pressed;
+  g.torpedo = b &amp;&amp; !this._padTorpPrev;      // edge detection
+  this._padTorpPrev = b;
+  return g;
+}
+
+// _updatePlayer, after the keyboard targetYawRate/targetPitchRate lines
+const pad = this._readGamepad();
+targetYawRate += pad.yaw * 1.65;
+targetPitchRate += pad.pitch * 1.35;
+this.padFire = pad.fire;
+if (pad.torpedo) this.fireTorpedo();
+// ...and in the boost line:
+const isBoosting = (this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || pad.boost) &amp;&amp; this.boostEnergy &gt; 4;
+
+// _updatePlayerBeams
+const wantsFire = this.mouseDownLeft || this.keys.has('Space') || this.padFire;</pre>
+    <p>Note: browsers only expose a gamepad after a button has been pressed while the page is focused. Verify by pressing a button, then steering with the stick. Because the stick feeds
+    the same target rates as the keys, auto-stabilisation and banking work automatically. Watch out: the pitch auto-level checks <code>targetPitchRate</code>, so stick pitch also correctly resets it.</p>
+  </details>
+</article>
