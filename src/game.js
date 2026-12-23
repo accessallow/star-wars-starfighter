@@ -583,8 +583,21 @@ export class StarfighterGame {
       this.renderer.setSize(window.innerWidth, window.innerHeight);
       this._staticRendered = false;
     });
+    // When the window loses focus (Alt+Tab, another window, a browser dialog) the keyup/mouseup events
+    // never arrive, so held keys would stay "down" and the ship would keep turning, boosting or firing.
+    const releaseAllInput = () => {
+      this.keys.clear();
+      this.mouseDownLeft = false;
+      this.mouseDownRight = false;
+      this.mouseDelta.x = 0;
+      this.mouseDelta.y = 0;
+      this.lastMousePos = null;
+    };
+    window.addEventListener('blur', releaseAllInput);
     document.addEventListener('visibilitychange', () => {
-      if (!document.hidden) {
+      if (document.hidden) {
+        releaseAllInput();
+      } else {
         this._lastTime = performance.now();
       }
     });
@@ -594,9 +607,18 @@ export class StarfighterGame {
       const code = e.code;
       this.keys.add(code);
 
-      if (code === 'Space') {
-        if (this.mode === 'playing') e.preventDefault();
+      if (this.mode === 'playing') {
+        // Space would scroll the page and Tab would move focus (also on auto-repeat)
+        if (code === 'Space' || code === 'Tab') e.preventDefault();
+        // Ctrl is the "focus target" key: while it is held, W/R/S/D would close, reload, save or bookmark
+        // the page mid-fight. Block browser shortcuts during play (Ctrl+W/T/N are only catchable in
+        // fullscreen with the keyboard lock taken in enterFullscreen()).
+        if (e.ctrlKey) e.preventDefault();
       }
+      // Holding a key auto-repeats keydown: the held-keys Set above already covers continuous actions,
+      // so one-shot actions (toggles, torpedo, Jedi blast, pause) fire once per press only.
+      if (e.repeat) return;
+
       if (code === 'KeyC' && this.mode === 'playing') {
         this.toggleCamera();
       }
@@ -629,7 +651,6 @@ export class StarfighterGame {
         this.toggleAutoStab();
       }
       if (code === 'Tab' && this.mode === 'playing') {
-        e.preventDefault();
         this._cycleTarget();
       }
       if (code === 'Backquote') {
@@ -642,6 +663,13 @@ export class StarfighterGame {
     });
 
     document.addEventListener('fullscreenchange', () => {
+      if (!document.fullscreenElement) {
+        if (navigator.keyboard && navigator.keyboard.unlock) navigator.keyboard.unlock();
+        // Leaving fullscreen with Esc never reaches our keydown handler (the browser takes the key), so
+        // treat an exit we didn't ask for as the pause the player wanted.
+        if (!this._fullscreenExitRequested && this.mode === 'playing') this.pause();
+        this._fullscreenExitRequested = false;
+      }
       const btn = document.getElementById('btn-fullscreen');
       if (btn) {
         btn.textContent = document.fullscreenElement ? 'EXIT FULL' : 'FULLSCREEN';
@@ -652,17 +680,28 @@ export class StarfighterGame {
     });
 
     document.addEventListener('pointerlockchange', () => {
+      const locked = document.pointerLockElement === this.canvas;
+      // Esc releases the mouse lock and is swallowed by the browser, so an unlock we didn't request
+      // (Esc, Alt+Tab) pauses the game, as pressing Esc normally would.
+      if (!locked && this._pointerWasLocked && !this._pointerUnlockRequested && this.mode === 'playing') {
+        this.pause();
+      }
+      this._pointerWasLocked = locked;
+      this._pointerUnlockRequested = false;
       const btn = document.getElementById('btn-mouselock');
       if (btn) {
-        const locked = document.pointerLockElement === this.canvas;
         btn.textContent = locked ? 'MOUSE: LOCKED' : 'MOUSE LOCK';
         btn.classList.toggle('active', locked);
       }
     });
 
     window.addEventListener('mousemove', (e) => {
-      if (this.mode !== 'playing') {
+      // Not steering (menus, pause, death, hyperspace): track the cursor but don't store up turning.
+      // During a jump _updatePlayer doesn't run, so stored deltas used to snap the heading afterwards.
+      if (this.mode !== 'playing' || this.isWarping) {
         this.lastMousePos = { x: e.clientX, y: e.clientY };
+        this.mouseDelta.x = 0;
+        this.mouseDelta.y = 0;
         return;
       }
       if (document.pointerLockElement === this.canvas) {
@@ -708,12 +747,20 @@ export class StarfighterGame {
   enterFullscreen() {
     const target = document.getElementById('game-container') || document.documentElement;
     if (!document.fullscreenElement && target.requestFullscreen) {
-      target.requestFullscreen().catch(() => {});
+      target
+        .requestFullscreen()
+        .then(() => {
+          // Chrome/Edge: in fullscreen, the Keyboard Lock API lets the game receive Esc (pause) and
+          // Ctrl+W/T/N instead of the browser acting on them. Holding Esc still exits fullscreen.
+          if (navigator.keyboard && navigator.keyboard.lock) navigator.keyboard.lock().catch(() => {});
+        })
+        .catch(() => {});
     }
   }
 
   toggleFullscreen() {
     if (document.fullscreenElement) {
+      this._fullscreenExitRequested = true;
       document.exitFullscreen().catch(() => {});
     } else {
       this.enterFullscreen();
@@ -740,6 +787,7 @@ export class StarfighterGame {
 
   togglePointerLock() {
     if (document.pointerLockElement === this.canvas) {
+      this._pointerUnlockRequested = true;
       document.exitPointerLock();
     } else if (this.canvas.requestPointerLock) {
       this.canvas.requestPointerLock();
