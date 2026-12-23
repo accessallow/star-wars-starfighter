@@ -313,10 +313,11 @@ Try it below: click the box, then press keys. The Set and the actions the game w
   Academy.onTheme(draw);
   draw();
 })();</script>
-<aside class="callout bug"><p>If the window loses focus while a key is held (alt-tab mid-turn), the browser never
-sends the <code>keyup</code>, so the key stays in the Set and the ship keeps turning until you press and release it
-again. The game clears the Set only when you continue after game over and when the X-Wing dies ({{ref:src/game.js|find=this.keys.clear();|nth=2}}). A common fix is
-<code>window.addEventListener('blur', () =&gt; this.keys.clear())</code>. (The demo above does exactly that.)</p></aside>
+<aside class="callout bug"><p><b>A classic bug, now fixed.</b> If the window loses focus while a key is held (Alt+Tab mid-turn), the browser
+never sends the <code>keyup</code>, so the key used to stay in the Set and the ship kept turning until you pressed and released it again. The game
+now listens for the window's <code>blur</code> event (and for the tab being hidden) and clears every held key and mouse button
+({{ref:src/game.js|find=const releaseAllInput = () =>}}). The demo above does the same. The <a href="05-input-and-controls.html">input lesson</a>
+covers this and four related fixes.</p></aside>
 
 <p>A <a class="term" href="glossary.html#js-map"><code>Map</code></a> is a key-to-value dictionary whose keys can be
 anything (not just strings, unlike a plain object). The game uses Maps as <em>caches</em>: "if I already built this,

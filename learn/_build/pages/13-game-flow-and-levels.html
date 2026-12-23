@@ -194,7 +194,7 @@ button does its own little state check before calling in:</p>
 </ol>
 <p>Below that, the <code>'menu'</code> branch renders the attract-mode camera and returns, and everything after it is "active play",
 which covers both <code>'playing'</code> and <code>'dying'</code>. The difference between those two is a single <code>if</code>:</p>
-{{code:src/game.js|find=if (this.mode === 'playing') {|nth=1|before=2|after=14|hl=if (this.mode === 'playing') {;this._updateEnemies(dt);|title=Active loop: the player only updates while 'playing'}}
+{{code:src/game.js|find=if (this.mode === 'playing') {|nth=2|before=2|after=14|hl=if (this.mode === 'playing') {;this._updateEnemies(dt);|title=Active loop: the player only updates while 'playing'}}
 <p>While <code>'dying'</code>, the TIEs keep flying, lasers keep travelling and particles keep burning, but your ship no longer
 responds. That makes the death feel like it happens <em>in</em> the world rather than the world stopping for it.</p>
 <aside class="callout key"><p>A state machine doesn't need a fancy library. In this game it is one string plus a few <code>if</code>s
@@ -215,6 +215,9 @@ Forgetting one is the most common source of "the second game behaves differently
 putting all per-run state in one object (<code>this.run = createRunState()</code>) and replacing it wholesale.</p></aside>
 
 <h3>Pause and resume</h3>
+<p>Pausing usually starts from <kbd>P</kbd> or <kbd>Esc</kbd> in the key handler. In fullscreen or with the mouse locked, though, browsers keep Esc for themselves.
+So the game also pauses when the mouse lock or fullscreen is dropped without the game asking for it; the details are in the
+<a href="05-input-and-controls.html">input lesson</a>.</p>
 {{code:src/game.js|find=  pause() {|after=23|hl=this._lastTime = performance.now();;this.adaptiveRes.applyPending();|title=pause() and resume()}}
 <ol class="annot">
   <li>{{ln:src/game.js|find=    if (this.mode !== 'playing') return;|nth=2}} <b>Guard.</b> You can only pause from <code>'playing'</code>, so
@@ -243,7 +246,7 @@ so you can <em>see</em> what happened:</p>
   <li>{{ln:src/game.js|find=if (this.cameraMode === 'cockpit') this._camOffsetValid = false;}} If you were in cockpit view, the camera
     snaps to the chase view. <code>_updateCamera</code> also adds 22 units of pull-back while dying
     ({{ref:src/game.js|find=(this.mode === 'dying' ? 22 : 0)}}) so the whole blast fits on screen.</li>
-  <li>{{ln:src/game.js|find=    this.keys.clear();|nth=2}} Held keys are forgotten, so a still-held W doesn't carry into a later continue.</li>
+  <li>{{ln:src/game.js|find=    this.keys.clear();|nth=3}} Held keys are forgotten, so a still-held W doesn't carry into a later continue.</li>
 </ol>
 
 <h3>Game over and the high score</h3>
@@ -276,7 +279,7 @@ part is how it avoids the "respawn and immediately die again" trap:</p>
   <li>{{ln:src/game.js|find=this._clearLasers();|nth=1}} All enemy bolts and missiles in flight vanish.</li>
   <li>{{ln:src/game.js|find=if (dist < 75) {}} Any TIE within 75 units is pushed to exactly 85 units away along the line from you to it.
     Overlapping asteroids push <em>you</em> out instead, just beyond the rock's radius.</li>
-  <li>{{ln:src/game.js|find=this.keys.clear();|nth=1}} Inputs are reset so the ship starts level and still.</li>
+  <li>{{ln:src/game.js|find=this.keys.clear();|nth=2}} Inputs are reset so the ship starts level and still.</li>
   <li>{{ln:src/game.js|find=this.hud.showWaveBanner(`RESUMING WAVE}} A banner tells the player what just happened.</li>
 </ol>
 <aside class="callout note"><p><code>continueGame</code> calls <code>setMusicIntensity(this.isWarping ? 0.45 : 1.0)</code>, but

@@ -510,9 +510,9 @@ For a wave-based dogfighter that is the right trade.</p></aside>
   <li><b>Two smoothing styles.</b> The camera uses the exact <code>1 − exp(−k·dt)</code>; everything else uses <code>min(1, dt·k)</code>. Harmless today, but a small
     <code>damp(current, target, k, dt)</code> helper used everywhere would remove the inconsistency.</li>
   <li><b>Boost without hysteresis</b> (sputters on empty) and <b>auto-level ignoring the mouse</b>, both described above.</li>
-  <li><b>Mouse movement during hyperspace is stored up.</b> <code>_updatePlayer</code> is the only thing that empties <code>mouseDelta</code>, and it does not run during
-    a warp. Move the mouse while jumping and the whole movement is applied in one go on the first frame after the jump, snapping your heading.
-    Details in the <a href="05-input-and-controls.html">input lesson</a>.</li>
+  <li><b>Mouse movement during hyperspace used to be stored up</b> (fixed). <code>_updatePlayer</code> is the only thing that empties <code>mouseDelta</code>,
+    and it doesn't run during a warp, so moving the mouse while jumping used to snap your heading on the first frame after the jump. The mouse handler now
+    ignores movement while warping ({{ref:src/game.js|find=if (this.mode !== 'playing' || this.isWarping)}}). Details in the <a href="05-input-and-controls.html">input lesson</a>.</li>
   <li><b>The arena leash only corrects yaw.</b></li>
   <li><b>Duplicated flight code.</b> The world simulator has its own, slightly different flight model in
     {{ref:src/simulator.js|symbol=_updateFlight}} (pitch rate 1.25 instead of 1.35, clamp 1.35 instead of 1.32, W/S ramp speed instead of picking a target).

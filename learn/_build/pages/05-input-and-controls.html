@@ -122,7 +122,7 @@ off the whiteboard ({{ln:src/game.js|find=this.keys.delete(e.code);}}).</p>
 {{code:src/game.js|find=const wantsFire = this.mouseDownLeft|title=_updatePlayerBeams: fire button}}
 <ol class="annot">
   <li>{{ln:src/game.js|find=const yawFromMouse = -this.mouseDelta.x;}} <b>Consume the mouse.</b> Read the movement collected since the last frame…</li>
-  <li>{{ln:src/game.js|find=this.mouseDelta.x = 0;|nth=4}} …and <b>reset it</b>, so the same movement is never applied twice. This "read and clear" is the heart of
+  <li>{{ln:src/game.js|find=this.mouseDelta.x = 0;|nth=6}} …and <b>reset it</b>, so the same movement is never applied twice. This "read and clear" is the heart of
     turning a stream of events into per-frame input.</li>
   <li>{{ln:src/game.js|find=targetYawRate += 1.65;}} <b>Held keys become rates.</b> Note there is no <code>else</code>: A and D can both be held and cancel out.
     The flight lesson explains how these rates are then damped and multiplied by <code>dt</code>.</li>

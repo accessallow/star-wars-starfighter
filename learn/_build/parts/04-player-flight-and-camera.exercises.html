@@ -87,7 +87,7 @@ const lookAhead = this._camLookTarget
   .applyQuaternion(this.playerRoot.quaternion)
   .add(this.playerRoot.position);</pre>
     <p>Verify: hold V in flight; you should see the X-Wing's nose and the TIEs chasing you; release and the normal view snaps back. Extras: hide the reticle while looking back
-    (the HUD would otherwise suggest you can aim), add V to the README controls table, and consider the input lesson's advice about stuck keys (a stuck V would leave you
-    looking backwards).</p>
+    (the HUD would otherwise suggest you can aim), add V to the README controls table, and note that the window-blur handler from the input lesson already clears held keys, so a V held while you Alt+Tab
+    away can't leave you stuck looking backwards.</p>
   </details>
 </article>

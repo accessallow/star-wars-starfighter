@@ -1,21 +1,24 @@
 <article class="exercise" data-level="easy">
-  <h3>Stop keys from sticking after alt-tab</h3>
-  <p>Goal: if the window loses focus while you hold <kbd>A</kbd>, the X-Wing keeps turning forever, because the
-  <code>keyup</code> never arrives. Clear the held keys (and the mouse buttons) when the window loses focus.
-  Where: {{ref:src/game.js|symbol=_bindEvents}}, next to the <code>keyup</code> listener at {{ref:src/game.js|find=this.keys.delete(e.code);}}.</p>
-  <details class="hint"><summary>Hint 1</summary><p>The window fires a <code>blur</code> event when it loses focus.</p></details>
-  <details class="hint"><summary>Hint 2</summary><p><code>this.keys</code> is a <code>Set</code>; Sets have a <code>clear()</code> method. Use an arrow function so <code>this</code> is still the game.</p></details>
+  <h3>Shift+Tab cycles targets backwards</h3>
+  <p>Goal: <kbd>Tab</kbd> picks the next enemy target ({{ref:src/game.js|symbol=_cycleTarget}}). Make <kbd>Shift</kbd>+<kbd>Tab</kbd> pick the previous one.
+  The key handling is in {{ref:src/game.js|symbol=_bindEvents}}.</p>
+  <details class="hint"><summary>Hint 1</summary><p>Every keyboard event has an <code>e.shiftKey</code> boolean. Pass it into <code>_cycleTarget</code> as a parameter.</p></details>
+  <details class="hint"><summary>Hint 2</summary><p>Going backwards from index 0 must wrap to the last enemy. <code>(idx - 1 + n) % n</code> does that; careful with <code>idx === -1</code> (no current target).</p></details>
   <details class="solution"><summary>Show solution</summary>
-    <p>Add this inside <code>_bindEvents</code>:</p>
-    <pre class="code" data-lang="js">
-window.addEventListener('blur', () =&gt; {
-  this.keys.clear();
-  this.mouseDownLeft = false;
-  this.mouseDownRight = false;
-});
-</pre>
-    <p>How to verify: start a game, hold <kbd>A</kbd>, press <kbd>Alt</kbd>+<kbd>Tab</kbd> to another window, release
-    <kbd>A</kbd>, come back. Before the change the ship is still turning; after it, it flies straight.</p>
+<pre class="code" data-lang="js" data-title="_cycleTarget with a direction">_cycleTarget(step = 1) {
+  if (this.enemies.length === 0) { this.lockedTarget = null; this.lockProgress = 0; return; }
+  const n = this.enemies.length;
+  const idx = this.enemies.indexOf(this.lockedTarget);   // -1 if none
+  const next = idx === -1 ? (step &gt; 0 ? 0 : n - 1) : (idx + step + n) % n;
+  this.lockedTarget = this.enemies[next];
+  this.manualTargetTimer = 5.0;
+  this.lockProgress = 0.25;
+  this.sound.playLockBeep(false);
+}</pre>
+<pre class="code" data-lang="js" data-title="in the keydown handler">if (code === 'Tab' &amp;&amp; this.mode === 'playing') {
+  this._cycleTarget(e.shiftKey ? -1 : 1);
+}</pre>
+    <p>Verify: with several TIEs on screen press Tab a few times, then Shift+Tab: the target bracket steps back through the same enemies in reverse order.</p>
   </details>
 </article>
 
