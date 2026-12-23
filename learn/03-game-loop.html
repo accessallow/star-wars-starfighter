@@ -1,0 +1,879 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The Game Loop · Starfighter Academy</title>
+<meta name="color-scheme" content="light dark">
+<script>(function(){var r=document.documentElement;try{var t=localStorage.getItem('swsf-learn-theme');if(t)r.dataset.theme=t;}catch(e){}
+var ls=[];window.Academy={theme:function(){return r.dataset.theme||(window.matchMedia&&matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');},
+onTheme:function(cb){ls.push(cb);},_listeners:ls,css:function(n){return getComputedStyle(r).getPropertyValue(n).trim();}};})();</script>
+<style>:root {
+  --bg: #f6f7fb; --panel: #ffffff; --panel-2: #eef1f7; --text: #1b2230; --muted: #5b6577; --border: #d9dee8;
+  --accent: #c48a00; --accent-2: #0a7ea4; --link: #0a6c8f; --code-bg: #f3f5f9; --code-text: #1f2633;
+  --hl-bg: rgba(255, 200, 40, 0.22); --shadow: 0 1px 2px rgba(16, 24, 40, 0.06), 0 4px 16px rgba(16, 24, 40, 0.06);
+  --tk-k: #8a2fb8; --tk-s: #0b7a3e; --tk-n: #b15a00; --tk-c: #7a8494; --tk-f: #1c5fd6; --tk-t: #a3157a; --tk-p: #0f6f8a; --tk-lib: #c0392b;
+  --key: #0a7ea4; --warn: #c27c00; --try: #18864b; --why: #6b4fd6; --bug: #c43c3c; --analogy: #b35b9e; --alt: #4f6bd6; --note: #5b6577;
+  --radius: 10px; --sidebar-w: 270px; --font: system-ui, -apple-system, 'Segoe UI', Roboto, Ubuntu, sans-serif;
+  --mono: 'Cascadia Code', 'JetBrains Mono', Consolas, 'SF Mono', Menlo, monospace;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0b0f17; --panel: #121826; --panel-2: #182033; --text: #e3e8f2; --muted: #95a0b5; --border: #263049;
+    --accent: #ffcc33; --accent-2: #4fd1ff; --link: #6cc8ff; --code-bg: #0e1422; --code-text: #dde4f0;
+    --hl-bg: rgba(255, 204, 51, 0.16); --shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 6px 20px rgba(0, 0, 0, 0.35);
+    --tk-k: #c792ea; --tk-s: #a5e075; --tk-n: #f7a35c; --tk-c: #6b7790; --tk-f: #82aaff; --tk-t: #ffcb6b; --tk-p: #89ddff; --tk-lib: #ff7a7a;
+    --key: #4fc3f7; --warn: #ffb74d; --try: #66d18f; --why: #b39dff; --bug: #ff7b7b; --analogy: #f48fd6; --alt: #8fa8ff; --note: #95a0b5;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0b0f17; --panel: #121826; --panel-2: #182033; --text: #e3e8f2; --muted: #95a0b5; --border: #263049;
+  --accent: #ffcc33; --accent-2: #4fd1ff; --link: #6cc8ff; --code-bg: #0e1422; --code-text: #dde4f0;
+  --hl-bg: rgba(255, 204, 51, 0.16); --shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 6px 20px rgba(0, 0, 0, 0.35);
+  --tk-k: #c792ea; --tk-s: #a5e075; --tk-n: #f7a35c; --tk-c: #6b7790; --tk-f: #82aaff; --tk-t: #ffcb6b; --tk-p: #89ddff; --tk-lib: #ff7a7a;
+  --key: #4fc3f7; --warn: #ffb74d; --try: #66d18f; --why: #b39dff; --bug: #ff7b7b; --analogy: #f48fd6; --alt: #8fa8ff; --note: #95a0b5;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+html { scroll-padding-top: 72px; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.65 var(--font); -webkit-font-smoothing: antialiased; }
+a { color: var(--link); text-underline-offset: 2px; }
+a:hover { text-decoration-thickness: 2px; }
+.skip { position: absolute; left: -999px; top: 8px; background: var(--panel); padding: 6px 12px; z-index: 100; }
+.skip:focus { left: 8px; }
+:focus-visible { outline: 2px solid var(--accent-2); outline-offset: 2px; border-radius: 4px; }
+
+/* ---------- top bar ---------- */
+.topbar { position: sticky; top: 0; z-index: 30; display: flex; align-items: center; gap: 12px; height: 56px; padding: 0 16px;
+  background: color-mix(in srgb, var(--panel) 88%, transparent); backdrop-filter: blur(8px); border-bottom: 1px solid var(--border); }
+.brand { font-weight: 800; letter-spacing: 0.02em; color: var(--text); text-decoration: none; white-space: nowrap; }
+.brand .logo { color: var(--accent); }
+.crumb { color: var(--muted); font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.crumb::before { content: '/'; margin-right: 10px; opacity: 0.5; }
+.spacer { flex: 1; }
+.progress-pill { font-size: 13px; color: var(--muted); border: 1px solid var(--border); border-radius: 999px; padding: 2px 10px; white-space: nowrap; }
+.progress-pill .pp-n { color: var(--accent); font-weight: 700; }
+.theme-toggle, .sb-toggle { background: var(--panel-2); color: var(--text); border: 1px solid var(--border); border-radius: 8px; width: 36px; height: 34px; cursor: pointer; font-size: 16px; }
+.sb-toggle { display: none; }
+
+/* ---------- layout ---------- */
+.layout { display: grid; grid-template-columns: var(--sidebar-w) minmax(0, 1fr); }
+.sidebar { position: sticky; top: 56px; height: calc(100vh - 56px); overflow-y: auto; padding: 18px 12px 40px; border-right: 1px solid var(--border); background: var(--panel); }
+.sidebar ul { list-style: none; margin: 0 0 6px; padding: 0; }
+.sidebar a { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: 8px; color: var(--text); text-decoration: none; font-size: 14px; line-height: 1.35; }
+.sidebar a:hover { background: var(--panel-2); }
+.sidebar a[aria-current="page"] { background: color-mix(in srgb, var(--accent) 16%, transparent); font-weight: 650; }
+.sb-num { color: var(--muted); font: 12px var(--mono); min-width: 18px; }
+.sb-done { margin-left: auto; color: var(--try); font-weight: 800; opacity: 0; }
+.sidebar a.done .sb-done { opacity: 1; }
+.sb-group { margin: 16px 10px 6px; font-size: 11px; text-transform: uppercase; letter-spacing: 0.12em; color: var(--muted); font-weight: 700; }
+main { min-width: 0; }
+.page { max-width: 900px; margin: 0 auto; padding: 32px 28px 60px; }
+.page-head h1 { font-size: clamp(28px, 4vw, 40px); line-height: 1.15; margin: 4px 0 10px; letter-spacing: -0.01em; }
+.eyebrow { margin: 0; color: var(--accent); font-weight: 700; font-size: 13px; text-transform: uppercase; letter-spacing: 0.12em; }
+.lede { font-size: 19px; color: var(--muted); margin: 0 0 18px; }
+.content h2 { font-size: 26px; margin: 46px 0 12px; padding-top: 6px; border-top: 1px solid var(--border); letter-spacing: -0.01em; }
+.content h3 { font-size: 20px; margin: 30px 0 8px; }
+.content h4 { font-size: 16px; margin: 22px 0 6px; }
+.content p, .content li { max-width: 74ch; }
+.content img, .content svg { max-width: 100%; }
+.content table { border-collapse: collapse; width: 100%; margin: 14px 0 20px; font-size: 15px; }
+.content th, .content td { border: 1px solid var(--border); padding: 7px 10px; text-align: left; vertical-align: top; }
+.content th { background: var(--panel-2); }
+.content code { font: 0.88em var(--mono); background: var(--code-bg); border: 1px solid var(--border); border-radius: 5px; padding: 1px 5px; }
+kbd { font: 12px var(--mono); border: 1px solid var(--border); border-bottom-width: 2px; border-radius: 5px; padding: 1px 6px; background: var(--panel); }
+.small { font-size: 14px; font-weight: 400; }
+hr { border: 0; border-top: 1px solid var(--border); margin: 30px 0; }
+
+/* ---------- table of contents ---------- */
+.toc { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: 12px 18px; margin: 10px 0 24px; box-shadow: var(--shadow); }
+.toc-title { margin: 0 0 4px; font-weight: 700; font-size: 13px; text-transform: uppercase; letter-spacing: 0.1em; color: var(--muted); }
+.toc ol { margin: 0; padding-left: 20px; columns: 2; column-gap: 28px; font-size: 15px; }
+.toc li { break-inside: avoid; }
+
+/* ---------- code ---------- */
+.codeblock { margin: 16px 0 22px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--code-bg); overflow: hidden; box-shadow: var(--shadow); }
+.codeblock figcaption { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 7px 12px; font-size: 13px; border-bottom: 1px solid var(--border); background: var(--panel-2); }
+.codeblock .path { font: 600 13px var(--mono); color: var(--accent-2); }
+.codeblock .range { color: var(--muted); font: 12px var(--mono); }
+.codeblock .ctitle { font-weight: 600; }
+.codeblock .ext { font-size: 12px; color: var(--muted); text-decoration: none; border: 1px solid var(--border); border-radius: 6px; padding: 1px 7px; }
+.codeblock .ext:hover { color: var(--text); }
+.copy { font-size: 12px; background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 2px 9px; cursor: pointer; }
+.codeblock pre { margin: 0; padding: 10px 0; overflow-x: auto; max-height: 560px; }
+.content .codeblock code, .codeblock code { font: 13.5px/1.55 var(--mono); color: var(--code-text); display: block; min-width: max-content; border: 0; padding: 0; background: none; border-radius: 0; }
+.codeblock .line { display: block; padding: 0 14px 0 0; }
+.codeblock .line .ln { display: inline-block; width: 4.2em; padding-right: 1em; text-align: right; color: var(--tk-c); user-select: none; opacity: 0.8; }
+.codeblock.snippet .line { padding-left: 14px; }
+.codeblock .line.hl { background: var(--hl-bg); box-shadow: inset 3px 0 0 var(--accent); }
+.codeblock .line.flash { background: color-mix(in srgb, var(--accent-2) 22%, transparent); }
+.tk-k { color: var(--tk-k); } .tk-s { color: var(--tk-s); } .tk-n { color: var(--tk-n); } .tk-c { color: var(--tk-c); font-style: italic; }
+.tk-f { color: var(--tk-f); } .tk-t { color: var(--tk-t); } .tk-p { color: var(--tk-p); } .tk-lib { color: var(--tk-lib); font-weight: 600; }
+a.ref { text-decoration: none; }
+a.ref code { color: var(--accent-2); }
+.lnref { font: 600 12px var(--mono); color: var(--panel); background: var(--accent-2); border-radius: 5px; padding: 1px 6px; cursor: pointer; white-space: nowrap; }
+.annot { list-style: none; padding: 0; margin: 8px 0 22px; }
+.annot li { margin: 8px 0; padding-left: 4px; }
+.build-error { color: #fff; background: #c43c3c; padding: 4px 8px; border-radius: 6px; font: 13px var(--mono); }
+
+/* ---------- callouts ---------- */
+.callout { --c: var(--note); margin: 18px 0; padding: 12px 16px 12px 18px; border: 1px solid color-mix(in srgb, var(--c) 40%, var(--border)); border-left: 4px solid var(--c); border-radius: var(--radius); background: color-mix(in srgb, var(--c) 8%, var(--panel)); }
+.callout > .label { margin: 0 0 4px; font-weight: 800; font-size: 13px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--c); }
+.callout > :last-child { margin-bottom: 0; }
+.callout.key { --c: var(--key); } .callout.warn { --c: var(--warn); } .callout.try { --c: var(--try); } .callout.why { --c: var(--why); }
+.callout.bug { --c: var(--bug); } .callout.analogy { --c: var(--analogy); } .callout.alt { --c: var(--alt); }
+.callout.key .label::before { content: '💡 '; } .callout.warn .label::before { content: '⚠️ '; } .callout.try .label::before { content: '🧪 '; }
+.callout.why .label::before { content: '🤔 '; } .callout.bug .label::before { content: '🐞 '; } .callout.analogy .label::before { content: '🔭 '; }
+.callout.alt .label::before { content: '⚖️ '; }
+
+/* ---------- diagrams & figures ---------- */
+.diagram { margin: 18px 0 24px; padding: 14px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); box-shadow: var(--shadow); overflow-x: auto; }
+.diagram figcaption, .diagram .cap { font-size: 14px; color: var(--muted); margin-top: 8px; text-align: center; }
+pre.mermaid { background: transparent; border: 0; margin: 0; text-align: center; font-family: var(--font); }
+pre.mermaid:not([data-processed]) { color: var(--muted); font: 13px var(--mono); white-space: pre; text-align: left; }
+.viz { margin: 18px 0 24px; padding: 16px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); box-shadow: var(--shadow); }
+.viz canvas { width: 100%; display: block; border-radius: 8px; background: var(--code-bg); }
+.viz .controls { display: flex; flex-wrap: wrap; gap: 10px 20px; align-items: center; margin-top: 12px; font-size: 14px; }
+.viz label { display: inline-flex; align-items: center; gap: 8px; }
+.viz input[type=range] { width: 160px; accent-color: var(--accent); }
+.viz output, .viz .val { font: 13px var(--mono); color: var(--accent-2); min-width: 4ch; display: inline-block; }
+.viz button, .demo button, .quiz button.reset { font: 14px var(--font); background: var(--panel-2); color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 5px 12px; cursor: pointer; }
+.viz button:hover, .demo button:hover { border-color: var(--accent); }
+.viz .readout { font: 13px var(--mono); color: var(--muted); white-space: pre-wrap; margin-top: 8px; }
+
+/* ---------- live three.js demos ---------- */
+.demo { margin: 18px 0 26px; border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; background: var(--panel); box-shadow: var(--shadow); }
+.demo .demo-bar { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--border); background: var(--panel-2); font-size: 14px; flex-wrap: wrap; }
+.demo .demo-title { font-weight: 700; }
+.demo .demo-body { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); }
+.demo textarea { width: 100%; min-height: 300px; resize: vertical; border: 0; border-right: 1px solid var(--border); padding: 12px; font: 13px/1.5 var(--mono); background: var(--code-bg); color: var(--code-text); tab-size: 2; }
+.demo iframe { width: 100%; height: 100%; min-height: 300px; border: 0; background: #05070d; display: block; }
+.demo .demo-err { display: none; padding: 8px 12px; background: color-mix(in srgb, var(--bug) 15%, var(--panel)); color: var(--bug); font: 13px var(--mono); border-top: 1px solid var(--border); }
+.demo .demo-err.show { display: block; }
+.demo .demo-note { color: var(--muted); font-size: 13px; }
+
+/* ---------- details / exercises ---------- */
+details { margin: 10px 0; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); }
+details > summary { cursor: pointer; padding: 9px 14px; font-weight: 600; list-style: none; }
+details > summary::before { content: '▸ '; color: var(--accent); }
+details[open] > summary::before { content: '▾ '; }
+details > :not(summary) { margin-left: 14px; margin-right: 14px; }
+details[open] { padding-bottom: 6px; }
+details.solution > summary { color: var(--try); }
+.exercise { border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); padding: 4px 18px 14px; margin: 18px 0; box-shadow: var(--shadow); }
+.exercise h3 { margin-top: 14px; }
+.exercise .tag { font-size: 12px; font-weight: 600; text-decoration: none; border: 1px solid var(--border); border-radius: 999px; padding: 2px 8px; margin-right: 6px; vertical-align: middle; }
+.lvl { font-size: 14px; border-radius: 999px; padding: 3px 12px; vertical-align: middle; color: #fff; }
+.lvl-easy { background: #2e9e5b; } .lvl-medium { background: #c98a00; } .lvl-hard { background: #c84141; }
+.ex-level h2 small { font-size: 15px; color: var(--muted); font-weight: 400; margin-left: 8px; }
+
+/* ---------- quizzes ---------- */
+.quiz { margin: 10px 0 30px; }
+.quiz-q { border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); padding: 12px 16px; margin: 14px 0; box-shadow: var(--shadow); }
+.quiz-q .prompt { font-weight: 650; margin: 0 0 8px; }
+.quiz-q .choices { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; }
+.quiz-q .choices button { width: 100%; text-align: left; font: 15px/1.45 var(--font); color: var(--text); background: var(--panel-2); border: 1px solid var(--border); border-radius: 8px; padding: 8px 12px; cursor: pointer; }
+.quiz-q .choices button:hover:not(:disabled) { border-color: var(--accent); }
+.quiz-q .choices button.correct { border-color: var(--try); background: color-mix(in srgb, var(--try) 16%, var(--panel)); }
+.quiz-q .choices button.wrong { border-color: var(--bug); background: color-mix(in srgb, var(--bug) 14%, var(--panel)); }
+.quiz-q .explain { display: none; margin-top: 10px; padding: 8px 12px; border-left: 3px solid var(--accent-2); background: var(--panel-2); border-radius: 6px; font-size: 15px; }
+.quiz-q.answered .explain { display: block; }
+.quiz-score { font-weight: 700; color: var(--accent); min-height: 1.2em; }
+
+/* ---------- index ---------- */
+.lesson-grid { list-style: none; padding: 0; margin: 10px 0 24px; display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 12px; }
+.lesson-card { position: relative; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); box-shadow: var(--shadow); }
+.lesson-card a { display: grid; grid-template-columns: auto 1fr; grid-template-areas: 'num t' 'num sub' 'num mins'; column-gap: 12px; padding: 14px 40px 14px 14px; text-decoration: none; color: var(--text); height: 100%; }
+.lesson-card .num { grid-area: num; font: 700 20px var(--mono); color: var(--accent); }
+.lesson-card .t { grid-area: t; font-weight: 700; line-height: 1.3; }
+.lesson-card .sub { grid-area: sub; color: var(--muted); font-size: 14px; line-height: 1.4; margin-top: 3px; }
+.lesson-card .mins { grid-area: mins; color: var(--muted); font-size: 12px; margin-top: 6px; }
+.lesson-card .check { position: absolute; top: 12px; right: 12px; z-index: 2; }
+.lesson-card input { width: 18px; height: 18px; accent-color: var(--try); cursor: pointer; }
+.lesson-card.done { border-color: color-mix(in srgb, var(--try) 50%, var(--border)); }
+h3.group { margin-top: 28px; }
+.path-steps { counter-reset: step; list-style: none; padding: 0; }
+.path-steps li { counter-increment: step; position: relative; padding: 4px 0 10px 44px; }
+.path-steps li::before { content: counter(step); position: absolute; left: 0; top: 2px; width: 30px; height: 30px; border-radius: 50%; background: var(--accent); color: #111; font-weight: 800; display: grid; place-items: center; }
+.hero { border: 1px solid var(--border); border-radius: 14px; padding: 18px 20px; background: linear-gradient(135deg, color-mix(in srgb, var(--accent) 12%, var(--panel)), color-mix(in srgb, var(--accent-2) 10%, var(--panel))); box-shadow: var(--shadow); }
+
+/* ---------- glossary ---------- */
+.az { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 14px; position: sticky; top: 60px; background: var(--bg); padding: 6px 0; z-index: 5; }
+.az a { font: 700 14px var(--mono); text-decoration: none; border: 1px solid var(--border); border-radius: 6px; padding: 2px 8px; background: var(--panel); }
+.glossary-filter input { width: 100%; max-width: 420px; padding: 8px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--panel); color: var(--text); font: 15px var(--font); }
+dl.glossary { margin: 0; }
+.letter { color: var(--accent); }
+.gentry { border-bottom: 1px solid var(--border); padding: 10px 0; }
+.gentry:target { background: var(--hl-bg); border-radius: 8px; padding-left: 8px; }
+.gentry dt { font-weight: 750; }
+.gentry dd { margin: 2px 0 0; }
+.gentry .seen { font-size: 13px; color: var(--muted); margin-top: 4px; }
+a.term { color: inherit; text-decoration: underline dotted var(--accent-2); text-underline-offset: 3px; }
+
+/* ---------- footer, pager ---------- */
+.complete-row { margin: 40px 0 10px; text-align: center; }
+.mark-complete { font: 600 15px var(--font); padding: 10px 20px; border-radius: 999px; border: 1px solid var(--try); background: transparent; color: var(--try); cursor: pointer; }
+.mark-complete.done { background: var(--try); color: #fff; }
+.pager { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 24px; }
+.pager a { display: block; padding: 12px 16px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); text-decoration: none; color: var(--text); font-weight: 650; }
+.pager a small { display: block; color: var(--muted); font-weight: 400; font-size: 12px; text-transform: uppercase; letter-spacing: 0.1em; }
+.pager .next { text-align: right; }
+.pager a:hover { border-color: var(--accent); }
+.foot { margin-top: 40px; color: var(--muted); font-size: 13px; text-align: center; }
+
+/* ---------- small screens ---------- */
+@media (max-width: 960px) {
+  .layout { grid-template-columns: 1fr; }
+  .sb-toggle { display: inline-block; }
+  .sidebar { position: fixed; left: 0; top: 56px; width: min(86vw, 320px); z-index: 25; transform: translateX(-105%); transition: transform 0.2s; box-shadow: var(--shadow); }
+  body.sb-open .sidebar { transform: none; }
+  .crumb { display: none; }
+  .demo .demo-body { grid-template-columns: 1fr; }
+  .demo textarea { border-right: 0; border-bottom: 1px solid var(--border); }
+  .toc ol { columns: 1; }
+  .page { padding: 22px 16px 50px; }
+}
+@media print {
+  .topbar, .sidebar, .pager, .complete-row, .toc { display: none; }
+  .layout { display: block; }
+}
+
+.small-btn { font-size: 12px; background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 2px 9px; cursor: pointer; margin-left: 6px; }
+</style>
+</head>
+<body data-slug="03-game-loop">
+<a class="skip" href="#main">Skip to content</a>
+<header class="topbar">
+  <button class="sb-toggle" type="button" aria-label="Toggle course menu" aria-expanded="false">☰</button>
+  <a class="brand" href="index.html"><span class="logo" aria-hidden="true">✦</span> Starfighter Academy</a>
+  <span class="crumb">The Game Loop</span>
+  <span class="spacer"></span>
+  <span class="progress-pill" title="Pages marked complete"><span class="pp-n">0</span>/21</span>
+  <button class="theme-toggle" type="button" aria-label="Switch light/dark mode">◐</button>
+</header>
+<div class="layout">
+<aside class="sidebar" aria-label="Course navigation"><ul><li><a href="index.html" data-slug="index"><span class="sb-num"></span>Course Home<span class="sb-done" aria-hidden="true">✓</span></a></li></ul><p class="sb-group">Foundations</p><ul><li><a href="00-big-picture.html" data-slug="00-big-picture"><span class="sb-num">00</span>The Big Picture<span class="sb-done" aria-hidden="true">✓</span></a></li><li><a href="01-web-and-js-foundations.html" data-slug="01-web-and-js-foundations"><span class="sb-num">01</span>Web &amp; JavaScript Foundations<span class="sb-done" aria-hidden="true">✓</span></a></li><li><a href="02-threejs-fundamentals.html" data-slug="02-threejs-fundamentals"><span class="sb-num">02</span>Three.js Fundamentals<span class="sb-done" aria-hidden="true">✓</span></a></li><li><a href="3d-math-primer.html" data-slug="3d-math-primer"><span class="sb-num"></span>3D Math Primer<span class="sb-done" aria-hidden="true">✓</span></a></li><li><a href="03-game-loop.html" aria-current="page" data-slug="03-game-loop"><span class="sb-num">03</span>The Game Loop<span class="sb-done" aria-hidden="true">✓</span></a></li></ul><p class="sb-group">Systems</p><ul><li><a href="04-player-flight-and-camera.html" data-slug="04-player-flight-and-camera"><span class="sb-num">04</span>Player Flight &amp; Camera<span class="sb-done" aria-hidden="true">✓</span></a></li><li><a href="05-input-and-controls.html" data-slug="05-input-and-controls"><span class="sb-num">05</span>Input &amp; Controls<span class="sb-done" aria-hidden="true">✓</span></a></li><li><a href="06-enemies-and-ai.html" data-slug="06-enemies-and-ai"><span class="sb-num">06</span>Enemies &amp; AI<span class="sb-done" aria-hidden="true">✓</span></a></li><li><a href="07-weapons-and-collisions.html" data-slug="07-weapons-and-collisions"><span class="sb-num">07</span>Weapons &amp; Collisions<span class="sb-done" aria-hidden="true">✓</span></a></li><li><a href="08-procedural-models.html" data-slug="08-procedural-models"><span class="sb-num">08</span>Procedural Models<span class="sb-done" aria-hidden="true">✓</span></a></li><li><a href="09-environment-and-sky.html" data-slug="09-environment-and-sky"><span class="sb-num">09</span>Environment &amp; Sky<span class="sb-done" aria-hidden="true">✓</span></a></li><li><a href="10-visual-effects.html" data-slug="10-visual-effects"><span class="sb-num">10</span>Visual Effects<span class="sb-done" aria-hidden="true">✓</span></a></li><li><a href="11-hud-and-cockpit.html" data-slug="11-hud-and-cockpit"><span class="sb-num">11</span>HUD &amp; Cockpit<span class="sb-done" aria-hidden="true">✓</span></a></li><li><a href="12-audio.html" data-slug="12-audio"><span class="sb-num">12</span>Audio<span class="sb-done" aria-hidden="true">✓</span></a></li><li><a href="13-game-flow-and-levels.html" data-slug="13-game-flow-and-levels"><span class="sb-num">13</span>Game Flow &amp; Levels<span class="sb-done" aria-hidden="true">✓</span></a></li><li><a href="14-performance.html" data-slug="14-performance"><span class="sb-num">14</span>Performance &amp; Quality<span class="sb-done" aria-hidden="true">✓</span></a></li><li><a href="15-world-simulator.html" data-slug="15-world-simulator"><span class="sb-num">15</span>World Simulator &amp; Builder<span class="sb-done" aria-hidden="true">✓</span></a></li></ul><p class="sb-group">Practice</p><ul><li><a href="exercises.html" data-slug="exercises"><span class="sb-num"></span>Exercises<span class="sb-done" aria-hidden="true">✓</span></a></li><li><a href="quizzes.html" data-slug="quizzes"><span class="sb-num"></span>Quizzes<span class="sb-done" aria-hidden="true">✓</span></a></li></ul><p class="sb-group">Reference</p><ul><li><a href="glossary.html" data-slug="glossary"><span class="sb-num"></span>Glossary<span class="sb-done" aria-hidden="true">✓</span></a></li><li><a href="next-steps.html" data-slug="next-steps"><span class="sb-num"></span>Next Steps<span class="sb-done" aria-hidden="true">✓</span></a></li></ul></aside>
+<main id="main">
+<article class="page">
+<header class="page-head">
+  <p class="eyebrow">Lesson 03 · 40 min</p>
+  <h1>The Game Loop</h1>
+  <p class="lede">How the game turns into a movie: one function, called ~60 times a second, that updates the world by "delta time" and then draws it.</p>
+</header>
+<nav class="toc" aria-label="On this page"><p class="toc-title">On this page</p><ol><li><a href="#the-idea-in-one-picture">The idea in one picture</a></li><li><a href="#starting-the-loop">Starting the loop</a></li><li><a href="#walking-through-animate">Walking through _animate</a></li><li><a href="#delta-time-really-understood">Delta time, really understood</a></li><li><a href="#dt-clamp">Why clamp dt to 50 ms?</a></li><li><a href="#a-frame-on-the-timeline">A frame on the timeline</a></li><li><a href="#try-it-a-loop-of-your-own">Try it: a loop of your own</a></li><li><a href="#pitfalls-weak-spots">Pitfalls &amp; weak spots</a></li><li><a href="#recap">Recap</a></li></ol></nav>
+<div class="content">
+
+<h2 id="the-idea-in-one-picture">The idea in one picture</h2>
+<p>A game is not a program that runs once and finishes. It's a <a class="term" href="glossary.html#game-loop">game loop</a>: a function that
+runs over and over, each time producing one <a class="term" href="glossary.html#frame">frame</a> (one picture). Each run answers two questions:</p>
+<ol>
+  <li><b>Update:</b> what is true <em>now</em>? Move ships, count down timers, check hits.</li>
+  <li><b>Render:</b> what does that look like? Ask Three.js to draw the scene.</li>
+</ol>
+<aside class="callout analogy"><p class="label">Analogy</p><p>A flip-book. Each page is a frame. To make the X-Wing appear to fly, you draw it a little further along
+on every page. The game loop is the hand that flips the pages: it never stops while the game is open. "Delta time" is how much real
+time passed between two pages, so the ship moves the right distance even if some pages are flipped slower than others.</p></aside>
+<p>In this project the loop is one method: <a class="ref" href="vscode://file/C:/Code/star-wars-starfighter/src/game.js:1197" data-file="src/game.js" data-n="1197" title="Open src/game.js at line 1197 in VS Code (GitHub link: hover menu)" data-gh="https://github.com/accessallow/star-wars-starfighter/blob/ea323e534766815bc2049c1e3c563c58619fc650/src/game.js#L1197"><code>src/game.js:1197</code></a>. It's about 180 lines long and works as the game's table of
+contents: every system you'll study later is called from here.</p>
+
+<h2 id="starting-the-loop">Starting the loop</h2>
+<p>The constructor's last lines kick it off:</p>
+<figure class="codeblock" data-lang="js"><figcaption><span class="path">src/game.js</span><span class="range">lines 502–504</span><span class="spacer"></span><a class="ext" href="vscode://file/C:/Code/star-wars-starfighter/src/game.js:502" title="Open this line in VS Code">VS Code</a><a class="ext" href="https://github.com/accessallow/star-wars-starfighter/blob/ea323e534766815bc2049c1e3c563c58619fc650/src/game.js#L502-L504" target="_blank" rel="noopener" title="View on GitHub at the course commit">GitHub</a><button class="copy" type="button">Copy</button></figcaption><pre><code><span class="line" data-file="src/game.js" data-n="502"><span class="ln">502</span><span class="src"><span class="tk-k">if</span> (<span class="tk-k">new</span> <span class="tk-t">URLSearchParams</span>(window.<span class="tk-p">location</span>.<span class="tk-p">search</span>).<span class="tk-p">has</span>(<span class="tk-s">'perf'</span>)) <span class="tk-k">this</span>.<span class="tk-p">togglePerfOverlay</span>();</span></span><span class="line" data-file="src/game.js" data-n="503"><span class="ln">503</span><span class="src"><span class="tk-k">this</span>.<span class="tk-p">_animate</span> = <span class="tk-k">this</span>.<span class="tk-p">_animate</span>.<span class="tk-p">bind</span>(<span class="tk-k">this</span>);</span></span><span class="line" data-file="src/game.js" data-n="504"><span class="ln">504</span><span class="src"><span class="tk-f">requestAnimationFrame</span>(<span class="tk-k">this</span>.<span class="tk-p">_animate</span>);</span></span></code></pre></figure>
+<p>And the very first line of <code>_animate</code> asks for the next frame:</p>
+<figure class="codeblock" data-lang="js"><figcaption><span class="path">src/game.js</span><span class="range">lines 1197–1204</span><span class="spacer"></span><a class="ext" href="vscode://file/C:/Code/star-wars-starfighter/src/game.js:1197" title="Open this line in VS Code">VS Code</a><a class="ext" href="https://github.com/accessallow/star-wars-starfighter/blob/ea323e534766815bc2049c1e3c563c58619fc650/src/game.js#L1197-L1204" target="_blank" rel="noopener" title="View on GitHub at the course commit">GitHub</a><button class="copy" type="button">Copy</button></figcaption><pre><code><span class="line" data-file="src/game.js" data-n="1197"><span class="ln">1197</span><span class="src"><span class="tk-f">_animate</span>(now) {</span></span><span class="line hl" data-file="src/game.js" data-n="1198"><span class="ln">1198</span><span class="src">  <span class="tk-f">requestAnimationFrame</span>(<span class="tk-k">this</span>.<span class="tk-p">_animate</span>);</span></span><span class="line" data-file="src/game.js" data-n="1199"><span class="ln">1199</span><span class="src">  <span class="tk-k">if</span> (document.<span class="tk-p">hidden</span>) {</span></span><span class="line" data-file="src/game.js" data-n="1200"><span class="ln">1200</span><span class="src">    <span class="tk-k">this</span>.<span class="tk-p">_lastTime</span> = now;</span></span><span class="line" data-file="src/game.js" data-n="1201"><span class="ln">1201</span><span class="src">    <span class="tk-k">this</span>.<span class="tk-p">_lastRawTime</span> = <span class="tk-n">0</span>;</span></span><span class="line" data-file="src/game.js" data-n="1202"><span class="ln">1202</span><span class="src">    <span class="tk-k">return</span>;</span></span><span class="line" data-file="src/game.js" data-n="1203"><span class="ln">1203</span><span class="src">  }</span></span><span class="line" data-file="src/game.js" data-n="1204"><span class="ln">1204</span><span class="src">  <span class="tk-k">const</span> rawMs = <span class="tk-k">this</span>.<span class="tk-p">_lastRawTime</span> ? now - <span class="tk-k">this</span>.<span class="tk-p">_lastRawTime</span> : <span class="tk-n">16.7</span>;</span></span></code></pre></figure>
+<ol class="annot">
+  <li><span class="lnref" data-file="src/game.js" data-n="503" title="src/game.js line 503">L503</span> <b><code>bind(this)</code></b> creates a version of the method whose
+  <code>this</code> is always the game. Without it, when the browser calls the function later, <code>this</code> would be <code>undefined</code>
+  and <code>this.renderer</code> would crash. (See <a href="01-web-and-js-foundations.html">lesson 01</a> for <code>this</code>.)</li>
+  <li><span class="lnref" data-file="src/game.js" data-n="1198" title="src/game.js line 1198">L1198</span> <b><a class="term" href="glossary.html#requestanimationframe">requestAnimationFrame</a></b>
+  asks the browser: "call this again just before you next paint the screen". It's called first, so even if something later in the frame
+  returns early, the loop keeps going. The browser passes <code>now</code>, a high-precision timestamp in milliseconds.</li>
+  <li><span class="lnref" data-file="src/game.js" data-n="1199" title="src/game.js line 1199">L1199</span> <b>Hidden tab.</b> Browsers pause or slow <code>requestAnimationFrame</code> in background tabs. When you
+  come back, the gap since the last frame could be minutes. The game resets its clocks so it doesn't think one giant frame passed.</li>
+</ol>
+<aside class="callout why"><p class="label">Why it's done this way</p><p>Why <code>requestAnimationFrame</code> and not <code>setInterval(update, 16)</code>? rAF is synchronised with the
+display's refresh (60 Hz, 120 Hz, 144 Hz…), pauses automatically in hidden tabs (saving battery), and never runs two frames in one screen refresh.
+Timers drift, can fire mid-paint, and keep burning CPU in the background.</p></aside>
+
+<h2 id="walking-through-animate">Walking through _animate</h2>
+<h3 id="1-measuring-and-early-exits">1. Measuring and early exits</h3>
+<figure class="codeblock" data-lang="js"><figcaption><span class="path">src/game.js</span><span class="range">lines 1204–1222</span><span class="spacer"></span><a class="ext" href="vscode://file/C:/Code/star-wars-starfighter/src/game.js:1204" title="Open this line in VS Code">VS Code</a><a class="ext" href="https://github.com/accessallow/star-wars-starfighter/blob/ea323e534766815bc2049c1e3c563c58619fc650/src/game.js#L1204-L1222" target="_blank" rel="noopener" title="View on GitHub at the course commit">GitHub</a><button class="copy" type="button">Copy</button></figcaption><pre><code><span class="line" data-file="src/game.js" data-n="1204"><span class="ln">1204</span><span class="src"><span class="tk-k">const</span> rawMs = <span class="tk-k">this</span>.<span class="tk-p">_lastRawTime</span> ? now - <span class="tk-k">this</span>.<span class="tk-p">_lastRawTime</span> : <span class="tk-n">16.7</span>;</span></span><span class="line" data-file="src/game.js" data-n="1205"><span class="ln">1205</span><span class="src"><span class="tk-k">this</span>.<span class="tk-p">_lastRawTime</span> = now;</span></span><span class="line" data-file="src/game.js" data-n="1206"><span class="ln">1206</span><span class="src"><span class="tk-k">this</span>.<span class="tk-p">_updatePerfOverlay</span>(rawMs);</span></span><span class="line" data-file="src/game.js" data-n="1207"><span class="ln">1207</span><span class="src"><span class="tk-k">if</span> (<span class="tk-k">this</span>.<span class="tk-p">mode</span> === <span class="tk-s">'gameover'</span> &amp;&amp; <span class="tk-k">this</span>.<span class="tk-p">_postDeathFx</span> &gt; <span class="tk-n">0</span>) {</span></span><span class="line" data-file="src/game.js" data-n="1208"><span class="ln">1208</span><span class="src">  <span class="tk-c">// Let the X-Wing's explosion and smoke finish behind the game-over screen</span></span></span><span class="line" data-file="src/game.js" data-n="1209"><span class="ln">1209</span><span class="src">  <span class="tk-k">const</span> fxDt = <span class="tk-t">Math</span>.<span class="tk-p">min</span>(<span class="tk-n">0.05</span>, (now - <span class="tk-k">this</span>.<span class="tk-p">_lastTime</span>) / <span class="tk-n">1000</span>);</span></span><span class="line" data-file="src/game.js" data-n="1210"><span class="ln">1210</span><span class="src">  <span class="tk-k">this</span>.<span class="tk-p">_lastTime</span> = now;</span></span><span class="line" data-file="src/game.js" data-n="1211"><span class="ln">1211</span><span class="src">  <span class="tk-k">this</span>.<span class="tk-p">_postDeathFx</span> -= fxDt;</span></span><span class="line" data-file="src/game.js" data-n="1212"><span class="ln">1212</span><span class="src">  <span class="tk-k">this</span>.<span class="tk-p">_updateParticles</span>(fxDt);</span></span><span class="line" data-file="src/game.js" data-n="1213"><span class="ln">1213</span><span class="src">  <span class="tk-k">this</span>.<span class="tk-p">renderer</span>.<span class="tk-p">render</span>(<span class="tk-k">this</span>.<span class="tk-p">scene</span>, <span class="tk-k">this</span>.<span class="tk-p">camera</span>);</span></span><span class="line" data-file="src/game.js" data-n="1214"><span class="ln">1214</span><span class="src">  <span class="tk-k">return</span>;</span></span><span class="line" data-file="src/game.js" data-n="1215"><span class="ln">1215</span><span class="src">}</span></span><span class="line" data-file="src/game.js" data-n="1216"><span class="ln">1216</span><span class="src"><span class="tk-k">if</span> (<span class="tk-k">this</span>.<span class="tk-p">mode</span> === <span class="tk-s">'paused'</span> || <span class="tk-k">this</span>.<span class="tk-p">mode</span> === <span class="tk-s">'gameover'</span>) {</span></span><span class="line" data-file="src/game.js" data-n="1217"><span class="ln">1217</span><span class="src">  <span class="tk-k">if</span> (!<span class="tk-k">this</span>.<span class="tk-p">_staticRendered</span>) {</span></span><span class="line" data-file="src/game.js" data-n="1218"><span class="ln">1218</span><span class="src">    <span class="tk-k">this</span>.<span class="tk-p">_staticRendered</span> = <span class="tk-k">true</span>;</span></span><span class="line" data-file="src/game.js" data-n="1219"><span class="ln">1219</span><span class="src">    <span class="tk-k">this</span>.<span class="tk-p">renderer</span>.<span class="tk-p">render</span>(<span class="tk-k">this</span>.<span class="tk-p">scene</span>, <span class="tk-k">this</span>.<span class="tk-p">camera</span>);</span></span><span class="line" data-file="src/game.js" data-n="1220"><span class="ln">1220</span><span class="src">  }</span></span><span class="line" data-file="src/game.js" data-n="1221"><span class="ln">1221</span><span class="src">  <span class="tk-k">return</span>;</span></span><span class="line" data-file="src/game.js" data-n="1222"><span class="ln">1222</span><span class="src">}</span></span></code></pre></figure>
+<ol class="annot">
+  <li><span class="lnref" data-file="src/game.js" data-n="1204" title="src/game.js line 1204">L1204</span> <b>Raw frame time</b> (in ms) feeds the performance overlay and the adaptive-resolution system
+  (<a href="14-performance.html">lesson 14</a>), which lowers the pixel count if frames stay slow.</li>
+  <li><span class="lnref" data-file="src/game.js" data-n="1207" title="src/game.js line 1207">L1207</span> <b>Game over, but the explosion is still playing.</b> For ~2.6 s after
+  death only the particles are updated and drawn, so your X-Wing's fireball keeps burning behind the game-over screen.</li>
+  <li><span class="lnref" data-file="src/game.js" data-n="1216" title="src/game.js line 1216">L1216</span> <b>Paused or game over:</b> draw the frozen scene <em>once</em> (the
+  <code>_staticRendered</code> flag) and then do nothing. The loop keeps ticking but costs almost nothing.</li>
+</ol>
+
+<h3 id="delta-time-code">2. Delta time</h3>
+<figure class="codeblock" data-lang="js"><figcaption><span class="path">src/game.js</span><span class="range">lines 1223–1224</span><span class="spacer"></span><a class="ext" href="vscode://file/C:/Code/star-wars-starfighter/src/game.js:1223" title="Open this line in VS Code">VS Code</a><a class="ext" href="https://github.com/accessallow/star-wars-starfighter/blob/ea323e534766815bc2049c1e3c563c58619fc650/src/game.js#L1223-L1224" target="_blank" rel="noopener" title="View on GitHub at the course commit">GitHub</a><button class="copy" type="button">Copy</button></figcaption><pre><code><span class="line hl" data-file="src/game.js" data-n="1223"><span class="ln">1223</span><span class="src"><span class="tk-k">const</span> dt = <span class="tk-t">Math</span>.<span class="tk-p">min</span>(<span class="tk-n">0.05</span>, (now - <span class="tk-k">this</span>.<span class="tk-p">_lastTime</span>) / <span class="tk-n">1000</span>);</span></span><span class="line" data-file="src/game.js" data-n="1224"><span class="ln">1224</span><span class="src"><span class="tk-k">this</span>.<span class="tk-p">_lastTime</span> = now;</span></span></code></pre></figure>
+<p>This is the most important line in the loop. <code>(now - this._lastTime) / 1000</code> is the number of <b>seconds</b> since the previous
+frame: about 0.0167 at 60 FPS, 0.0069 at 144 FPS, 0.033 at 30 FPS. That number is <a class="term" href="glossary.html#delta-time">delta time</a>,
+<code>dt</code>, and it's passed to every update function. <code>Math.min(0.05, …)</code> caps it at 50 ms; more on that below.</p>
+
+<h3 id="3-things-that-move-even-on-the-menu">3. Things that move even on the menu</h3>
+<figure class="codeblock" data-lang="js"><figcaption><span class="path">src/game.js</span><span class="range">lines 1226–1239</span><span class="spacer"></span><a class="ext" href="vscode://file/C:/Code/star-wars-starfighter/src/game.js:1226" title="Open this line in VS Code">VS Code</a><a class="ext" href="https://github.com/accessallow/star-wars-starfighter/blob/ea323e534766815bc2049c1e3c563c58619fc650/src/game.js#L1226-L1239" target="_blank" rel="noopener" title="View on GitHub at the course commit">GitHub</a><button class="copy" type="button">Copy</button></figcaption><pre><code><span class="line" data-file="src/game.js" data-n="1226"><span class="ln">1226</span><span class="src"><span class="tk-c">// Slowly rotate active planetary/station body and asteroids</span></span></span><span class="line" data-file="src/game.js" data-n="1227"><span class="ln">1227</span><span class="src"><span class="tk-k">const</span> activeBody = <span class="tk-k">this</span>.<span class="tk-p">env</span>.<span class="tk-p">getActiveBody</span>();</span></span><span class="line" data-file="src/game.js" data-n="1228"><span class="ln">1228</span><span class="src"><span class="tk-k">if</span> (activeBody) activeBody.<span class="tk-p">rotation</span>.<span class="tk-p">y</span> += dt * <span class="tk-n">0.006</span>;</span></span><span class="line" data-file="src/game.js" data-n="1229"><span class="ln">1229</span><span class="src"><span class="tk-k">for</span> (<span class="tk-k">const</span> ast <span class="tk-k">of</span> <span class="tk-k">this</span>.<span class="tk-p">env</span>.<span class="tk-p">asteroids</span>) {</span></span><span class="line" data-file="src/game.js" data-n="1230"><span class="ln">1230</span><span class="src">  <span class="tk-k">if</span> (ast.<span class="tk-p">destroyed</span>) <span class="tk-k">continue</span>;</span></span><span class="line" data-file="src/game.js" data-n="1231"><span class="ln">1231</span><span class="src">  ast.<span class="tk-p">mesh</span>.<span class="tk-p">rotation</span>.<span class="tk-p">x</span> += ast.<span class="tk-p">rotSpeed</span>.<span class="tk-p">x</span> * dt;</span></span><span class="line" data-file="src/game.js" data-n="1232"><span class="ln">1232</span><span class="src">  ast.<span class="tk-p">mesh</span>.<span class="tk-p">rotation</span>.<span class="tk-p">y</span> += ast.<span class="tk-p">rotSpeed</span>.<span class="tk-p">y</span> * dt;</span></span><span class="line" data-file="src/game.js" data-n="1233"><span class="ln">1233</span><span class="src">  <span class="tk-k">if</span> (<span class="tk-k">this</span>.<span class="tk-p">mode</span> === <span class="tk-s">'playing'</span> &amp;&amp; !<span class="tk-k">this</span>.<span class="tk-p">isWarping</span> &amp;&amp; ast.<span class="tk-p">vel</span> &amp;&amp; ast.<span class="tk-p">vel</span>.<span class="tk-p">lengthSq</span>() &gt; <span class="tk-n">0.001</span>) {</span></span><span class="line" data-file="src/game.js" data-n="1234"><span class="ln">1234</span><span class="src">    ast.<span class="tk-p">mesh</span>.<span class="tk-p">position</span>.<span class="tk-p">addScaledVector</span>(ast.<span class="tk-p">vel</span>, dt);</span></span><span class="line" data-file="src/game.js" data-n="1235"><span class="ln">1235</span><span class="src">    <span class="tk-k">if</span> (ast.<span class="tk-p">mesh</span>.<span class="tk-p">position</span>.<span class="tk-p">length</span>() &gt; <span class="tk-n">780</span>) {</span></span><span class="line" data-file="src/game.js" data-n="1236"><span class="ln">1236</span><span class="src">      ast.<span class="tk-p">vel</span>.<span class="tk-p">negate</span>();</span></span><span class="line" data-file="src/game.js" data-n="1237"><span class="ln">1237</span><span class="src">    }</span></span><span class="line" data-file="src/game.js" data-n="1238"><span class="ln">1238</span><span class="src">  }</span></span><span class="line" data-file="src/game.js" data-n="1239"><span class="ln">1239</span><span class="src">}</span></span></code></pre></figure>
+<p>Asteroids spin in every mode (the menu has a living background), but only <em>drift</em> while playing. Notice the pattern
+<code>rotation += speed * dt</code>: speed is "radians per second", so the spin rate is identical on every monitor.</p>
+
+<h3 id="4-the-menu-branch">4. The menu branch</h3>
+<figure class="codeblock" data-lang="js"><figcaption><span class="path">src/game.js</span><span class="range">lines 1241–1259</span><span class="spacer"></span><a class="ext" href="vscode://file/C:/Code/star-wars-starfighter/src/game.js:1241" title="Open this line in VS Code">VS Code</a><a class="ext" href="https://github.com/accessallow/star-wars-starfighter/blob/ea323e534766815bc2049c1e3c563c58619fc650/src/game.js#L1241-L1259" target="_blank" rel="noopener" title="View on GitHub at the course commit">GitHub</a><button class="copy" type="button">Copy</button></figcaption><pre><code><span class="line" data-file="src/game.js" data-n="1241"><span class="ln">1241</span><span class="src"><span class="tk-k">if</span> (<span class="tk-k">this</span>.<span class="tk-p">mode</span> === <span class="tk-s">'menu'</span>) {</span></span><span class="line" data-file="src/game.js" data-n="1242"><span class="ln">1242</span><span class="src">  <span class="tk-c">// Low tier: the slowly bobbing menu ship does not need 60 fps behind the overlay</span></span></span><span class="line hl" data-file="src/game.js" data-n="1243"><span class="ln">1243</span><span class="src">  <span class="tk-k">if</span> (<span class="tk-k">this</span>.<span class="tk-p">quality</span>.<span class="tk-p">menuFps</span> &lt; <span class="tk-n">60</span>) {</span></span><span class="line" data-file="src/game.js" data-n="1244"><span class="ln">1244</span><span class="src">    <span class="tk-k">this</span>.<span class="tk-p">_menuAccum</span> += dt;</span></span><span class="line hl" data-file="src/game.js" data-n="1245"><span class="ln">1245</span><span class="src">    <span class="tk-k">if</span> (<span class="tk-k">this</span>.<span class="tk-p">_menuAccum</span> &lt; <span class="tk-n">1</span> / <span class="tk-k">this</span>.<span class="tk-p">quality</span>.<span class="tk-p">menuFps</span> - <span class="tk-n">0.002</span>) <span class="tk-k">return</span>;</span></span><span class="line" data-file="src/game.js" data-n="1246"><span class="ln">1246</span><span class="src">    <span class="tk-k">this</span>.<span class="tk-p">_menuAccum</span> = <span class="tk-n">0</span>;</span></span><span class="line" data-file="src/game.js" data-n="1247"><span class="ln">1247</span><span class="src">  }</span></span><span class="line" data-file="src/game.js" data-n="1248"><span class="ln">1248</span><span class="src">  <span class="tk-k">this</span>.<span class="tk-p">_menuAngle</span> += dt * <span class="tk-n">0.5</span>;</span></span><span class="line" data-file="src/game.js" data-n="1249"><span class="ln">1249</span><span class="src">  <span class="tk-k">this</span>.<span class="tk-p">playerRoot</span>.<span class="tk-p">position</span>.<span class="tk-k">set</span>(<span class="tk-n">0</span>, <span class="tk-t">Math</span>.<span class="tk-p">sin</span>(<span class="tk-k">this</span>.<span class="tk-p">_menuAngle</span>) * <span class="tk-n">1.2</span>, <span class="tk-n">100</span>);</span></span><span class="line" data-file="src/game.js" data-n="1250"><span class="ln">1250</span><span class="src">  <span class="tk-k">this</span>.<span class="tk-p">playerRoot</span>.<span class="tk-p">rotation</span>.<span class="tk-k">set</span>(<span class="tk-n">0.04</span>, <span class="tk-n">0.25</span>, <span class="tk-t">Math</span>.<span class="tk-p">sin</span>(<span class="tk-k">this</span>.<span class="tk-p">_menuAngle</span>) * <span class="tk-n">0.06</span>, <span class="tk-s">'YXZ'</span>);</span></span><span class="line" data-file="src/game.js" data-n="1251"><span class="ln">1251</span><span class="src">  <span class="tk-k">this</span>.<span class="tk-p">camera</span>.<span class="tk-p">position</span>.<span class="tk-k">set</span>(<span class="tk-n">10</span>, <span class="tk-n">4.5</span>, <span class="tk-n">118</span>);</span></span><span class="line" data-file="src/game.js" data-n="1252"><span class="ln">1252</span><span class="src">  <span class="tk-k">this</span>.<span class="tk-p">camera</span>.<span class="tk-p">up</span>.<span class="tk-k">set</span>(<span class="tk-n">0</span>, <span class="tk-n">1</span>, <span class="tk-n">0</span>);</span></span><span class="line" data-file="src/game.js" data-n="1253"><span class="ln">1253</span><span class="src">  <span class="tk-k">this</span>.<span class="tk-p">camera</span>.<span class="tk-p">lookAt</span>(<span class="tk-n">0</span>, <span class="tk-n">0</span>, <span class="tk-n">80</span>);</span></span><span class="line" data-file="src/game.js" data-n="1254"><span class="ln">1254</span><span class="src">  <span class="tk-k">this</span>.<span class="tk-p">env</span>.<span class="tk-p">stars</span>.<span class="tk-p">position</span>.<span class="tk-p">copy</span>(<span class="tk-k">this</span>.<span class="tk-p">camera</span>.<span class="tk-p">position</span>);</span></span><span class="line" data-file="src/game.js" data-n="1255"><span class="ln">1255</span><span class="src">  <span class="tk-k">this</span>.<span class="tk-p">env</span>.<span class="tk-p">deepSpaceGroup</span>.<span class="tk-p">position</span>.<span class="tk-p">copy</span>(<span class="tk-k">this</span>.<span class="tk-p">camera</span>.<span class="tk-p">position</span>);</span></span><span class="line" data-file="src/game.js" data-n="1256"><span class="ln">1256</span><span class="src">  <span class="tk-k">this</span>.<span class="tk-p">renderer</span>.<span class="tk-p">render</span>(<span class="tk-k">this</span>.<span class="tk-p">scene</span>, <span class="tk-k">this</span>.<span class="tk-p">camera</span>);</span></span><span class="line" data-file="src/game.js" data-n="1257"><span class="ln">1257</span><span class="src">  <span class="tk-k">return</span>;</span></span><span class="line" data-file="src/game.js" data-n="1258"><span class="ln">1258</span><span class="src">}</span></span><span class="line" data-file="src/game.js" data-n="1259"><span class="ln">1259</span><span class="src"> </span></span></code></pre></figure>
+<ol class="annot">
+  <li><span class="lnref" data-file="src/game.js" data-n="1243" title="src/game.js line 1243">L1243</span> <b>Throttling on weak devices.</b> On the LOW quality tier the menu only redraws 30 times a second:
+  it skips frames by accumulating <code>dt</code> until 1/30 s has passed. Nobody notices a slow, bobbing ship at 30 FPS, and the laptop stays cool.</li>
+  <li><span class="lnref" data-file="src/game.js" data-n="1248" title="src/game.js line 1248">L1248</span> <b>The menu ship bobs</b> using <code>Math.sin</code> of an angle that grows with time.</li>
+  <li><span class="lnref" data-file="src/game.js" data-n="1253" title="src/game.js line 1253">L1253</span> <b>A fixed showcase camera</b> looks at the ship; the gameplay camera logic isn't used here.</li>
+</ol>
+
+<h3 id="update-order">5. The playing branch: update order</h3>
+<figure class="codeblock" data-lang="js"><figcaption><span class="path">src/game.js</span><span class="range">lines 1260–1279</span><span class="spacer"></span><a class="ext" href="vscode://file/C:/Code/star-wars-starfighter/src/game.js:1260" title="Open this line in VS Code">VS Code</a><a class="ext" href="https://github.com/accessallow/star-wars-starfighter/blob/ea323e534766815bc2049c1e3c563c58619fc650/src/game.js#L1260-L1279" target="_blank" rel="noopener" title="View on GitHub at the course commit">GitHub</a><button class="copy" type="button">Copy</button></figcaption><pre><code><span class="line" data-file="src/game.js" data-n="1260"><span class="ln">1260</span><span class="src"><span class="tk-c">// Active Playing Loop</span></span></span><span class="line" data-file="src/game.js" data-n="1261"><span class="ln">1261</span><span class="src"><span class="tk-k">this</span>.<span class="tk-p">adaptiveRes</span>.<span class="tk-p">sample</span>(rawMs);</span></span><span class="line" data-file="src/game.js" data-n="1262"><span class="ln">1262</span><span class="src"><span class="tk-k">if</span> (<span class="tk-k">this</span>.<span class="tk-p">isWarping</span>) {</span></span><span class="line" data-file="src/game.js" data-n="1263"><span class="ln">1263</span><span class="src">  <span class="tk-k">this</span>.<span class="tk-p">_updateHyperspace</span>(dt);</span></span><span class="line" data-file="src/game.js" data-n="1264"><span class="ln">1264</span><span class="src">  <span class="tk-k">this</span>.<span class="tk-p">_updateParticles</span>(dt);</span></span><span class="line" data-file="src/game.js" data-n="1265"><span class="ln">1265</span><span class="src">  <span class="tk-k">this</span>.<span class="tk-p">_updateCamera</span>(dt);</span></span><span class="line" data-file="src/game.js" data-n="1266"><span class="ln">1266</span><span class="src">} <span class="tk-k">else</span> {</span></span><span class="line" data-file="src/game.js" data-n="1267"><span class="ln">1267</span><span class="src">  <span class="tk-k">if</span> (<span class="tk-k">this</span>.<span class="tk-p">mode</span> === <span class="tk-s">'playing'</span>) {</span></span><span class="line" data-file="src/game.js" data-n="1268"><span class="ln">1268</span><span class="src">    <span class="tk-k">this</span>.<span class="tk-p">_updatePlayer</span>(dt);</span></span><span class="line" data-file="src/game.js" data-n="1269"><span class="ln">1269</span><span class="src">    <span class="tk-k">this</span>.<span class="tk-p">_updateTargeting</span>(dt);</span></span><span class="line" data-file="src/game.js" data-n="1270"><span class="ln">1270</span><span class="src">  }</span></span><span class="line" data-file="src/game.js" data-n="1271"><span class="ln">1271</span><span class="src">  <span class="tk-k">this</span>.<span class="tk-p">_updateEnemies</span>(dt);</span></span><span class="line" data-file="src/game.js" data-n="1272"><span class="ln">1272</span><span class="src">  <span class="tk-k">this</span>.<span class="tk-p">_updateLasers</span>(dt);</span></span><span class="line" data-file="src/game.js" data-n="1273"><span class="ln">1273</span><span class="src">  <span class="tk-k">this</span>.<span class="tk-p">_updateTorpedoes</span>(dt);</span></span><span class="line" data-file="src/game.js" data-n="1274"><span class="ln">1274</span><span class="src">  <span class="tk-k">this</span>.<span class="tk-p">_updateEnemyMissiles</span>(dt);</span></span><span class="line" data-file="src/game.js" data-n="1275"><span class="ln">1275</span><span class="src">  <span class="tk-k">this</span>.<span class="tk-p">_updatePowerups</span>(dt);</span></span><span class="line" data-file="src/game.js" data-n="1276"><span class="ln">1276</span><span class="src">  <span class="tk-k">this</span>.<span class="tk-p">_updateJediBlasts</span>(dt);</span></span><span class="line" data-file="src/game.js" data-n="1277"><span class="ln">1277</span><span class="src">  <span class="tk-k">this</span>.<span class="tk-p">_updateParticles</span>(dt);</span></span><span class="line" data-file="src/game.js" data-n="1278"><span class="ln">1278</span><span class="src">  <span class="tk-k">this</span>.<span class="tk-p">_updateCamera</span>(dt);</span></span><span class="line" data-file="src/game.js" data-n="1279"><span class="ln">1279</span><span class="src"> </span></span></code></pre></figure>
+<p>The order isn't random. Each step uses results of the previous ones:</p>
+<table>
+  <thead><tr><th>#</th><th>Call</th><th>Why here</th><th>Lesson</th></tr></thead>
+  <tbody>
+    <tr><td>0</td><td><code>adaptiveRes.sample</code></td><td>record how long the last frame took</td><td><a href="14-performance.html">14</a></td></tr>
+    <tr><td>1</td><td><code>_updatePlayer</code></td><td>read input, move the X-Wing: everyone else reacts to where you <em>are now</em></td><td><a href="04-player-flight-and-camera.html">04</a></td></tr>
+    <tr><td>2</td><td><code>_updateTargeting</code></td><td>pick a lock target from the new player position</td><td><a href="07-weapons-and-collisions.html">07</a></td></tr>
+    <tr><td>3</td><td><code>_updateEnemies</code></td><td>AI steers toward/away from the player, fires</td><td><a href="06-enemies-and-ai.html">06</a></td></tr>
+    <tr><td>4</td><td><code>_updateLasers</code>, <code>_updateTorpedoes</code>, <code>_updateEnemyMissiles</code></td><td>move projectiles, test hits against the moved ships</td><td><a href="07-weapons-and-collisions.html">07</a></td></tr>
+    <tr><td>5</td><td><code>_updatePowerups</code>, <code>_updateJediBlasts</code></td><td>pickups and the shockwave</td><td><a href="13-game-flow-and-levels.html">13</a></td></tr>
+    <tr><td>6</td><td><code>_updateParticles</code></td><td>advance explosions/sparks spawned this frame</td><td><a href="10-visual-effects.html">10</a></td></tr>
+    <tr><td>7</td><td><code>_updateCamera</code></td><td>last: follows the ship's <em>final</em> position this frame (no lag)</td><td><a href="04-player-flight-and-camera.html">04</a></td></tr>
+  </tbody>
+</table>
+<p>During a hyperspace jump a shorter list runs (warp, particles, camera), and while <code>'dying'</code> the player and targeting steps are
+skipped: the world keeps moving, but you no longer control the ship.</p>
+<aside class="callout warn"><p class="label">Watch out</p><p><b>Order bugs are sneaky.</b> If the camera were updated <em>before</em> the player, it would always show where
+the ship was one frame ago: a subtle lag or shimmer. If lasers moved before enemies, a bolt could be tested against an enemy's old position. When
+something feels "one frame behind", check the order in this list.</p></aside>
+
+<h3 id="6-wave-bookkeeping">6. Wave bookkeeping</h3>
+<p>After the systems update, the loop checks the game's progress: is the death timer done? Is a new wave due after a hyperspace jump? Were
+all enemies destroyed (time to grant a Jedi charge every 5th wave, wait for power-ups, then jump)? This is game <em>flow</em>, covered in
+<a href="13-game-flow-and-levels.html">lesson 13</a>:</p>
+<figure class="codeblock" data-lang="js"><figcaption><span class="path">src/game.js</span><span class="range">lines 1280–1290</span><span class="spacer"></span><a class="ext" href="vscode://file/C:/Code/star-wars-starfighter/src/game.js:1280" title="Open this line in VS Code">VS Code</a><a class="ext" href="https://github.com/accessallow/star-wars-starfighter/blob/ea323e534766815bc2049c1e3c563c58619fc650/src/game.js#L1280-L1290" target="_blank" rel="noopener" title="View on GitHub at the course commit">GitHub</a><button class="copy" type="button">Copy</button></figcaption><pre><code><span class="line" data-file="src/game.js" data-n="1280"><span class="ln">1280</span><span class="src"><span class="tk-k">if</span> (<span class="tk-k">this</span>.<span class="tk-p">mode</span> === <span class="tk-s">'dying'</span>) {</span></span><span class="line" data-file="src/game.js" data-n="1281"><span class="ln">1281</span><span class="src">  <span class="tk-k">this</span>.<span class="tk-p">_deathTimer</span> -= dt;</span></span><span class="line" data-file="src/game.js" data-n="1282"><span class="ln">1282</span><span class="src">  <span class="tk-k">if</span> (<span class="tk-k">this</span>.<span class="tk-p">_deathTimer</span> &lt;= <span class="tk-n">0</span>) <span class="tk-k">this</span>.<span class="tk-p">_gameOver</span>();</span></span><span class="line" data-file="src/game.js" data-n="1283"><span class="ln">1283</span><span class="src">} <span class="tk-k">else</span> <span class="tk-k">if</span> (<span class="tk-k">this</span>.<span class="tk-p">awaitingNextWave</span>) {</span></span><span class="line" data-file="src/game.js" data-n="1284"><span class="ln">1284</span><span class="src">  <span class="tk-c">// Post-warp settle pause so new enemies clearly appear after warp is finished</span></span></span><span class="line" data-file="src/game.js" data-n="1285"><span class="ln">1285</span><span class="src">  <span class="tk-k">this</span>.<span class="tk-p">postWarpDelay</span> -= dt;</span></span><span class="line" data-file="src/game.js" data-n="1286"><span class="ln">1286</span><span class="src">  <span class="tk-k">if</span> (<span class="tk-k">this</span>.<span class="tk-p">postWarpDelay</span> &lt;= <span class="tk-n">0</span>) {</span></span><span class="line" data-file="src/game.js" data-n="1287"><span class="ln">1287</span><span class="src">    <span class="tk-k">this</span>.<span class="tk-p">awaitingNextWave</span> = <span class="tk-k">false</span>;</span></span><span class="line" data-file="src/game.js" data-n="1288"><span class="ln">1288</span><span class="src">    <span class="tk-k">this</span>.<span class="tk-p">_spawnWave</span>(<span class="tk-k">this</span>.<span class="tk-p">wave</span> + <span class="tk-n">1</span>);</span></span><span class="line" data-file="src/game.js" data-n="1289"><span class="ln">1289</span><span class="src">  }</span></span><span class="line" data-file="src/game.js" data-n="1290"><span class="ln">1290</span><span class="src">} <span class="tk-k">else</span> <span class="tk-k">if</span> (<span class="tk-k">this</span>.<span class="tk-p">enemies</span>.<span class="tk-p">length</span> === <span class="tk-n">0</span>) {</span></span></code></pre></figure>
+<aside class="callout bug"><p class="label">Weak spot / possible bug</p><p><b>Dead code.</b> The <code>awaitingNextWave</code> branch never runs: nothing in the game ever sets
+<code>awaitingNextWave</code> to <code>true</code> (search for it: it is only ever assigned <code>false</code>). The next wave is actually
+spawned inside the hyperspace update, at 86% of the jump, so you drop straight into the fight
+(<a class="ref" href="vscode://file/C:/Code/star-wars-starfighter/src/game.js:1738" data-file="src/game.js" data-n="1738" title="Open src/game.js at line 1738 in VS Code (GitHub link: hover menu)" data-gh="https://github.com/accessallow/star-wars-starfighter/blob/ea323e534766815bc2049c1e3c563c58619fc650/src/game.js#L1738"><code>src/game.js:1738</code></a>). The branch is a leftover from an earlier design with a
+pause after warping. Harmless, but misleading, and worth deleting in a clean-up.</p></aside>
+
+<h3 id="7-feeding-the-hud-then-drawing">7. Feeding the HUD, then drawing</h3>
+<figure class="codeblock" data-lang="js"><figcaption><span class="path">src/game.js</span><span class="range">lines 1326–1330</span><span class="spacer"></span><a class="ext" href="vscode://file/C:/Code/star-wars-starfighter/src/game.js:1326" title="Open this line in VS Code">VS Code</a><a class="ext" href="https://github.com/accessallow/star-wars-starfighter/blob/ea323e534766815bc2049c1e3c563c58619fc650/src/game.js#L1326-L1330" target="_blank" rel="noopener" title="View on GitHub at the course commit">GitHub</a><button class="copy" type="button">Copy</button></figcaption><pre><code><span class="line" data-file="src/game.js" data-n="1326"><span class="ln">1326</span><span class="src"><span class="tk-k">const</span> hs = <span class="tk-k">this</span>.<span class="tk-p">_hudState</span>;</span></span><span class="line" data-file="src/game.js" data-n="1327"><span class="ln">1327</span><span class="src">hs.<span class="tk-p">score</span> = <span class="tk-k">this</span>.<span class="tk-p">score</span>;</span></span><span class="line" data-file="src/game.js" data-n="1328"><span class="ln">1328</span><span class="src">hs.<span class="tk-p">highScore</span> = <span class="tk-t">Math</span>.<span class="tk-p">max</span>(<span class="tk-k">this</span>.<span class="tk-p">highScore</span>, <span class="tk-k">this</span>.<span class="tk-p">score</span>);</span></span><span class="line" data-file="src/game.js" data-n="1329"><span class="ln">1329</span><span class="src">hs.<span class="tk-p">kills</span> = <span class="tk-k">this</span>.<span class="tk-p">kills</span>;</span></span><span class="line" data-file="src/game.js" data-n="1330"><span class="ln">1330</span><span class="src">hs.<span class="tk-p">wave</span> = <span class="tk-k">this</span>.<span class="tk-p">wave</span>;</span></span></code></pre></figure>
+<p>The HUD gets a summary of the game state. Rather than building a brand-new object with ~30 properties every frame (60 objects a second for the
+garbage collector to clean up), the game refills one reused object. Then the sky follows the camera and the frame is drawn:</p>
+<figure class="codeblock" data-lang="js"><figcaption><span class="path">src/game.js</span><span class="range">lines 1368–1372</span><span class="spacer"></span><a class="ext" href="vscode://file/C:/Code/star-wars-starfighter/src/game.js:1368" title="Open this line in VS Code">VS Code</a><a class="ext" href="https://github.com/accessallow/star-wars-starfighter/blob/ea323e534766815bc2049c1e3c563c58619fc650/src/game.js#L1368-L1372" target="_blank" rel="noopener" title="View on GitHub at the course commit">GitHub</a><button class="copy" type="button">Copy</button></figcaption><pre><code><span class="line" data-file="src/game.js" data-n="1368"><span class="ln">1368</span><span class="src"><span class="tk-c">// Keep skybox (stars, galaxies, nebulae, distant suns) centered on camera</span></span></span><span class="line" data-file="src/game.js" data-n="1369"><span class="ln">1369</span><span class="src"><span class="tk-k">this</span>.<span class="tk-p">env</span>.<span class="tk-p">stars</span>.<span class="tk-p">position</span>.<span class="tk-p">copy</span>(<span class="tk-k">this</span>.<span class="tk-p">camera</span>.<span class="tk-p">position</span>);</span></span><span class="line" data-file="src/game.js" data-n="1370"><span class="ln">1370</span><span class="src"><span class="tk-k">this</span>.<span class="tk-p">env</span>.<span class="tk-p">deepSpaceGroup</span>.<span class="tk-p">position</span>.<span class="tk-p">copy</span>(<span class="tk-k">this</span>.<span class="tk-p">camera</span>.<span class="tk-p">position</span>);</span></span><span class="line" data-file="src/game.js" data-n="1371"><span class="ln">1371</span><span class="src"> </span></span><span class="line hl" data-file="src/game.js" data-n="1372"><span class="ln">1372</span><span class="src"><span class="tk-k">this</span>.<span class="tk-p">renderer</span>.<span class="tk-p">render</span>(<span class="tk-k">this</span>.<span class="tk-p">scene</span>, <span class="tk-k">this</span>.<span class="tk-p">camera</span>);</span></span></code></pre></figure>
+<p><code>renderer.render(scene, camera)</code> is where Three.js walks the scene graph and sends <a class="term" href="glossary.html#draw-call">draw calls</a> to the
+<a class="term" href="glossary.html#gpu">GPU</a>. It returns quickly; the GPU finishes the actual drawing in parallel, and the browser shows the result at
+the next screen refresh.</p>
+
+<h2 id="delta-time-really-understood">Delta time, really understood</h2>
+<p>Imagine moving the ship with <code>position.z -= 1</code> every frame. On a 60 Hz monitor it moves 60 units a second. On a 144 Hz gaming monitor it
+moves 144 units a second: the game literally runs faster on better hardware. On a struggling laptop at 30 FPS it crawls. That's
+<em>frame-rate dependence</em>, and it's one of the most common beginner bugs.</p>
+<p>The fix: express every speed per <b>second</b> and multiply by <code>dt</code>. The X-Wing does exactly this:</p>
+<figure class="codeblock" data-lang="js"><figcaption><span class="path">src/game.js</span><span class="range">lines 1867–1868</span><span class="spacer"></span><a class="ext" href="vscode://file/C:/Code/star-wars-starfighter/src/game.js:1867" title="Open this line in VS Code">VS Code</a><a class="ext" href="https://github.com/accessallow/star-wars-starfighter/blob/ea323e534766815bc2049c1e3c563c58619fc650/src/game.js#L1867-L1868" target="_blank" rel="noopener" title="View on GitHub at the course commit">GitHub</a><button class="copy" type="button">Copy</button></figcaption><pre><code><span class="line" data-file="src/game.js" data-n="1867"><span class="ln">1867</span><span class="src"><span class="tk-k">this</span>.<span class="tk-p">_forward</span>.<span class="tk-k">set</span>(<span class="tk-n">0</span>, <span class="tk-n">0</span>, -<span class="tk-n">1</span>).<span class="tk-p">applyQuaternion</span>(<span class="tk-k">this</span>.<span class="tk-p">playerRoot</span>.<span class="tk-p">quaternion</span>);</span></span><span class="line" data-file="src/game.js" data-n="1868"><span class="ln">1868</span><span class="src"><span class="tk-k">this</span>.<span class="tk-p">playerRoot</span>.<span class="tk-p">position</span>.<span class="tk-p">addScaledVector</span>(<span class="tk-k">this</span>.<span class="tk-p">_forward</span>, <span class="tk-k">this</span>.<span class="tk-p">speed</span> * dt);</span></span></code></pre></figure>
+<p><code>speed</code> is 46 units per second when cruising. At 60 FPS each frame moves 46 × 0.0167 ≈ 0.77 units; at 144 FPS 46 × 0.0069 ≈ 0.32 units.
+Either way: 46 units per second. That property is called <a class="term" href="glossary.html#frame-rate-independence">frame-rate independence</a>.</p>
+
+<div class="viz" id="viz-dt">
+  <canvas width="860" height="220"></canvas>
+  <div class="controls">
+    <label>Simulated FPS <input type="range" min="10" max="144" step="1" value="60"><output>60</output></label>
+    <button type="button" data-act="reset">Restart race</button>
+  </div>
+  <div class="readout"></div>
+</div>
+<script>(function () {
+  const root = document.getElementById('viz-dt');
+  const c = root.querySelector('canvas'), ctx = c.getContext('2d');
+  const slider = root.querySelector('input'), out = root.querySelector('output'), readout = root.querySelector('.readout');
+  let fps = 60, acc = 0, last = performance.now(), simTime = 0;
+  let a = 0, b = 0, aDone = null, bDone = null;
+  const W = c.width, TRACK = W - 120, PX_PER_FRAME = 4, PX_PER_SEC = 240;
+  slider.addEventListener('input', () => { fps = +slider.value; out.textContent = fps; });
+  root.querySelector('[data-act=reset]').addEventListener('click', reset);
+  function reset() { a = b = 0; aDone = bDone = null; simTime = 0; }
+  function step(dt) {
+    simTime += dt;
+    if (a < TRACK) { a += PX_PER_FRAME; if (a >= TRACK) aDone = simTime; }
+    if (b < TRACK) { b += PX_PER_SEC * dt; if (b >= TRACK) bDone = simTime; }
+    if (aDone !== null && bDone !== null && simTime > Math.max(aDone, bDone) + 1) reset();
+  }
+  function ship(x, y, color, label) {
+    ctx.fillStyle = color; ctx.beginPath(); ctx.moveTo(60 + x + 16, y); ctx.lineTo(60 + x - 10, y - 9); ctx.lineTo(60 + x - 4, y); ctx.lineTo(60 + x - 10, y + 9); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = Academy.css('--muted'); ctx.font = '13px system-ui'; ctx.fillText(label, 8, y - 18);
+  }
+  function draw() {
+    ctx.clearRect(0, 0, W, c.height);
+    ctx.strokeStyle = Academy.css('--border'); ctx.lineWidth = 1;
+    [70, 160].forEach((y) => { ctx.beginPath(); ctx.moveTo(60, y); ctx.lineTo(60 + TRACK + 16, y); ctx.stroke(); });
+    ctx.strokeStyle = Academy.css('--try'); ctx.setLineDash([5, 5]); ctx.beginPath(); ctx.moveTo(60 + TRACK + 16, 40); ctx.lineTo(60 + TRACK + 16, 190); ctx.stroke(); ctx.setLineDash([]);
+    ship(a, 70, Academy.css('--bug'), 'Per frame: x += 4 px every frame (frame-rate DEPENDENT)');
+    ship(b, 160, Academy.css('--accent-2'), 'Per second: x += 240 px/s × dt (frame-rate INDEPENDENT)');
+    const fmt = (t) => (t === null ? '…' : t.toFixed(2) + ' s');
+    readout.textContent = `At ${fps} FPS → per-frame ship finishes in ${fmt(aDone)}, dt ship finishes in ${fmt(bDone)} (should always be ≈ ${(TRACK / PX_PER_SEC).toFixed(2)} s)`;
+  }
+  function loop(now) {
+    const real = Math.min(0.1, (now - last) / 1000); last = now; acc += real;
+    while (acc >= 1 / fps) { acc -= 1 / fps; step(1 / fps); }
+    draw(); requestAnimationFrame(loop);
+  }
+  requestAnimationFrame(loop);
+})();</script>
+<aside class="callout try"><p class="label">Try it</p><p>Drag the FPS slider down to 15 and up to 144. The red ship's finishing time changes wildly; the blue ship always finishes in
+the same time, just with choppier or smoother motion. That's the whole reason <code>dt</code> exists.</p></aside>
+
+<h3 id="dt-everywhere-timers-decay-and-smoothing">dt everywhere: timers, decay and smoothing</h3>
+<p>Once you look for it, <code>dt</code> appears all over the code. Three patterns cover almost all of it:</p>
+<table>
+  <thead><tr><th>Pattern</th><th>Example in this game</th><th>Code</th></tr></thead>
+  <tbody>
+    <tr><td><b>Move by rate × dt</b></td><td>ship moves <code>speed * dt</code></td><td><a class="ref" href="vscode://file/C:/Code/star-wars-starfighter/src/game.js:1868" data-file="src/game.js" data-n="1868" title="Open src/game.js at line 1868 in VS Code (GitHub link: hover menu)" data-gh="https://github.com/accessallow/star-wars-starfighter/blob/ea323e534766815bc2049c1e3c563c58619fc650/src/game.js#L1868"><code>src/game.js:1868</code></a></td></tr>
+    <tr><td><b>Count timers down by dt</b></td><td>each TIE's <code>fireTimer -= dt</code>; it fires when it reaches 0</td><td><a class="ref" href="vscode://file/C:/Code/star-wars-starfighter/src/game.js:2897" data-file="src/game.js" data-n="2897" title="Open src/game.js at line 2897 in VS Code (GitHub link: hover menu)" data-gh="https://github.com/accessallow/star-wars-starfighter/blob/ea323e534766815bc2049c1e3c563c58619fc650/src/game.js#L2897"><code>src/game.js:2897</code></a></td></tr>
+    <tr><td><b>Decay with <code>Math.pow(base, dt)</code></b></td><td>camera shake shrinks to 4% per second: <code>cameraShake *= Math.pow(0.04, dt)</code></td><td><a class="ref" href="vscode://file/C:/Code/star-wars-starfighter/src/game.js:3461" data-file="src/game.js" data-n="3461" title="Open src/game.js at line 3461 in VS Code (GitHub link: hover menu)" data-gh="https://github.com/accessallow/star-wars-starfighter/blob/ea323e534766815bc2049c1e3c563c58619fc650/src/game.js#L3461"><code>src/game.js:3461</code></a></td></tr>
+    <tr><td><b>Smooth with <code>1 - Math.exp(-k·dt)</code></b></td><td>the chase camera catches up with the ship</td><td><a class="ref" href="vscode://file/C:/Code/star-wars-starfighter/src/game.js:3444" data-file="src/game.js" data-n="3444" title="Open src/game.js at line 3444 in VS Code (GitHub link: hover menu)" data-gh="https://github.com/accessallow/star-wars-starfighter/blob/ea323e534766815bc2049c1e3c563c58619fc650/src/game.js#L3444"><code>src/game.js:3444</code></a></td></tr>
+    <tr><td><b>Emit at a fixed rate</b></td><td>torpedo sparkles: an accumulator <code>trailAcc += dt * 16</code>, spawn one per whole unit</td><td><a class="ref" href="vscode://file/C:/Code/star-wars-starfighter/src/game.js:3139" data-file="src/game.js" data-n="3139" title="Open src/game.js at line 3139 in VS Code (GitHub link: hover menu)" data-gh="https://github.com/accessallow/star-wars-starfighter/blob/ea323e534766815bc2049c1e3c563c58619fc650/src/game.js#L3139"><code>src/game.js:3139</code></a></td></tr>
+  </tbody>
+</table>
+<figure class="codeblock" data-lang="js"><figcaption><span class="path">src/game.js</span><span class="range">lines 3138–3144</span><span class="ctitle">A fixed-rate emitter: frame-rate independent</span><span class="spacer"></span><a class="ext" href="vscode://file/C:/Code/star-wars-starfighter/src/game.js:3138" title="Open this line in VS Code">VS Code</a><a class="ext" href="https://github.com/accessallow/star-wars-starfighter/blob/ea323e534766815bc2049c1e3c563c58619fc650/src/game.js#L3138-L3144" target="_blank" rel="noopener" title="View on GitHub at the course commit">GitHub</a><button class="copy" type="button">Copy</button></figcaption><pre><code><span class="line" data-file="src/game.js" data-n="3138"><span class="ln">3138</span><span class="src"><span class="tk-c">// A few crackling sparks shed from the corona (fixed rate, frame-rate independent)</span></span></span><span class="line" data-file="src/game.js" data-n="3139"><span class="ln">3139</span><span class="src">t.<span class="tk-p">trailAcc</span> += dt * <span class="tk-n">16</span> * <span class="tk-k">this</span>.<span class="tk-p">quality</span>.<span class="tk-p">fxScale</span>;</span></span><span class="line" data-file="src/game.js" data-n="3140"><span class="ln">3140</span><span class="src"><span class="tk-k">while</span> (t.<span class="tk-p">trailAcc</span> &gt;= <span class="tk-n">1</span>) {</span></span><span class="line" data-file="src/game.js" data-n="3141"><span class="ln">3141</span><span class="src">  t.<span class="tk-p">trailAcc</span> -= <span class="tk-n">1</span>;</span></span><span class="line" data-file="src/game.js" data-n="3142"><span class="ln">3142</span><span class="src">  <span class="tk-k">this</span>.<span class="tk-p">_spawnImpactSparks</span>(t.<span class="tk-p">mesh</span>.<span class="tk-p">position</span>, <span class="tk-n">0xff8cff</span>, <span class="tk-n">1</span>, <span class="tk-n">0.3</span>, <span class="tk-n">14</span>, <span class="tk-n">0.35</span>);</span></span><span class="line" data-file="src/game.js" data-n="3143"><span class="ln">3143</span><span class="src">}</span></span><span class="line" data-file="src/game.js" data-n="3144"><span class="ln">3144</span><span class="src"> </span></span></code></pre></figure>
+<aside class="callout bug"><p class="label">Weak spot / possible bug</p><p><b>A real frame-rate bug that was fixed.</b> The chase camera used to do <code>camera.position.lerp(target, dt * 24)</code>.
+That looks dt-aware, but a lerp factor of <code>dt * 24</code> isn't truly frame-rate independent: the camera's lag behind the ship changed with every
+frame's length, so tiny frame-time jitter made the X-Wing visibly <em>shake</em> on screen. The fix smooths the offset with
+<code>1 - Math.exp(-30 * dt)</code>, which gives the same result whether you take one 33 ms step or two 16.7 ms steps. Details in
+<a href="04-player-flight-and-camera.html">lesson 04</a>. Similarly, particle trails used to spawn "on 70% of frames", so a 144 Hz monitor got 2.4× as many
+particles; they now use the accumulator shown above.</p></aside>
+<aside class="callout note"><p class="label">Note</p><p>One subtle thing remains: camera shake picks a new random offset <em>every frame</em> (<a class="ref" href="vscode://file/C:/Code/star-wars-starfighter/src/game.js:3459" data-file="src/game.js" data-n="3459" title="Open src/game.js at line 3459 in VS Code (GitHub link: hover menu)" data-gh="https://github.com/accessallow/star-wars-starfighter/blob/ea323e534766815bc2049c1e3c563c58619fc650/src/game.js#L3459"><code>src/game.js:3459</code></a>).
+Its size decays correctly with dt, but its jitter <em>frequency</em> is the frame rate: on a 144 Hz monitor shakes look buzzier than at 60 Hz. Harmless, and
+a nice example of how hard perfect frame-rate independence is.</p></aside>
+
+<h2 id="dt-clamp">Why clamp dt to 50 ms?</h2>
+<p>Sometimes a frame takes far longer than normal: a <a class="term" href="glossary.html#hitch">hitch</a>. Shader compilation, a big texture upload,
+the garbage collector, or another app hogging the CPU can stall one frame for 200 ms. If <code>dt</code> were 0.2, a torpedo flying 195 units/s would
+jump 39 units in one step, possibly <em>through</em> a TIE without ever overlapping it (this is called tunnelling; <a href="07-weapons-and-collisions.html">lesson 07</a>
+explains the swept tests that also guard against it). Timers would expire all at once and the AI would make one enormous turn.</p>
+<p><code>Math.min(0.05, …)</code> says: "never simulate more than 50 ms in one frame". After a 200 ms stall, the game advances only 50 ms: the world
+briefly runs in slow motion instead of teleporting.</p>
+<div class="viz" id="viz-clamp">
+  <canvas width="860" height="230"></canvas>
+  <div class="controls">
+    <label><input type="checkbox" checked> Clamp dt to 0.05 s</label>
+    <button type="button" data-act="hitch">Cause a 250 ms hitch</button>
+  </div>
+  <div class="readout"></div>
+</div>
+<script>(function () {
+  const root = document.getElementById('viz-clamp');
+  const c = root.querySelector('canvas'), ctx = c.getContext('2d');
+  const clampBox = root.querySelector('input'), readout = root.querySelector('.readout');
+  const W = c.width, H = c.height, SPEED = 260, WALL = W * 0.62;
+  let x = 40, last = performance.now(), pendingHitch = false, log = [], passed = false, hits = 0;
+  root.querySelector('[data-act=hitch]').addEventListener('click', () => { pendingHitch = true; });
+  function loop(now) {
+    if (pendingHitch) { pendingHitch = false; const t0 = performance.now(); while (performance.now() - t0 < 250) {} }
+    const raw = (now - last) / 1000; last = now;
+    const dt = clampBox.checked ? Math.min(0.05, raw) : Math.min(raw, 1);
+    const prev = x; x += SPEED * dt;
+    if (prev < WALL - 14 && x > WALL + 14) passed = true;          // jumped over the wall in one step
+    if (prev < WALL && x >= WALL - 14 && x <= WALL + 14) hits++;    // landed on it: a "hit"
+    if (x > W - 30) { x = 40; passed = false; }
+    log.push(raw * 1000); if (log.length > 120) log.shift();
+    draw(raw, dt); requestAnimationFrame(loop);
+  }
+  function draw(raw, dt) {
+    ctx.clearRect(0, 0, W, H);
+    ctx.fillStyle = Academy.css('--bug'); ctx.fillRect(WALL - 6, 30, 12, 80);
+    ctx.fillStyle = Academy.css('--muted'); ctx.font = '12px system-ui'; ctx.fillText('target (28 px wide)', WALL - 50, 24);
+    ctx.fillStyle = Academy.css('--accent-2'); ctx.beginPath(); ctx.arc(x, 70, 8, 0, Math.PI * 2); ctx.fill();
+    // frame time graph
+    const gy = H - 10, gh = 90;
+    ctx.strokeStyle = Academy.css('--border'); ctx.beginPath(); ctx.moveTo(0, gy - gh * (50 / 260)); ctx.lineTo(W, gy - gh * (50 / 260)); ctx.stroke();
+    ctx.fillStyle = Academy.css('--muted'); ctx.fillText('50 ms cap', 6, gy - gh * (50 / 260) - 4);
+    ctx.strokeStyle = Academy.css('--accent'); ctx.beginPath();
+    log.forEach((v, i) => { const px = (i / 120) * W, py = gy - Math.min(260, v) / 260 * gh; i ? ctx.lineTo(px, py) : ctx.moveTo(px, py); });
+    ctx.stroke();
+    readout.textContent = `last frame ${(raw * 1000).toFixed(1)} ms → simulated dt ${(dt * 1000).toFixed(1)} ms` + (passed ? '  ⚠ the ball skipped clean over the target!' : '');
+  }
+  requestAnimationFrame(loop);
+})();</script>
+<aside class="callout try"><p class="label">Try it</p><p>Uncheck the clamp and press "Cause a 250 ms hitch" while the ball is just left of the target: it teleports past it.
+With the clamp on, the ball only moves 13 px during the hitch. (The page genuinely freezes for 250 ms; that's what a hitch feels like.)</p></aside>
+<aside class="callout alt"><p class="label">Alternatives & trade-offs</p><p><b>The alternative: a fixed timestep.</b> Many physics-heavy games advance the simulation in equal steps (say exactly 1/60 s),
+running zero, one or several steps per rendered frame depending on how much time has passed, and interpolating the drawing between steps. It gives
+perfectly repeatable physics (great for replays, networking and stable collisions) at the cost of more code. This game uses a <em>variable, clamped</em>
+timestep, which is simpler and fine for arcade flight.</p>
+<figure class="codeblock snippet" data-lang="js"><figcaption><span class="ctitle">Sketch of a fixed-timestep loop (not used in this game)</span><span class="spacer"></span><button class="copy" type="button">Copy</button></figcaption><pre><code><span class="line"><span class="src"><span class="tk-k">const</span> <span class="tk-t">STEP</span> = <span class="tk-n">1</span> / <span class="tk-n">60</span>;</span></span><span class="line"><span class="src"><span class="tk-k">let</span> acc = <span class="tk-n">0</span>, last = performance.<span class="tk-p">now</span>();</span></span><span class="line"><span class="src"><span class="tk-k">function</span> <span class="tk-f">frame</span>(now) {</span></span><span class="line"><span class="src">  <span class="tk-f">requestAnimationFrame</span>(frame);</span></span><span class="line"><span class="src">  acc += <span class="tk-t">Math</span>.<span class="tk-p">min</span>(<span class="tk-n">0.25</span>, (now - last) / <span class="tk-n">1000</span>);</span></span><span class="line"><span class="src">  last = now;</span></span><span class="line"><span class="src">  <span class="tk-k">while</span> (acc &gt;= <span class="tk-t">STEP</span>) {   <span class="tk-c">// catch up in equal steps</span></span></span><span class="line"><span class="src">    <span class="tk-f">update</span>(<span class="tk-t">STEP</span>);</span></span><span class="line"><span class="src">    acc -= <span class="tk-t">STEP</span>;</span></span><span class="line"><span class="src">  }</span></span><span class="line"><span class="src">  <span class="tk-f">render</span>(acc / <span class="tk-t">STEP</span>);    <span class="tk-c">// optional: interpolate between the last two states</span></span></span><span class="line"><span class="src">}</span></span></code></pre></figure></aside>
+
+<h2 id="a-frame-on-the-timeline">A frame on the timeline</h2>
+<p>Your monitor refreshes at a fixed rhythm (every 16.7 ms at 60 Hz). Each frame, the CPU runs your JavaScript (update, HUD, building the draw list)
+and the GPU then draws. If both finish before the next refresh, you get a smooth 60 FPS and some idle time. If a frame overruns, the screen shows the
+old picture again and you've dropped a frame. Measured on an Intel Iris Xe laptop during the performance work, the game spends roughly 4 ms of JavaScript and 3 ms of GPU
+time per frame in a fight: comfortably inside the 16.7 ms budget.</p>
+<div class="viz" id="viz-timeline">
+  <canvas width="860" height="250"></canvas>
+  <div class="controls">
+    <button type="button" data-act="play">⏸ Pause</button>
+    <button type="button" data-act="hitch">Inject a 70 ms hitch (shader compile)</button>
+    <label>JS work per frame <input type="range" min="2" max="20" step="1" value="5"><output>5</output> ms</label>
+  </div>
+  <div class="readout"></div>
+</div>
+<script>(function () {
+  const root = document.getElementById('viz-timeline');
+  const c = root.querySelector('canvas'), ctx = c.getContext('2d');
+  const playBtn = root.querySelector('[data-act=play]'), slider = root.querySelector('input'), out = root.querySelector('output');
+  const readout = root.querySelector('.readout');
+  const W = c.width, H = c.height, VSYNC = 16.67, PX_PER_MS = 6.2;
+  let playing = true, t = 0, last = performance.now(), jsMs = 5, hitchNext = false;
+  let frames = [], cursor = 0, dropped = 0;
+  slider.addEventListener('input', () => { jsMs = +slider.value; out.textContent = jsMs; });
+  playBtn.addEventListener('click', () => { playing = !playing; playBtn.textContent = playing ? '⏸ Pause' : '▶ Play'; });
+  root.querySelector('[data-act=hitch]').addEventListener('click', () => { hitchNext = true; });
+  function schedule() {
+    // produce frames up to t + window
+    while (cursor < t + 400) {
+      const start = Math.ceil(cursor / VSYNC) * VSYNC;
+      const hitch = hitchNext ? 70 : 0; hitchNext = false;
+      const js = jsMs * (0.85 + Math.random() * 0.3) + hitch, hud = 0.7, submit = 1.0, gpu = 3 + Math.random();
+      const end = start + js + hud + submit + gpu;
+      const shownAt = Math.ceil(end / VSYNC) * VSYNC;
+      const missed = Math.round((shownAt - start) / VSYNC) - 1;
+      if (missed > 0) dropped += missed;
+      frames.push({ start, js, hud, submit, gpu, end, missed });
+      cursor = shownAt;
+    }
+    frames = frames.filter((f) => f.end > t - 200);
+  }
+  function draw() {
+    ctx.clearRect(0, 0, W, H);
+    const x0 = (ms) => (ms - (t - 60)) * PX_PER_MS;
+    // vsync lines
+    ctx.font = '11px system-ui';
+    for (let v = Math.floor((t - 60) / VSYNC) * VSYNC; x0(v) < W; v += VSYNC) {
+      ctx.strokeStyle = Academy.css('--border'); ctx.beginPath(); ctx.moveTo(x0(v), 20); ctx.lineTo(x0(v), H - 30); ctx.stroke();
+    }
+    ctx.fillStyle = Academy.css('--muted'); ctx.fillText('screen refreshes every 16.7 ms (60 Hz) ↓', 8, 14);
+    const rows = [['CPU: update (input, AI, physics)', '--accent', 'js', 50], ['CPU: HUD', '--why', 'hud', 50], ['CPU: render() builds draw calls', '--accent-2', 'submit', 50], ['GPU: draws pixels', '--try', 'gpu', 120]];
+    frames.forEach((f) => {
+      let s = f.start;
+      const segs = [['js', '--accent', 50], ['hud', '--why', 50], ['submit', '--accent-2', 50], ['gpu', '--try', 120]];
+      segs.forEach(([k, col, y]) => { ctx.fillStyle = Academy.css(col); ctx.fillRect(x0(s), y, Math.max(1, f[k] * PX_PER_MS - 1), y === 120 ? 34 : 34); s += f[k]; });
+      if (f.missed > 0) { ctx.fillStyle = Academy.css('--bug'); ctx.fillText(`⚠ ${f.missed} dropped`, x0(f.start), 175); }
+    });
+    // now cursor
+    ctx.strokeStyle = Academy.css('--text'); ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(x0(t), 20); ctx.lineTo(x0(t), H - 30); ctx.stroke(); ctx.lineWidth = 1;
+    // legend
+    let lx = 8; [['update', '--accent'], ['HUD', '--why'], ['render() submit', '--accent-2'], ['GPU', '--try']].forEach(([n, col]) => { ctx.fillStyle = Academy.css(col); ctx.fillRect(lx, H - 20, 12, 12); ctx.fillStyle = Academy.css('--text'); ctx.fillText(n, lx + 16, H - 10); lx += 120; });
+    readout.textContent = `CPU work ≈ ${(jsMs + 1.7).toFixed(1)} ms + GPU ≈ 3.5 ms per frame · budget 16.7 ms · dropped frames so far: ${dropped}`;
+  }
+  function loop(now) {
+    const real = now - last; last = now;
+    if (playing) { t += real * 0.12; schedule(); }
+    draw(); requestAnimationFrame(loop);
+  }
+  requestAnimationFrame(loop);
+})();</script>
+<aside class="callout try"><p class="label">Try it</p><p>Slide "JS work per frame" above ~12 ms and watch frames start missing refreshes. Then inject a hitch: one frame
+blocks four or five screen refreshes. That single long frame is exactly what you feel as a stutter, and why the performance work in
+<a href="14-performance.html">lesson 14</a> chased every one of them (shader compiles, texture uploads, the LAUNCH click).</p></aside>
+
+<h2 id="try-it-a-loop-of-your-own">Try it: a loop of your own</h2>
+<p>This live demo is a miniature of the game's loop: <code>requestAnimationFrame</code>, delta time with the same 0.05 clamp, update, then render.
+Edit the speed or remove <code>* dt</code> and press Run.</p>
+<div class="demo" data-title="Miniature game loop" data-height="320"><textarea class="demo-code" spellcheck="false">
+import * as THREE from 'three';
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setSize(innerWidth, innerHeight);
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(68, innerWidth / innerHeight, 0.2, 1000);
+camera.position.set(0, 3, 10);
+camera.lookAt(0, 0, 0);
+scene.add(new THREE.DirectionalLight(0xffffff, 2), new THREE.AmbientLight(0x404060, 1));
+
+const ship = new THREE.Mesh(new THREE.ConeGeometry(0.5, 2, 12), new THREE.MeshStandardMaterial({ color: 0xdde3ea }));
+ship.rotation.x = -Math.PI / 2;           // point the cone down -Z, like the X-Wing
+scene.add(ship);
+
+const speed = 4;                           // units per SECOND
+let last = performance.now();
+
+function animate(now) {
+  requestAnimationFrame(animate);          // 1. ask for the next frame first
+  const dt = Math.min(0.05, (now - last) / 1000);  // 2. delta time, clamped like the game
+  last = now;
+
+  ship.position.z -= speed * dt;           // 3. update (try removing "* dt"!)
+  if (ship.position.z &lt; -12) ship.position.z = 8;
+  ship.rotation.z += 1.5 * dt;             //    roll at 1.5 radians per second
+
+  renderer.render(scene, camera);          // 4. render
+}
+requestAnimationFrame(animate);
+</textarea></div>
+
+<h2 id="pitfalls-weak-spots">Pitfalls &amp; weak spots</h2>
+<aside class="callout warn"><p class="label">Watch out</p><p><b>Slow motion on slow machines.</b> Because dt is capped at 50 ms, a device that can only manage 15 FPS (67 ms frames)
+simulates only 50 ms per frame: the whole game runs at 75% speed. That's a deliberate trade-off (fairness and collision safety over real-time accuracy),
+and the quality tiers exist so that slow devices rarely get there.</p></aside>
+<aside class="callout bug"><p class="label">Weak spot / possible bug</p><p><b>One giant function.</b> <code>_animate</code> mixes timing, mode handling, wave rules and HUD packing. A cleaner design
+splits it into <code>update(dt)</code> per mode (a state pattern) and keeps game-flow rules in their own module, so the loop reads like the table in
+the "update order" section above.</p></aside>
+<aside class="callout warn"><p class="label">Watch out</p><p><b>Everything is on the main thread.</b> JavaScript, HUD layout and Three.js's draw-call preparation all share one CPU
+thread with the browser's own work. A long synchronous task anywhere (a big JSON parse, a heavy loop) delays the next frame. That's why the performance
+pass moved texture decoding off-thread (<code>createImageBitmap</code>) and pre-compiled shaders during the menu.</p></aside>
+<aside class="callout note"><p class="label">Note</p><p>Three.js also offers <code>renderer.setAnimationLoop(fn)</code>, a wrapper around requestAnimationFrame that's required for
+WebXR (VR/AR). This game calls requestAnimationFrame directly, which is equivalent for a normal screen.</p></aside>
+
+<h2 id="recap">Recap</h2>
+<ul>
+  <li><code>_animate</code> runs once per screen refresh via <code>requestAnimationFrame</code>, bound to the game with <code>bind(this)</code>.</li>
+  <li>It computes <b>delta time</b> in seconds, capped at 0.05 s, and passes it to every update.</li>
+  <li>Branches by mode: paused/game-over draw once; menu shows a showcase; playing runs the systems in a careful order, then the HUD, then <code>render</code>.</li>
+  <li>Use rate × dt for movement, <code>timer -= dt</code> for countdowns, <code>Math.pow(base, dt)</code> / <code>1 - Math.exp(-k·dt)</code> for decay and smoothing.</li>
+  <li>The 50 ms clamp trades slow-motion on hitches for not teleporting through things.</li>
+</ul>
+<p><b>Where to look next:</b> the first system in the update order is the player: <a href="04-player-flight-and-camera.html">Player Flight &amp; Camera</a>.
+If quaternions or <code>applyQuaternion</code> look mysterious there, keep the <a href="3d-math-primer.html">3D Math Primer</a> open alongside.</p>
+
+</div>
+<div class="complete-row"><button type="button" class="mark-complete" data-slug="03-game-loop">Mark this page complete</button></div>
+<nav class="pager"><a class="prev" href="3d-math-primer.html"><small>Previous</small>3D Math Primer</a><a class="next" href="04-player-flight-and-camera.html"><small>Next</small>Player Flight &amp; Camera</a></nav>
+<footer class="foot">Built for the <em>star-wars-starfighter</em> codebase at commit <code>ea323e5</code>. Line numbers refer to that commit.</footer>
+</article>
+</main>
+</div>
+<script>(function () {
+  'use strict';
+  var PROGRESS_KEY = 'swsf-learn-progress-v1';
+  var THEME_KEY = 'swsf-learn-theme';
+  var root = document.documentElement;
+  // window.Academy (theme(), onTheme(), css()) is defined in <head> so inline page scripts can use it immediately
+  var themeListeners = window.Academy._listeners;
+
+  // ---------- theme ----------
+  function currentTheme() {
+    if (root.dataset.theme) return root.dataset.theme;
+    return window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  }
+  function setTheme(t) {
+    root.dataset.theme = t;
+    try { localStorage.setItem(THEME_KEY, t); } catch (e) {}
+    themeListeners.forEach(function (cb) { try { cb(t); } catch (e) {} });
+  }
+  document.querySelector('.theme-toggle').addEventListener('click', function () {
+    setTheme(currentTheme() === 'dark' ? 'light' : 'dark');
+  });
+  if (window.matchMedia) {
+    matchMedia('(prefers-color-scheme: dark)').addEventListener('change', function () {
+      if (!root.dataset.theme) themeListeners.forEach(function (cb) { cb(currentTheme()); });
+    });
+  }
+
+  // ---------- sidebar (small screens) ----------
+  var sbBtn = document.querySelector('.sb-toggle');
+  sbBtn.addEventListener('click', function () {
+    var open = document.body.classList.toggle('sb-open');
+    sbBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+  });
+  document.querySelector('.sidebar').addEventListener('click', function (e) {
+    if (e.target.closest('a')) document.body.classList.remove('sb-open');
+  });
+
+  // ---------- progress ----------
+  function loadProgress() {
+    try { return JSON.parse(localStorage.getItem(PROGRESS_KEY)) || {}; } catch (e) { return {}; }
+  }
+  function saveProgress(p) {
+    try { localStorage.setItem(PROGRESS_KEY, JSON.stringify(p)); } catch (e) {}
+    renderProgress();
+  }
+  function renderProgress() {
+    var p = loadProgress();
+    var n = 0;
+    Object.keys(p).forEach(function (k) { if (p[k]) n++; });
+    var pill = document.querySelector('.pp-n');
+    if (pill) pill.textContent = n;
+    document.querySelectorAll('.sidebar a[data-slug]').forEach(function (a) {
+      a.classList.toggle('done', !!p[a.dataset.slug]);
+    });
+    document.querySelectorAll('input[data-progress]').forEach(function (cb) {
+      cb.checked = !!p[cb.dataset.progress];
+      var card = cb.closest('.lesson-card');
+      if (card) card.classList.toggle('done', cb.checked);
+    });
+    document.querySelectorAll('.mark-complete').forEach(function (b) {
+      var done = !!p[b.dataset.slug];
+      b.classList.toggle('done', done);
+      b.textContent = done ? '✓ Completed (click to undo)' : 'Mark this page complete';
+    });
+  }
+  document.addEventListener('change', function (e) {
+    var cb = e.target.closest('input[data-progress]');
+    if (!cb) return;
+    var p = loadProgress();
+    p[cb.dataset.progress] = cb.checked;
+    saveProgress(p);
+  });
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest('.mark-complete');
+    if (!b) return;
+    var p = loadProgress();
+    p[b.dataset.slug] = !p[b.dataset.slug];
+    saveProgress(p);
+  });
+  var resetBtn = document.getElementById('reset-progress');
+  if (resetBtn) resetBtn.addEventListener('click', function () {
+    if (confirm('Clear all progress ticks?')) saveProgress({});
+  });
+  renderProgress();
+
+  // ---------- copy buttons ----------
+  document.addEventListener('click', function (e) {
+    var btn = e.target.closest('.copy');
+    if (!btn) return;
+    var fig = btn.closest('.codeblock');
+    var text = Array.prototype.map.call(fig.querySelectorAll('.line:not(.more) .src'), function (s) { return s.textContent; }).join('\n');
+    var done = function () { btn.textContent = 'Copied'; setTimeout(function () { btn.textContent = 'Copy'; }, 1200); };
+    if (navigator.clipboard) navigator.clipboard.writeText(text).then(done, function () {});
+    else { var ta = document.createElement('textarea'); ta.value = text; document.body.appendChild(ta); ta.select(); document.execCommand('copy'); ta.remove(); done(); }
+  });
+
+  // ---------- line badges: hover/click highlights the referenced line ----------
+  function linesFor(el) {
+    return document.querySelectorAll('.codeblock .line[data-file="' + el.dataset.file + '"][data-n="' + el.dataset.n + '"]');
+  }
+  document.addEventListener('mouseover', function (e) {
+    var b = e.target.closest('.lnref, a.ref');
+    if (b) linesFor(b).forEach(function (l) { l.classList.add('flash'); });
+  });
+  document.addEventListener('mouseout', function (e) {
+    var b = e.target.closest('.lnref, a.ref');
+    if (b) linesFor(b).forEach(function (l) { l.classList.remove('flash'); });
+  });
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest('.lnref');
+    if (!b) return;
+    var l = linesFor(b)[0];
+    if (l) l.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  });
+
+  // ---------- quizzes ----------
+  document.querySelectorAll('.quiz-q').forEach(function (q, qi) {
+    var correct = parseInt(q.dataset.correct, 10);
+    var items = q.querySelectorAll('.choices > li');
+    items.forEach(function (li, i) {
+      var btn = document.createElement('button');
+      btn.type = 'button';
+      btn.innerHTML = '<b>' + String.fromCharCode(65 + i) + '.</b> ' + li.innerHTML;
+      li.innerHTML = '';
+      li.appendChild(btn);
+      btn.addEventListener('click', function () {
+        if (q.classList.contains('answered')) return;
+        q.classList.add('answered');
+        q.dataset.result = i === correct ? 'right' : 'wrong';
+        btn.classList.add(i === correct ? 'correct' : 'wrong');
+        items[correct].querySelector('button').classList.add('correct');
+        q.querySelectorAll('.choices button').forEach(function (b) { b.disabled = true; });
+        updateScore(q.closest('.quiz'));
+      });
+    });
+  });
+  function updateScore(section) {
+    if (!section) return;
+    var qs = section.querySelectorAll('.quiz-q');
+    var answered = section.querySelectorAll('.quiz-q.answered');
+    var right = section.querySelectorAll('.quiz-q[data-result="right"]');
+    var out = section.querySelector('.quiz-score');
+    if (out) out.textContent = answered.length ? 'Score: ' + right.length + ' / ' + qs.length + (answered.length < qs.length ? ' (' + (qs.length - answered.length) + ' to go)' : '') : '';
+    if (answered.length === qs.length && out && !section.querySelector('.reset')) {
+      var r = document.createElement('button');
+      r.className = 'reset';
+      r.type = 'button';
+      r.textContent = 'Try again';
+      r.addEventListener('click', function () {
+        section.querySelectorAll('.quiz-q').forEach(function (q) {
+          q.classList.remove('answered');
+          delete q.dataset.result;
+          q.querySelectorAll('.choices button').forEach(function (b) { b.disabled = false; b.classList.remove('correct', 'wrong'); });
+        });
+        r.remove();
+        out.textContent = '';
+      });
+      out.after(r);
+    }
+  }
+
+  // ---------- live three.js demos ----------
+  var THREE_URL = 'https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js';
+  var ADDONS_URL = 'https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/';
+  document.querySelectorAll('.demo').forEach(function (demo, di) {
+    var src = demo.querySelector('textarea.demo-code');
+    if (!src) return;
+    var original = src.value.replace(/^\n/, '');
+    src.value = original;
+    var title = demo.dataset.title || 'Live demo';
+    var height = parseInt(demo.dataset.height || '320', 10);
+    var bar = document.createElement('div');
+    bar.className = 'demo-bar';
+    bar.innerHTML = '<span class="demo-title">▶ ' + title + '</span><span class="spacer"></span><span class="demo-note">Edit the code, then Run</span>';
+    var run = document.createElement('button'); run.type = 'button'; run.textContent = 'Run ▶';
+    var reset = document.createElement('button'); reset.type = 'button'; reset.textContent = 'Reset';
+    bar.appendChild(run); bar.appendChild(reset);
+    var body = document.createElement('div'); body.className = 'demo-body';
+    var frame = document.createElement('iframe');
+    frame.title = title;
+    frame.setAttribute('sandbox', 'allow-scripts');
+    frame.style.height = height + 'px';
+    src.style.height = height + 'px';
+    var errBox = document.createElement('div'); errBox.className = 'demo-err';
+    src.parentNode.insertBefore(body, src);
+    body.appendChild(src); body.appendChild(frame);
+    demo.insertBefore(bar, body);
+    demo.appendChild(errBox);
+    src.addEventListener('keydown', function (e) {
+      if (e.key === 'Tab') { e.preventDefault(); var s = src.selectionStart; src.setRangeText('  ', s, src.selectionEnd, 'end'); }
+      if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); go(); }
+    });
+    var id = 'demo' + di;
+    function go() {
+      errBox.classList.remove('show');
+      var code = src.value.replace(/<\/script/gi, '<\\/script');
+      frame.srcdoc = '<!doctype html><html><head><meta charset="utf-8"><style>html,body{margin:0;height:100%;overflow:hidden;background:#05070d;color:#cfe3ff;font:13px system-ui}</style>' +
+        '<script type="importmap">{"imports":{"three":"' + THREE_URL + '","three/addons/":"' + ADDONS_URL + '"}}<\/script>' +
+        '<script>function __r(m){parent.postMessage({demo:"' + id + '",error:String(m)},"*")}window.addEventListener("error",function(e){__r(e.message||"Script error (check the CDN / your internet connection)")});window.addEventListener("unhandledrejection",function(e){__r(e.reason&&e.reason.message||e.reason)});<\/script>' +
+        '</head><body><script type="module">\n' + code + '\n<\/script></body></html>';
+    }
+    window.addEventListener('message', function (e) {
+      if (e.data && e.data.demo === id && e.data.error) { errBox.textContent = '⚠ ' + e.data.error; errBox.classList.add('show'); }
+    });
+    run.addEventListener('click', go);
+    reset.addEventListener('click', function () { src.value = original; go(); });
+    // run when scrolled into view (saves work for pages with many demos)
+    if ('IntersectionObserver' in window) {
+      var io = new IntersectionObserver(function (entries) {
+        entries.forEach(function (en) { if (en.isIntersecting) { go(); io.disconnect(); } });
+      }, { rootMargin: '200px' });
+      io.observe(demo);
+    } else go();
+  });
+
+  // ---------- glossary filter ----------
+  var gf = document.getElementById('gfilter');
+  if (gf) gf.addEventListener('input', function () {
+    var q = gf.value.trim().toLowerCase();
+    document.querySelectorAll('.gentry').forEach(function (g) { g.style.display = !q || g.textContent.toLowerCase().indexOf(q) >= 0 ? '' : 'none'; });
+    document.querySelectorAll('h3.letter').forEach(function (h) { h.style.display = q ? 'none' : ''; });
+  });
+})();
+</script>
+
+</body>
+</html>

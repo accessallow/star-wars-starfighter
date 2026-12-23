@@ -1,0 +1,60 @@
+<div class="quiz-q" data-correct="2">
+  <p class="prompt">Which line actually starts the game's JavaScript?</p>
+  <ul class="choices">
+    <li>The <code>&lt;link rel="modulepreload"&gt;</code> tags in the <code>&lt;head&gt;</code></li>
+    <li>The import map</li>
+    <li><code>&lt;script type="module" src="./src/main.js"&gt;</code> at the bottom of <code>index.html</code></li>
+    <li><code>server.py</code></li>
+  </ul>
+  <div class="explain"><code>main.js</code> is the entry point: it creates <code>new StarfighterGame(canvas)</code>. Modulepreload only <em>downloads</em> files early, and the import map only tells the browser where <code>'three'</code> lives. <code>server.py</code> just serves files.</div>
+</div>
+<div class="quiz-q" data-correct="0">
+  <p class="prompt">What does the import map in <code>index.html</code> do?</p>
+  <ul class="choices">
+    <li>Maps the bare name <code>'three'</code> to the file <code>./vendor/three/three.module.min.js</code></li>
+    <li>Bundles all <code>src/</code> files into one</li>
+    <li>Lists which images to preload</li>
+    <li>Decides which page (game or simulator) to open</li>
+  </ul>
+  <div class="explain">Without it, <code>import * as THREE from 'three'</code> would fail in the browser, which doesn't know where a bare module name points.</div>
+</div>
+<div class="quiz-q" data-correct="3">
+  <p class="prompt">Where does most of the game's state (score, shields, the list of enemies…) live?</p>
+  <ul class="choices">
+    <li>In a separate <code>store.js</code> module</li>
+    <li>In <code>localStorage</code></li>
+    <li>In the HTML elements of the HUD</li>
+    <li>In fields of the single <code>StarfighterGame</code> object (<code>this.score</code>, <code>this.enemies</code>…)</li>
+  </ul>
+  <div class="explain">One object owns nearly everything. localStorage only keeps the high score and settings between visits; the HUD just displays values it's given each frame.</div>
+</div>
+<div class="quiz-q" data-correct="1">
+  <p class="prompt">In the module dependency graph, which statement is true?</p>
+  <ul class="choices">
+    <li><code>fx.js</code> imports <code>game.js</code> so effects can read the score</li>
+    <li>Low-level modules like <code>fx.js</code> and <code>models.js</code> never import <code>game.js</code>, so they can be reused (the simulator does)</li>
+    <li>Every module imports every other module</li>
+    <li><code>main.js</code> is imported by <code>game.js</code></li>
+  </ul>
+  <div class="explain">Dependencies flow one way: game → helpers. That's why <code>simulator.js</code> can reuse environment, HUD, models and effects.</div>
+</div>
+<div class="quiz-q" data-correct="2">
+  <p class="prompt">Why was storing <code>this._tmpVec</code> as an enemy bolt's velocity a bug?</p>
+  <ul class="choices">
+    <li><code>_tmpVec</code> is read-only</li>
+    <li>Vectors can't be stored in arrays</li>
+    <li>It's one shared object that other code overwrites every frame, so every bolt's velocity kept changing</li>
+    <li>It made the game run out of memory</li>
+  </ul>
+  <div class="explain">Objects are shared by reference. A scratch vector is meant to be used and forgotten within one function; keeping it means sharing it with everyone else who uses it. The fix is to store a copy: <code>dir.clone()</code>.</div>
+</div>
+<div class="quiz-q" data-correct="0">
+  <p class="prompt">What happens on each frame, in order?</p>
+  <ul class="choices">
+    <li>Compute delta time → update systems → update HUD → render</li>
+    <li>Render → read input → update systems</li>
+    <li>Update HUD → render → compute delta time</li>
+    <li>Load assets → render → update</li>
+  </ul>
+  <div class="explain">Update everything first (so the frame shows a consistent "now"), then hand a summary to the HUD, then draw.</div>
+</div>

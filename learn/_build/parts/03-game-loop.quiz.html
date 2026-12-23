@@ -1,0 +1,70 @@
+<div class="quiz-q" data-correct="1">
+  <p class="prompt">What is <code>dt</code> inside <code>_animate</code>?</p>
+  <ul class="choices">
+    <li>The number of frames drawn so far</li>
+    <li>Seconds since the previous frame, capped at 0.05</li>
+    <li>Milliseconds since the page loaded</li>
+    <li>The target frame rate</li>
+  </ul>
+  <div class="explain"><code>(now - this._lastTime) / 1000</code> converts milliseconds to seconds, and <code>Math.min(0.05, …)</code> caps it.</div>
+</div>
+<div class="quiz-q" data-correct="3">
+  <p class="prompt">Why does the constructor do <code>this._animate = this._animate.bind(this)</code>?</p>
+  <ul class="choices">
+    <li>To make the loop run faster</li>
+    <li>To copy the function so it can be garbage-collected</li>
+    <li>Because <code>requestAnimationFrame</code> only accepts arrow functions</li>
+    <li>So that <code>this</code> still means the game when the browser calls the function later</li>
+  </ul>
+  <div class="explain">A method passed as a plain callback loses its <code>this</code>. <code>bind</code> returns a function with <code>this</code> fixed to the game object.</div>
+</div>
+<div class="quiz-q" data-correct="0">
+  <p class="prompt">A device can only render 15 FPS (about 67 ms per frame). What happens in this game?</p>
+  <ul class="choices">
+    <li>The game runs in slight slow motion, because dt is capped at 0.05 s per frame</li>
+    <li>Ships move 4× faster to compensate</li>
+    <li>The game pauses itself</li>
+    <li>Nothing: dt makes it run exactly at real speed</li>
+  </ul>
+  <div class="explain">Each frame simulates at most 50 ms while 67 ms really passed, so the world runs at ~75% speed. The trade-off avoids teleporting through objects after hitches.</div>
+</div>
+<div class="quiz-q" data-correct="2">
+  <p class="prompt">Why is <code>_updateCamera</code> called after the player, enemies and projectiles?</p>
+  <ul class="choices">
+    <li>Because cameras are slow to update</li>
+    <li>It doesn't matter where it's called</li>
+    <li>So the camera follows the ship's final position for this frame, with no one-frame lag</li>
+    <li>Because the HUD needs it to be first</li>
+  </ul>
+  <div class="explain">Update order matters: anything that depends on the final positions of this frame (camera, HUD projection) must come after the things that move.</div>
+</div>
+<div class="quiz-q" data-correct="1">
+  <p class="prompt">Which smoothing formula behaves the same at 30 FPS and 144 FPS?</p>
+  <ul class="choices">
+    <li><code>value.lerp(target, 0.1)</code> every frame</li>
+    <li><code>value.lerp(target, 1 - Math.exp(-30 * dt))</code></li>
+    <li><code>value.lerp(target, dt * 24)</code></li>
+    <li><code>value = target</code> every 10th frame</li>
+  </ul>
+  <div class="explain">An exponential factor composes correctly: two half-steps equal one whole step. A fixed factor depends on how many frames you get; <code>dt * 24</code> only approximates it and caused the old camera jitter.</div>
+</div>
+<div class="quiz-q" data-correct="3">
+  <p class="prompt">What does the loop do while the game is paused?</p>
+  <ul class="choices">
+    <li>Stops calling requestAnimationFrame</li>
+    <li>Keeps updating enemies but not the player</li>
+    <li>Renders every frame at full cost</li>
+    <li>Keeps the loop alive but draws the frozen scene only once (<code>_staticRendered</code>), then returns early</li>
+  </ul>
+  <div class="explain">Cheap pausing: the loop still ticks (so resuming is instant) but does almost no work.</div>
+</div>
+<div class="quiz-q" data-correct="0">
+  <p class="prompt">Why use <code>requestAnimationFrame</code> instead of <code>setInterval(update, 16)</code>?</p>
+  <ul class="choices">
+    <li>It syncs with the display refresh and pauses in hidden tabs</li>
+    <li>It runs on the GPU</li>
+    <li>It guarantees exactly 60 FPS on every device</li>
+    <li>setInterval can't call methods</li>
+  </ul>
+  <div class="explain">rAF fires right before each repaint (60, 120, 144 Hz…) and is throttled in background tabs. Nothing guarantees a frame rate; that's why dt exists.</div>
+</div>

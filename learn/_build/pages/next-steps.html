@@ -1,0 +1,77 @@
+<!--
+title: Next Steps
+subtitle: What to learn after this course, concrete improvements for your game (ordered by value), and the best official resources.
+minutes: 15
+-->
+<h2>Where you are now</h2>
+<p>If you've worked through the lessons, you can read every part of your game: the loop, flight and camera, input, AI, collisions,
+procedural models, the sky, effects, HUD, audio, game flow, performance and the editor. That's the core toolkit of a real-time game developer.
+The next step is to <em>change</em> things with confidence, which mostly means making the code easier to change.</p>
+
+<h2>Improvements for your game</h2>
+<p>Ordered roughly from "most valuable per hour" to "big projects". Each links to the lesson where the problem is explained.</p>
+<table>
+  <thead><tr><th>#</th><th>Improvement</th><th>Why</th><th>Effort</th></tr></thead>
+  <tbody>
+    <tr><td>1</td><td><b>Name the magic numbers.</b> Move tuning values (speeds, fire rates, damage, camera distances) into one <code>config.js</code> object.</td><td>Balancing the game becomes editing one file; intent becomes readable. (<a href="00-big-picture.html">00</a>, <a href="06-enemies-and-ai.html">06</a>)</td><td>Small</td></tr>
+    <tr><td>2</td><td><b>Split the god class.</b> Move systems out of <code>game.js</code> one at a time: <code>powerups.js</code>, <code>weapons.js</code>, <code>enemies.js</code>, <code>camera.js</code>, each with <code>update(game, dt)</code>.</td><td>Smaller files, fewer merge conflicts, easier testing. (<a href="exercises.html">exercise</a>)</td><td>Medium</td></tr>
+    <tr><td>3</td><td><b>Share code between game and simulator.</b> After step 2, make <code>simulator.js</code> import the same modules instead of its own copies.</td><td>Fixes and features reach both apps. (<a href="15-world-simulator.html">15</a>)</td><td>Medium</td></tr>
+    <tr><td>4</td><td><b>Add tests for pure functions.</b> Collision helpers (<code>_distSqPointToSegment</code>, <code>_raySphereIntersect</code>), the quality-tier detection, the wave plans. Use <a href="https://vitest.dev/" target="_blank" rel="noopener">Vitest</a>.</td><td>Refactors (steps 2–3) become safe. (<a href="07-weapons-and-collisions.html">07</a>)</td><td>Small</td></tr>
+    <tr><td>5</td><td><b>Cache-bust deployments.</b> Add a version query to module URLs (<code>main.js?v=…</code>) or adopt a bundler (step 9).</td><td>Players never get a mix of old and new files after an update. (<a href="14-performance.html">14</a>)</td><td>Small</td></tr>
+    <tr><td>6</td><td><b>Gamepad and touch controls.</b> The <a href="https://developer.mozilla.org/en-US/docs/Web/API/Gamepad_API" target="_blank" rel="noopener">Gamepad API</a> is polled each frame, which fits the existing input model; add on-screen sticks for phones.</td><td>Many more people can play. (<a href="05-input-and-controls.html">05</a>)</td><td>Medium</td></tr>
+    <tr><td>7</td><td><b>Settings menu.</b> Volume sliders, mouse sensitivity, invert-Y, key rebinding, quality: all saved to localStorage.</td><td>Accessibility and comfort. (<a href="05-input-and-controls.html">05</a>, <a href="12-audio.html">12</a>)</td><td>Medium</td></tr>
+    <tr><td>8</td><td><b>Bloom post-processing</b> for lasers, engines and explosions (<code>EffectComposer</code> + <code>UnrealBloomPass</code>), enabled on the HIGH tier only.</td><td>The single biggest visual upgrade for a space game. (<a href="10-visual-effects.html">10</a>, <a href="14-performance.html">14</a>)</td><td>Medium</td></tr>
+    <tr><td>9</td><td><b>Adopt Vite</b> (dev server with hot reload + production bundle). Optionally TypeScript.</td><td>Instant reloads while editing, hashed file names, type checking catches the <code>this</code>/reference bugs earlier. (<a href="01-web-and-js-foundations.html">01</a>)</td><td>Medium</td></tr>
+    <tr><td>10</td><td><b>Spatial partitioning</b> (a uniform grid) for collision checks, if you add many more entities.</td><td>Turns "everything vs everything" loops into near-linear time. (<a href="07-weapons-and-collisions.html">07</a>)</td><td>Medium</td></tr>
+    <tr><td>11</td><td><b>Real 3D models</b> (glTF via <code>GLTFLoader</code>) for hero ships, keeping procedural ones as fallbacks.</td><td>Artist-made detail; learn the asset pipeline. (<a href="08-procedural-models.html">08</a>)</td><td>Large</td></tr>
+    <tr><td>12</td><td><b>An entity/component architecture</b>, or at least classes per entity type, with a common <code>update/damage/destroy</code> interface.</td><td>Adding a new enemy or weapon becomes adding one file. (<a href="00-big-picture.html">00</a>)</td><td>Large</td></tr>
+    <tr><td>13</td><td><b>Missions and progression</b>: objectives (escort, defend, destroy a capital ship), unlockable upgrades, a campaign map.</td><td>Turns a wave shooter into a game people return to. (<a href="13-game-flow-and-levels.html">13</a>)</td><td>Large</td></tr>
+  </tbody>
+</table>
+<aside class="callout key"><p>Do refactors as many small, behaviour-preserving steps, testing the game after each one, ideally with tests (#4) in place first.
+One giant "rewrite everything" commit is how working games get broken.</p></aside>
+
+<h2>What to learn next</h2>
+<h3>Game programming</h3>
+<ul>
+  <li><b>Game Programming Patterns</b> by Robert Nystrom, free online: <a href="https://gameprogrammingpatterns.com/" target="_blank" rel="noopener">gameprogrammingpatterns.com</a>.
+  Read "Game Loop", "Update Method", "State", "Object Pool", "Component" and "Command" first: you've already seen all of them in this game.</li>
+  <li><b>Red Blob Games</b>: interactive articles on pathfinding, grids, hexagons and probability: <a href="https://www.redblobgames.com/" target="_blank" rel="noopener">redblobgames.com</a>.</li>
+  <li><b>Steering behaviours</b> (Craig Reynolds' classic paper, the root of the enemy AI): <a href="https://www.red3d.com/cwr/steer/" target="_blank" rel="noopener">red3d.com/cwr/steer</a>.</li>
+</ul>
+<h3>Three.js and graphics</h3>
+<ul>
+  <li><b>Three.js documentation</b> (every class, with live examples): <a href="https://threejs.org/docs/" target="_blank" rel="noopener">threejs.org/docs</a>.</li>
+  <li><b>Three.js manual</b> (step-by-step articles: fundamentals, scene graph, cameras, textures, optimising lots of objects): <a href="https://threejs.org/manual/" target="_blank" rel="noopener">threejs.org/manual</a>.</li>
+  <li><b>Three.js examples</b>: hundreds of runnable samples; check "instancing", "postprocessing unreal bloom" and "loader gltf": <a href="https://threejs.org/examples/" target="_blank" rel="noopener">threejs.org/examples</a>.</li>
+  <li><b>Discover three.js</b>, a free book with a clean project structure (a good model for splitting <code>game.js</code>): <a href="https://discoverthreejs.com/" target="_blank" rel="noopener">discoverthreejs.com</a>.</li>
+  <li><b>The Book of Shaders</b> (GLSL from zero; you'll understand the sky and bolt shaders): <a href="https://thebookofshaders.com/" target="_blank" rel="noopener">thebookofshaders.com</a>.</li>
+  <li><b>WebGL Fundamentals</b>: what Three.js does under the hood: <a href="https://webglfundamentals.org/" target="_blank" rel="noopener">webglfundamentals.org</a>.</li>
+</ul>
+<h3>The web platform (MDN)</h3>
+<ul>
+  <li><a href="https://developer.mozilla.org/en-US/docs/Web/JavaScript/Guide/Modules" target="_blank" rel="noopener">JavaScript modules</a> and
+  <a href="https://developer.mozilla.org/en-US/docs/Web/HTML/Element/script/type/importmap" target="_blank" rel="noopener">import maps</a></li>
+  <li><a href="https://developer.mozilla.org/en-US/docs/Web/API/Window/requestAnimationFrame" target="_blank" rel="noopener">requestAnimationFrame</a> and
+  <a href="https://developer.mozilla.org/en-US/docs/Games/Anatomy" target="_blank" rel="noopener">Anatomy of a video game</a> (MDN's game-loop article)</li>
+  <li><a href="https://developer.mozilla.org/en-US/docs/Web/API/Web_Audio_API" target="_blank" rel="noopener">Web Audio API</a> and its
+  <a href="https://developer.mozilla.org/en-US/docs/Web/API/Web_Audio_API/Best_practices" target="_blank" rel="noopener">best practices</a></li>
+  <li><a href="https://developer.mozilla.org/en-US/docs/Web/API/Pointer_Lock_API" target="_blank" rel="noopener">Pointer Lock API</a> and
+  <a href="https://developer.mozilla.org/en-US/docs/Web/API/Gamepad_API/Using_the_Gamepad_API" target="_blank" rel="noopener">Using the Gamepad API</a></li>
+  <li><a href="https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API/Tutorial" target="_blank" rel="noopener">Canvas tutorial</a> (the radar and HUD rulers)</li>
+</ul>
+<h3>Performance</h3>
+<ul>
+  <li><a href="https://developer.chrome.com/docs/devtools/performance" target="_blank" rel="noopener">Chrome DevTools: analyse runtime performance</a>: the tool used for every measurement in <a href="14-performance.html">lesson 14</a>.</li>
+  <li>Three.js manual: <a href="https://threejs.org/manual/#en/optimize-lots-of-objects" target="_blank" rel="noopener">Optimize lots of objects</a> (instancing and merging, exactly what this game does).</li>
+</ul>
+
+<h2>A suggested 4-week plan</h2>
+<ol class="path-steps">
+  <li><b>Week 1: understand.</b> Finish the lessons and quizzes. Do every easy exercise.</li>
+  <li><b>Week 2: change.</b> Do the medium exercises. Add a settings menu (improvement #7). Read Game Programming Patterns' "Game Loop" and "State" chapters.</li>
+  <li><b>Week 3: restructure.</b> Add Vitest with a few tests (#4), then extract two systems from <code>game.js</code> (#2). Keep the game working after every commit.</li>
+  <li><b>Week 4: make it yours.</b> Pick one hard exercise or a big feature (bloom, gamepad, a boss wave, a new ship) and ship it to GitHub Pages.</li>
+</ol>
+<p>Come back to the <a href="glossary.html">glossary</a> whenever a term feels fuzzy, and re-read a system's lesson right before you change that system.
+Good luck, pilot. 🚀</p>

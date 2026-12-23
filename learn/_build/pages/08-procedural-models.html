@@ -1,0 +1,374 @@
+<!--
+title: Procedural Models
+subtitle: How every ship, pickup and galaxy in the game is built from code — boxes, cylinders and canvas paint — with no 3D model files at all.
+minutes: 40
+-->
+<h2>What this system does</h2>
+<p>Open the game's <code>assets/</code> folder and look for a 3D model: a <code>.glb</code>, <code>.gltf</code>, <code>.obj</code> or <code>.fbx</code>. You won't find one. The X-Wing, the four kinds of TIE, the power-ups and the spiral galaxies are all made by JavaScript in
+<code>src/models.js</code> while the game starts. The code stacks simple shapes such as boxes, cylinders, cones and spheres, moves and rotates each one into place, and paints the hull texture onto an off-screen <code>&lt;canvas&gt;</code>. This is called
+<a class="term" href="glossary.html#procedural-generation">procedural generation</a>: the model is a <em>recipe</em> run by code, not a <em>file</em> loaded from disk.</p>
+
+<aside class="callout analogy"><p>Think of a <b>LEGO instruction booklet</b> versus a <b>sculpted statue</b>. A 3D artist using Blender makes a statue: every vertex is placed by hand and saved to a file. <code>models.js</code> is an instruction booklet: "take a grey 0.14 × 0.22 × 3.15 brick, put it 0.56 to the right…". Anyone with the booklet (the code) can rebuild the ship. You can change a step and rebuild it instantly, but nobody will ever <em>sculpt</em> a smooth curved surface with it.</p></aside>
+
+<p>This lesson covers four things:</p>
+<ol>
+  <li><b>Building blocks:</b> <a class="term" href="glossary.html#primitive">primitives</a>, groups and the transform hierarchy.</li>
+  <li><b>Looks:</b> the shared material table and textures painted on a canvas.</li>
+  <li><b>Moving parts:</b> the S-foil wings that open on <a class="term" href="glossary.html#pivot">pivots</a>, plus the <code>userData</code> "hooks" that game code uses to light the guns.</li>
+  <li><b>Performance:</b> merging ~107 meshes into 42 draw calls, and why every TIE of a kind shares one set of geometry.</li>
+</ol>
+
+<h2>How it connects</h2>
+<figure class="diagram"><pre class="mermaid">
+flowchart LR
+  subgraph models["src/models.js"]
+    MAT["MAT table (shared materials)"]
+    XA["getXWingAssets()"]
+    XW["createXWing()"]
+    TIE["createTieShip(variant)"]
+    TPL["buildTieTemplate + wing helpers"]
+    PU["createPowerupMesh(type)"]
+    SKY["createSpiralGalaxy / sky domes"]
+  end
+  FX["fx.js mergeStaticMeshes()"]
+  GAME["game.js StarfighterGame"]
+  SIM["simulator.js"]
+  ENV["environment.js"]
+  XA --> XW
+  MAT --> TPL
+  TPL --> TIE
+  XW --> FX
+  TIE --> FX
+  XW --> GAME
+  TIE --> GAME
+  PU --> GAME
+  XW --> SIM
+  TIE --> SIM
+  SKY --> ENV
+</pre><figcaption>Who builds what, and who uses it. <code>models.js</code> only builds objects. It never moves them each frame; <code>game.js</code> does that.</figcaption></figure>
+
+<p>The game calls these factories at a few clear moments:</p>
+<ul>
+  <li><b>Start-up:</b> the <code>StarfighterGame</code> constructor calls <code>createXWing</code> once for the player ({{ref:src/game.js|find=this.playerModel = createXWing(}}).</li>
+  <li><b>Under the menu:</b> <code>_prewarmShaders</code> builds one TIE of every variant and every power-up, off-screen, so their shaders compile before you start playing ({{ref:src/game.js|find=for (const v of ['fighter', 'interceptor', 'bomber', 'vader']) warm.add(createTieShip(v));}}).</li>
+  <li><b>Every wave:</b> <code>_spawnWave</code> calls <code>createTieShip(variant)</code> for each enemy ({{ref:src/game.js|find=const mesh = createTieShip(variant);}}).</li>
+  <li><b>Kills:</b> a destroyed enemy may drop a power-up built by <code>createPowerupMesh</code> ({{ref:src/game.js|find=const mesh = createPowerupMesh(type);}}).</li>
+</ul>
+<p>The sky domes and galaxies at the end of <code>models.js</code> belong to the environment, so they are covered in <a href="09-environment-and-sky.html">Environment &amp; Sky</a>.</p>
+
+<h2>The building blocks: primitives, groups and transforms</h2>
+<p>A <a class="term" href="glossary.html#primitive">primitive</a> is a ready-made <a class="term" href="glossary.html#geometry">geometry</a> that Three.js can generate from a few numbers. The ship code uses these:</p>
+<table>
+  <thead><tr><th>Three.js geometry</th><th>Arguments (simplified)</th><th>Used for</th></tr></thead>
+  <tbody>
+    <tr><td><code>BoxGeometry</code></td><td>width, height, depth</td><td>stripes, struts, chines, TIE wing panels</td></tr>
+    <tr><td><code>CylinderGeometry</code></td><td>top radius, bottom radius, height, radial segments</td><td>nose (6 sides = faceted), engines, cannons, the TIE wing pylon</td></tr>
+    <tr><td><code>ConeGeometry</code></td><td>radius, height, segments</td><td>nose tip, engine plumes, power-up spires</td></tr>
+    <tr><td><code>SphereGeometry</code></td><td>radius, width segs, height segs (+ optional slice angles)</td><td>TIE cockpit ball, R2-D2's dome (a partial sphere)</td></tr>
+    <tr><td><code>TorusGeometry</code></td><td>radius, tube, segments</td><td>intake cowls, the TIE's red viewport rim, the hex wing rim (6 segments = hexagon)</td></tr>
+    <tr><td><code>ExtrudeGeometry</code></td><td>a 2D <code>Shape</code> + depth and bevel</td><td>the X-Wing's fuselage, canopy and S-foil blades</td></tr>
+  </tbody>
+</table>
+
+<p>A <a class="term" href="glossary.html#mesh">mesh</a> is one geometry plus one <a class="term" href="glossary.html#material">material</a>. A <code>THREE.Group</code> is an invisible container. Put meshes inside a group and moving, rotating or scaling the group carries all of them along. That is the <a class="term" href="glossary.html#scene-graph">scene graph</a>. The X-Wing's tree looks like this:</p>
+<figure class="diagram"><pre class="mermaid">
+flowchart TD
+  R["root (Group) — moved by playerRoot"] --> B["body, nose, stripes… (meshes)"]
+  R --> C["canopyGroup"]
+  R --> D["r2Group (R2-D2)"]
+  R --> P1["wing pivot ×4 (Group)"]
+  P1 --> W["blade, engine, cannon… (meshes)"]
+  P1 --> F["flameGroup (2 plume cones)"]
+  P1 --> M["muzzle (empty Object3D)"]
+  R --> L["boostLight (PointLight)"]
+</pre><figcaption>Every child's position is relative to its parent. That is why rotating one pivot swings a whole wing, engine and cannon together.</figcaption></figure>
+
+<aside class="callout key"><p>There are <b>two ways to move a shape</b>, and <code>models.js</code> uses both:</p>
+<ul>
+<li><b>Bake it into the geometry:</b> <code>noseGeo.rotateX(-Math.PI / 2)</code> rewrites the vertex positions once. The shape is now permanently "lying down".</li>
+<li><b>Set it on the object:</b> <code>nose.position.set(0, -0.02, -2.52)</code> stores a transform on the mesh, which the GPU applies every frame and which can be changed later.</li>
+</ul>
+<p>Use the first for "fix the orientation of a part", e.g. a cylinder stands up along +Y by default but a nose must point along −Z. Use the second for anything you want to animate.</p></aside>
+
+{{code:src/models.js|find=const noseGeo = new THREE.CylinderGeometry(0.13, 0.56, 4.25, 6);|after=5|title=The faceted nose: geometry-level rotate/scale, then object-level position}}
+<ol class="annot">
+  <li>{{ln:src/models.js|find=const noseGeo = new THREE.CylinderGeometry(0.13, 0.56, 4.25, 6);}} <b>A tapered cylinder with only 6 sides.</b> Top radius 0.13, bottom 0.56, length 4.25. With so few radial segments the nose looks like a cut gem with crisp facets, which suits the X-Wing.</li>
+  <li>{{ln:src/models.js|find=noseGeo.rotateX(-Math.PI / 2);}} <b>Lay it down.</b> The cylinder is built along +Y, and rotating −90° about X makes it point along −Z, the game's "forward" direction. <code>createXWing</code>'s comment says it outright: <em>Forward direction is -Z.</em></li>
+  <li>{{ln:src/models.js|find=noseGeo.scale(1.0, 0.78, 1.0);}} <b>Squash it vertically</b> to 78%, so the nose is wider than it is tall.</li>
+  <li>{{ln:src/models.js|find=nose.position.set(0, -0.02, -2.52);}} <b>Place it.</b> This is an object transform, relative to <code>root</code>.</li>
+</ol>
+
+<h3>Shapes from a 2D outline: ExtrudeGeometry</h3>
+<p>Boxes and cylinders can't make the X-Wing's eight-sided fuselage, so the code draws the cross-section as a 2D <code>THREE.Shape</code> (like drawing on paper) and <em>extrudes</em> it, pushing it out into 3D like dough through a cookie press.</p>
+{{code:src/models.js|find=const hullShape = new THREE.Shape();|after=20|hl=bodyGeo.translate(0, 0, -0.4);|title=The fuselage: an 8-sided outline pushed 3.55 units along Z}}
+<ol class="annot">
+  <li>{{ln:src/models.js|find=hullShape.moveTo(-0.31, 0.42);}} <b>Trace the outline</b> point by point (<code>moveTo</code>, then <code>lineTo</code>, then <code>closePath</code>), as you would on a 2D canvas.</li>
+  <li>{{ln:src/models.js|find=const bodyGeo = new THREE.ExtrudeGeometry(hullShape, {}} <b>Extrude</b> it 3.55 units deep with a small bevel (rounded edge), so highlights catch the edges.</li>
+  <li>{{ln:src/models.js|find=bodyGeo.translate(0, 0, -0.4);}} <b>Shift the vertices</b> so the body sits where the nose and engines expect it.</li>
+</ol>
+
+<h2>Materials: one shared table</h2>
+<p>At the top of <code>models.js</code> sits a plain object of ready-made materials, created once when the module loads:</p>
+{{code:src/models.js|find=const MAT = {|after=17|hl=tieHull: new THREE.MeshStandardMaterial({|title=The shared material table (excerpt)}}
+<p>A <code>MeshStandardMaterial</code> is Three.js's physically based material. <code>roughness</code> (0 = mirror, 1 = chalk) and <code>metalness</code> control how it reflects the sun. <code>emissive</code> is a colour the surface gives off even in shadow. Here it is a faint blue-grey, so TIEs stay readable against dark space.</p>
+<aside class="callout why"><p><b>Why share materials?</b> Every distinct material is a separate GPU state, and a separate <a class="term" href="glossary.html#shader">shader</a> program if its features differ. Twenty TIEs that all reference <code>MAT.tieHull</code> cost one material. Sharing also makes the <a href="#merging-107-meshes-into-42-draw-calls">merging trick</a> possible: meshes can only be combined if they use the <em>same</em> material.</p></aside>
+<aside class="callout warn"><p>Sharing cuts both ways. Write <code>MAT.tieHull.color.setHex(0xff0000)</code> to make one TIE flash red when hit and <b>every TIE in the game turns red</b>. To affect one ship you would need <code>material.clone()</code> for that ship, which costs an extra material.</p></aside>
+
+<h2>Painting the hull: canvas textures</h2>
+<p>A flat white X-Wing would look like a toy. Real Star Wars models have panel lines, rivets and soot. Instead of shipping image files, <code>getXWingAssets</code> paints those details with the browser's 2D canvas API, then hands the canvas to Three.js as a <a class="term" href="glossary.html#canvas-texture">CanvasTexture</a>.</p>
+{{code:src/models.js|find=let seed = 4219;|after=24|hl=seed = (seed * 16807) % 2147483647;|title=A seeded random generator, then an 8 × 8 grid of armour panels}}
+<ol class="annot">
+  <li>{{ln:src/models.js|find=let seed = 4219;}} <b>A seeded pseudo-random generator.</b> <code>Math.random()</code> would give a different pattern on every page load. This little formula (the classic "Park–Miller" generator: multiply by 16807, keep the remainder) gives the <em>same</em> sequence every time, so the ship always looks identical.</li>
+  <li>{{ln:src/models.js|find=const cols = 8;}} <b>8 × 8 panels</b> of 64 × 64 pixels on a 512 × 512 canvas.</li>
+  <li>{{ln:src/models.js|find=if (pick < 0.28) ctx.fillStyle = lightHex;}} <b>Tonal variation:</b> 28% of panels light, 28% dark, the rest the base colour. This breaks up the flat look.</li>
+  <li>{{ln:src/models.js|find=bCtx.fillStyle = pick < 0.45 ? '#8c8c8c' : '#767676';}} <b>A second canvas, the bump map,</b> is painted in greys at the same time. Mid-grey (<code>#808080</code>) means "flat"; darker seams read as grooves.</li>
+</ol>
+<p>After the panels come seams, a highlight bevel, corner rivets and 42 soot streaks. Then the canvases become textures:</p>
+{{code:src/models.js|find=const map = new THREE.CanvasTexture(diffCanvas);|after=11|title=Canvas → texture}}
+<ul>
+  <li><code>colorSpace = SRGBColorSpace</code> tells Three.js the canvas holds normal screen colours. The bump map has no colour space line because it holds <em>data</em> (heights), not colours.</li>
+  <li><code>RepeatWrapping</code> + <code>repeat.set(0.55, 0.55)</code> controls how the texture tiles across the surface. The UV coordinates of an <code>ExtrudeGeometry</code> come from the shape's own units, so the number was tuned by eye.</li>
+</ul>
+<p>Two textures are painted this way, white hull and dark gunmetal, and wrapped into materials:</p>
+{{code:src/models.js|find=hull: new THREE.MeshStandardMaterial({|before=1|after=14|title=Hull and gunmetal materials use the painted maps}}
+<p><a class="term" href="glossary.html#bump-map">Bump mapping</a> fakes small dents. The lighting maths pretends the surface is tilted wherever the grey value changes, so seams catch light without adding a single triangle. <code>bumpScale: 0.022</code> keeps the effect subtle.</p>
+<p>Note the first line of <code>getXWingAssets</code>: <code>if (_xwingAssets) return _xwingAssets;</code> ({{ref:src/models.js|find=if (_xwingAssets) return _xwingAssets;}}). The painting happens once, and every later call returns the cached result. This "lazy cache" pattern shows up all over the file.</p>
+
+<div class="demo" data-title="Paint a hull panel texture on a canvas" data-height="320"><textarea class="demo-code" spellcheck="false">
+import * as THREE from 'three';
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setSize(innerWidth, innerHeight);
+document.body.appendChild(renderer.domElement);
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(50, innerWidth / innerHeight, 0.1, 100);
+camera.position.set(0, 0.8, 3.2);
+camera.lookAt(0, 0, 0);
+scene.add(new THREE.AmbientLight(0x5577aa, 0.95));
+const sun = new THREE.DirectionalLight(0xfff5e0, 2.4);
+sun.position.set(3, 2, 2);
+scene.add(sun);
+
+// Same recipe as paintPanelTexture() in models.js (try other colours!)
+const BASE = '#dde2ea', LIGHT = '#e8ecf2', DARK = '#c8d0dc', REPEAT = 1;
+const size = 512, canvas = document.createElement('canvas');
+canvas.width = canvas.height = size;
+const ctx = canvas.getContext('2d');
+let seed = 4219; // change the seed: a different (but repeatable) pattern
+const rand = () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; };
+ctx.fillStyle = BASE; ctx.fillRect(0, 0, size, size);
+const cw = size / 8;
+for (let r = 0; r &lt; 8; r++) for (let c = 0; c &lt; 8; c++) {
+  const x = c * cw, y = r * cw, pick = rand();
+  ctx.fillStyle = pick &lt; 0.28 ? LIGHT : pick &lt; 0.56 ? DARK : BASE;
+  ctx.fillRect(x + 1, y + 1, cw - 2, cw - 2);
+  ctx.strokeStyle = 'rgba(26, 32, 42, 0.45)'; ctx.lineWidth = 1.5;
+  ctx.strokeRect(x + 0.5, y + 0.5, cw - 1, cw - 1);           // panel seam
+  ctx.fillStyle = 'rgba(40, 48, 60, 0.42)';
+  for (const [rx, ry] of [[6, 6], [cw - 6, 6], [6, cw - 6], [cw - 6, cw - 6]]) ctx.fillRect(x + rx, y + ry, 2, 2); // rivets
+}
+for (let i = 0; i &lt; 42; i++) {                                // soot streaks
+  ctx.fillStyle = `rgba(22, 26, 34, ${0.14 * (0.4 + rand() * 0.6)})`;
+  ctx.fillRect(rand() * size, rand() * size, 18 + rand() * 55, 2 + rand() * 5);
+}
+const map = new THREE.CanvasTexture(canvas);
+map.colorSpace = THREE.SRGBColorSpace;
+map.wrapS = map.wrapT = THREE.RepeatWrapping;
+map.repeat.set(REPEAT, REPEAT);
+
+const box = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.6, 1.6),
+  new THREE.MeshStandardMaterial({ map, roughness: 0.42, metalness: 0.34 }));
+scene.add(box);
+canvas.style.cssText = 'position:absolute;left:8px;top:8px;width:110px;border:1px solid #456';
+document.body.appendChild(canvas); // show the raw canvas too
+renderer.setAnimationLoop((t) => { box.rotation.y = t / 2500; renderer.render(scene, camera); });
+</textarea></div>
+<aside class="callout try"><p>In the demo, set <code>REPEAT = 0.55</code> (the game's value) and watch the panels get bigger. Then change <code>BASE</code> to <code>'#c92828'</code> for a red hull. In the real game the same change goes in the <code>paintPanelTexture('#dde2ea', …)</code> call at {{ref:src/models.js|find=const hullTex = paintPanelTexture(}}.</p></aside>
+
+<h2>Wing pivots: making the S-foils move</h2>
+<p>The X-Wing's four wings (S-foils) open into an "X" for attack and close for cruise. In code, each wing is built inside its own <code>Group</code> called a <a class="term" href="glossary.html#pivot">pivot</a>. The pivot sits at the wing's hinge, so rotating it swings the blade, engine, cannon and flame together, like a door on its hinge.</p>
+{{code:src/models.js|find=const wingConfigs = [|after=11|hl=pivot.userData.mergeBoundary = true|title=Four wing configurations and their pivot groups}}
+<ol class="annot">
+  <li>{{ln:src/models.js|find=const wingConfigs = [}} <b>Four configs</b> combining <code>sx</code> (right +1 / left −1) and <code>sy</code> (top +1 / bottom −1). The starting angle is <code>sx × sy × 0.27</code>: the top-right and bottom-left wings rotate one way, the other two the opposite way, which spreads them into an X.</li>
+  <li>{{ln:src/models.js|find=const pivot = new THREE.Group();}} <b>The hinge.</b> An empty group with nothing visible.</li>
+  <li>{{ln:src/models.js|find=pivot.userData.mergeBoundary = true;}} <b>"Don't weld me to the body."</b> A flag for the merge step (next section): this subtree moves, so it must be merged on its own.</li>
+  <li>{{ln:src/models.js|find=pivot.position.set(cfg.sx * 0.43, cfg.sy * 0.14, 1.85);}} <b>Put the hinge</b> at the wing root, near the back of the fuselage. Everything added to <code>pivot</code> afterwards is positioned <em>relative to this hinge</em>. That is why a blade's vertices start at x = ±0.1 (the root) and run to ±3.42 (the tip).</li>
+  <li>{{ln:src/models.js|find=pivot.rotation.z = cfg.angle;}} <b>Initial angle</b>, rotation about Z (the ship's nose-to-tail axis).</li>
+</ol>
+<p><code>models.js</code> only <em>builds</em> the hinges. The <em>animation</em> lives in <code>game.js</code>, which keeps three sets of target angles:</p>
+{{code:src/game.js|find=const CRUISE_WING_ANGLES|after=2|title=Target S-foil angles (radians) in game.js}}
+{{code:src/game.js|find=const wingAngles = isBoosting ? BOOST_WING_ANGLES : ATTACK_WING_ANGLES;|after=4|title=Every frame, each pivot eases toward its target}}
+<p><code>THREE.MathUtils.lerp(a, b, k)</code> moves a fraction <code>k</code> of the way from <code>a</code> to <code>b</code>. With <code>k = dt * 8</code> the wing covers about 13% of the remaining gap per frame at 60 FPS, so it glides instead of snapping. (Strictly, <code>dt * 8</code> is not perfectly <a class="term" href="glossary.html#frame-rate-independence">frame-rate independent</a>. The exact form is <code>1 - Math.exp(-8 * dt)</code>, which the chase camera uses. At normal frame rates the difference is invisible.)</p>
+
+<div class="demo" data-title="A mini fighter from primitives, with S-foil pivots" data-height="340"><textarea class="demo-code" spellcheck="false">
+import * as THREE from 'three';
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setSize(innerWidth, innerHeight);
+document.body.appendChild(renderer.domElement);
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(50, innerWidth / innerHeight, 0.1, 100);
+camera.position.set(0, 3, 11); // behind the ship (forward is -Z, like the game)
+camera.lookAt(0, 0, 0);
+scene.add(new THREE.AmbientLight(0x5577aa, 0.95));
+const sun = new THREE.DirectionalLight(0xfff5e0, 2.4);
+sun.position.set(4.5, 3.5, 2.8);
+scene.add(sun);
+
+// Shared materials, like MAT / getXWingAssets()
+const hull = new THREE.MeshStandardMaterial({ color: 0xdde2ea, roughness: 0.42, metalness: 0.34 });
+const red = new THREE.MeshStandardMaterial({ color: 0xc22a24, roughness: 0.45, metalness: 0.24 });
+const gun = new THREE.MeshStandardMaterial({ color: 0x586272, roughness: 0.38, metalness: 0.65 });
+
+const ship = new THREE.Group(); // root
+ship.add(new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.8, 4), hull)); // fuselage
+const nose = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.5, 3, 6).rotateX(-Math.PI / 2), hull);
+nose.position.z = -3.5;
+ship.add(nose);
+
+const wings = [];
+for (const [sx, sy] of [[1, 1], [-1, 1], [1, -1], [-1, -1]]) {
+  const pivot = new THREE.Group(); // the hinge
+  pivot.position.set(sx * 0.5, sy * 0.15, 1);
+  const blade = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.08, 1.6), hull);
+  blade.position.x = sx * 1.6; // offset so the blade's ROOT sits on the hinge
+  const stripe = new THREE.Mesh(new THREE.BoxGeometry(1, 0.1, 0.3), red);
+  stripe.position.set(sx * 2, 0, 0.2);
+  const cannon = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.08, 2.6, 8).rotateX(Math.PI / 2), gun);
+  cannon.position.set(sx * 3.2, 0, -1);
+  pivot.add(blade, stripe, cannon);
+  pivot.userData.sign = sx * sy; // which way this wing opens
+  ship.add(pivot);
+  wings.push(pivot);
+}
+scene.add(ship);
+
+const OPEN = 0.27, CLOSED = 0.04; // the game's ATTACK and CRUISE angles
+const clock = new THREE.Clock();
+let elapsed = 0;
+renderer.setAnimationLoop(() => {
+  const dt = clock.getDelta();
+  elapsed += dt;
+  const goal = Math.floor(elapsed / 2) % 2 ? OPEN : CLOSED; // toggle every 2 s
+  for (const p of wings) {
+    const target = p.userData.sign * goal;
+    p.rotation.z = THREE.MathUtils.lerp(p.rotation.z, target, Math.min(1, dt * 8)); // like game.js
+  }
+  ship.rotation.y = Math.sin(elapsed * 0.4) * 0.6;
+  renderer.render(scene, camera);
+});
+</textarea></div>
+<aside class="callout try"><p>In the demo, delete the line <code>blade.position.x = sx * 1.6;</code> and run it. The blade is now centred on the hinge, so it rotates around its middle like a propeller instead of opening like a wing. Getting the pivot point right is most of the work of rigging a moving part.</p></aside>
+
+<h2>userData hooks: how the game talks to the model</h2>
+<p>Every Three.js object has a <code>userData</code> property, an empty object Three.js never touches. <code>createXWing</code> uses it to hand the game a small <em>API</em>: lists of parts the game animates, plus two functions.</p>
+{{code:src/models.js|find=root.userData = {|nth=1|after=31|title=The X-Wing's userData API}}
+<ol class="annot">
+  <li>{{ln:src/models.js|find=root.userData = {|nth=1}} <b>Arrays of parts</b>: the 4 wing pivots (animated as above), 4 flame groups (stretched with speed in <code>_updatePlayer</code>), and 4 <code>muzzleOffsets</code>.</li>
+  <li>{{ln:src/models.js|find=setMuzzleGlow(intensity, boosted = false) {}} <b>Muzzle glow.</b> Turns the four little additive spheres at the gun tips red (or cyan when laser-boosted).</li>
+  <li>{{ln:src/models.js|find=if (hex === lastMuzzleHex && opacity === lastMuzzleOpacity) return;}} <b>Skip work when nothing changed.</b> The game calls this every frame, so this early exit avoids touching four materials for nothing.</li>
+  <li>{{ln:src/models.js|find=setLaserBoostGlow(active, pulse = 1) {}} <b>Laser-boost aura.</b> Shows or hides the cyan edge outlines and aura shells that <code>addBlueGlow</code> attached to the nose, body, wings, engines and cannons, and pulses their opacity with a sine wave.</li>
+</ol>
+<p>The <b>muzzle offsets</b> are empty <code>Object3D</code>s, invisible markers placed at the cannon tips:</p>
+{{code:src/models.js|find=// Tip marker for muzzle world position calculation|after=4}}
+<p>Because each marker is a child of a wing pivot, it moves when the wing opens. When the player fires, <code>game.js</code> asks for each marker's position in world space ({{ref:src/game.js|find=const muzzles = this.playerModel.userData.muzzleOffsets;}}), so the beams always leave the actual gun tips. TIEs carry the same kind of markers, which is how enemy bolts know where to start.</p>
+
+<aside class="callout why"><p><b>The boost light is never removed.</b> Three.js compiles the light count into every lit shader. Add or remove a <code>PointLight</code> mid-game and every <code>MeshStandardMaterial</code> must recompile, causing a visible stutter. So the boost light is created once with intensity 0 and just turned up to 8 when boosted ({{ref:src/models.js|find=// Boost light stays in the scene permanently}}). On low and medium quality tiers it isn't created at all (<code>createXWing({ boostLight: this.quality.boostLight })</code>). The same rule drives the <code>LightPool</code> in <a href="10-visual-effects.html">Visual Effects</a>.</p></aside>
+
+<h2>Merging: 107 meshes into 42 draw calls</h2>
+<p>Count the meshes <code>createXWing</code> creates: 31 on the body (fuselage, chines, nose parts, stripes, canopy pieces, R2-D2, rear frame…) plus 19 on each of the 4 wings. That's <b>107 meshes</b>, and each visible mesh normally costs one <a class="term" href="glossary.html#draw-call">draw call</a>, a separate "please draw this" request from the CPU to the GPU. On a weak laptop, a few hundred draw calls per frame is already a real cost, and the player's ship is on screen all the time.</p>
+<p>The fix is <a class="term" href="glossary.html#mesh-merging">mesh merging</a>. If parts never move relative to each other and share a material, their triangles can be copied into one big geometry and drawn in a single call. The last lines of <code>createXWing</code> do exactly that:</p>
+{{code:src/models.js|find=// Collapse ~110 static part meshes into one mesh per material|after=3}}
+<p>The merger lives in <code>fx.js</code>. Here is its core:</p>
+{{code:src/fx.js|find=const visit = (obj) => {|after=21|hl=child.userData.mergeBoundary;geo.applyMatrix4(m)|title=mergeStaticMeshes: walk the tree, bake transforms, bucket by material}}
+<ol class="annot">
+  <li>{{ln:src/fx.js|find=if (child.userData.mergeBoundary}} <b>Respect boundaries.</b> When merging the body, the four wing pivots are skipped. They were already merged separately, each into its own small set of meshes, so they can still rotate.</li>
+  <li>{{ln:src/fx.js|find=child.isMesh && !child.isInstancedMesh && !Array.isArray(mat) && mat && !mat.transparent && child.visible;}} <b>Only opaque, visible, plain meshes.</b> Transparent parts (engine plumes, muzzle glows) stay separate because their opacity changes at run time, and hidden ones (the boost aura) stay separate so they can be shown later.</li>
+  <li>{{ln:src/fx.js|find=const m = relMatrix(child);}} <b>Work out the part's full transform</b> relative to the container by multiplying the matrices down the chain (group inside group inside root).</li>
+  <li>{{ln:src/fx.js|find=let geo = child.geometry.index ? child.geometry.toNonIndexed() : child.geometry.clone();}} <b>Copy the geometry</b> and expand it to plain triangles, so geometries with and without index buffers can be glued together.</li>
+  <li>{{ln:src/fx.js|find=geo.applyMatrix4(m);}} <b>Bake the transform into the vertices.</b> The copy now sits exactly where the part was, so it no longer needs its own position or rotation.</li>
+  <li>{{ln:src/fx.js|find=if (!buckets.has(mat)) buckets.set(mat, []);}} <b>Bucket by material.</b> All hull-material pieces go into one pile, all gunmetal pieces into another, and so on.</li>
+</ol>
+<p>Afterwards the old meshes are removed, empty groups are pruned, and each bucket is concatenated by <code>concatGeometries</code> ({{ref:src/fx.js|find=function concatGeometries(geos) {}}) into one <code>BufferGeometry</code> + one <code>Mesh</code>.</p>
+<table>
+  <thead><tr><th></th><th>Before</th><th>After</th></tr></thead>
+  <tbody>
+    <tr><td>Body (10 materials)</td><td>31 meshes</td><td>10 merged meshes</td></tr>
+    <tr><td>Each wing (5 opaque materials + 3 transparent parts)</td><td>19 meshes</td><td>5 merged + 3 transparent = 8</td></tr>
+    <tr><td><b>Whole X-Wing</b></td><td><b>107 draw calls</b></td><td><b>42 draw calls</b> (30 merged opaque + 12 transparent)</td></tr>
+  </tbody>
+</table>
+<p>The code comment rounds this to "~110 → ~30" because it only counts the opaque merged meshes. The picture on screen is identical.</p>
+<aside class="callout warn"><p><b>Merged means frozen.</b> After merging, <code>body</code>, <code>nose</code> and the 50-odd other local variables in <code>createXWing</code> point at meshes that are <em>no longer in the scene</em>. If you add code at the end of <code>createXWing</code> that moves or recolours one of them, nothing will happen. Anything that must move or change on its own needs to be a <code>mergeBoundary</code> group, transparent, or flagged <code>userData.noMerge = true</code>.</p></aside>
+
+<h2>TIE fighters: one template per variant</h2>
+<p>The player has one X-Wing, but a wave can have a dozen TIEs, and new waves keep coming. Building and merging a fresh TIE each time would waste CPU and upload the same triangles to the GPU over and over. <code>createTieShip</code> builds each variant <em>once</em> and then reuses it:</p>
+{{code:src/models.js|symbol=createTieShip|hl=let tpl = _tieTemplates.get(variant);for (const part of tpl.parts)}}
+<ol class="annot">
+  <li>{{ln:src/models.js|find=let tpl = _tieTemplates.get(variant);}} <b>Look up the cache</b>, a <code>Map</code> keyed by variant name (<code>'fighter'</code>, <code>'interceptor'</code>, <code>'bomber'</code>, <code>'vader'</code>).</li>
+  <li>{{ln:src/models.js|find=const src = buildTieTemplate(variant);}} <b>First time only:</b> build the full ship from primitives…</li>
+  <li>{{ln:src/models.js|find=const muzzles = src.userData.muzzleOffsets.map((m) => m.position.clone());}} …remember where the guns are (positions only)…</li>
+  <li>{{ln:src/models.js|find=const meshes = mergeStaticMeshes(src);}} …merge it, and keep just the resulting geometry + material pairs. A TIE fighter goes from 21 meshes to 4 (hull, solar panel, glass, red glow).</li>
+  <li>{{ln:src/models.js|find=for (const part of tpl.parts) root.add(new THREE.Mesh(part.geometry, part.material));}} <b>Every call:</b> make new, cheap <code>Mesh</code> objects that <em>share</em> the template's geometry and material. A <code>Mesh</code> is just a small JavaScript object holding a transform and two references; the heavy vertex data is uploaded to the GPU once per variant.</li>
+  <li>{{ln:src/models.js|find=root.userData = { muzzleOffsets, variant, sharedGeometry: true };}} <b>A flag for the rest of the game</b>: "don't dispose me".</li>
+</ol>
+<p><code>buildTieTemplate</code> is a big <code>if / else</code> on the variant. All four share the same palette of shapes. Here is the classic fighter's wing:</p>
+{{code:src/models.js|symbol=createHexTieWing|title=A hexagonal TIE wing from a 6-sided cylinder and a 6-segment torus}}
+<p>Two clever uses of segment counts here: a <code>CylinderGeometry</code> with only <b>6 radial segments</b>, flattened to 0.12 thick and turned sideways, <em>is</em> a hexagonal panel, and a <code>TorusGeometry</code> with 6 tubular segments is a hexagonal rim. Three box struts rotated 60° apart make the spokes. The interceptor ({{ref:src/models.js|symbol=createInterceptorWing}}) and the bomber/Vader bent wings ({{ref:src/models.js|symbol=createBentTieWing}}) are built from angled boxes.</p>
+
+<h3>Disposal: who frees GPU memory?</h3>
+<p>GPU memory isn't garbage-collected like JavaScript objects. A geometry stays on the GPU until you call <code>geometry.dispose()</code> (and the same goes for materials and textures). The two halves of the code take opposite approaches:</p>
+<ul>
+  <li><b>TIEs are never disposed.</b> When one dies, the game just removes it from the scene ({{ref:src/game.js|find=// TIE geometry/materials are shared per variant: just detach the ship (nothing to dispose)}}). Disposing would destroy the template that the <em>next</em> TIE will reuse.</li>
+  <li><b>Power-ups follow the same rule.</b> <code>getPowerupAssets</code> caches seven geometries and six materials, and <code>createPowerupMesh</code> only builds groups that reference them ({{ref:src/models.js|find=export function createPowerupMesh(type) {}}). The doc comment says it plainly: <em>never dispose them</em>.</li>
+  <li><b>The X-Wing</b> is built once per page load and lives forever, so nothing needs freeing.</li>
+</ul>
+<aside class="callout key"><p>Rule of thumb: <b>whoever creates a GPU resource owns it</b>. Shared, cached resources (templates, the <code>MAT</code> table, power-up assets) live for the whole session. Only resources made for one object should be disposed when that object goes away.</p></aside>
+
+<h2>Why it's done this way</h2>
+<aside class="callout why"><p>Procedural models fit this project well:</p>
+<ul>
+<li><b>No art pipeline.</b> The game was "vibe-coded": an AI can write <code>new THREE.BoxGeometry(0.14, 0.22, 3.15)</code>, but it can't open Blender. Code was the only modelling tool available.</li>
+<li><b>Tiny download.</b> The whole X-Wing is a few hundred lines of text. A detailed glTF with textures could be several megabytes.</li>
+<li><b>Easy variations.</b> Four TIE variants share helpers and materials, and a new colour or a longer cannon is a one-number change.</li>
+<li><b>Hard-edged sci-fi suits primitives.</b> Star Wars ships are boxes, cylinders and panels, so low segment counts even help the look.</li>
+</ul></aside>
+<aside class="callout alt"><p><b>The usual alternative: authored models + glTF.</b> Most Three.js games load models made in Blender, exported as <code>.glb</code> (binary glTF) and loaded with <code>GLTFLoader</code> from <code>three/addons/loaders/GLTFLoader.js</code>:</p>
+<pre class="code" data-lang="js" data-title="What loading a model file would look like">
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+const gltf = await new GLTFLoader().loadAsync('./assets/models/xwing.glb');
+const xwing = gltf.scene;                        // a Group, like createXWing() returns
+const pivot = xwing.getObjectByName('WingTopRight'); // named nodes replace userData arrays
+</pre>
+<table>
+<thead><tr><th></th><th>Procedural (this game)</th><th>Authored glTF</th></tr></thead>
+<tbody>
+<tr><td>Detail and curves</td><td>Limited: boxes, cylinders, extrusions</td><td>Anything an artist can sculpt</td></tr>
+<tr><td>Download size</td><td>Kilobytes of code</td><td>Often MBs (meshes + textures)</td></tr>
+<tr><td>Editing</td><td>Edit numbers, reload, repeat; no visual editor</td><td>Visual editor; needs Blender skills</td></tr>
+<tr><td>Start-up cost</td><td>CPU time to build and merge (small here)</td><td>Network + parse time</td></tr>
+<tr><td>Draw calls</td><td>You must merge yourself (as here)</td><td>Artist can pre-merge in Blender</td></tr>
+</tbody></table>
+<p>A middle path is to keep the code but <em>export</em> the result once with Three.js's <code>GLTFExporter</code>, then refine it in Blender.</p></aside>
+
+<h2>Pitfalls and weak spots</h2>
+<aside class="callout bug"><p><b>Hundreds of hand-tuned magic numbers.</b> <code>createXWing</code> is ~460 lines of positions like <code>(cfg.sx * 0.43, cfg.sy * 0.14, 1.85)</code>. Many numbers depend on each other: the cannon tip <code>tipX = cfg.sx * 3.45</code>, the muzzle at <code>z = -3.65</code> and the prongs at <code>-3.48</code> all have to agree. Change the wing length and you must hunt down every related constant by hand. Named constants (<code>WING_SPAN</code>, <code>CANNON_Z</code>) would make the intent and the dependencies visible.</p></aside>
+<aside class="callout bug"><p><b>Small duplications.</b> <code>muzzleGlowMat</code> is created <em>inside</em> the wing loop, so there are four identical materials that <code>setMuzzleGlow</code> then sets to the same values one by one ({{ref:src/models.js|find=const muzzleGlowMat = new THREE.MeshBasicMaterial({}}). One shared material would do. Also <code>MAT.rebelRed</code> / <code>MAT.r2Blue</code> at the top of the file are never used: the X-Wing uses its own copies in <code>getXWingAssets</code>.</p></aside>
+<aside class="callout warn"><p><b><code>mergeStaticMeshes</code> keeps only <code>position</code>, <code>normal</code> and <code>uv</code></b>. Other attributes, such as vertex colours or a second UV set, are deleted. And if <em>any</em> piece in a bucket lacks UVs, <code>concatGeometries</code> drops UVs for the whole bucket (<code>geos.every(…)</code>), so a textured material would suddenly render with no texture detail. All the primitives used today have UVs, but a hand-built <code>BufferGeometry</code> without them would trigger this silently.</p></aside>
+<aside class="callout warn"><p><b>Building more X-Wings.</b> Unlike TIEs, <code>createXWing</code> has no template cache: every call builds new geometries and merges again. That is fine for one player ship (and the simulator's copy), but if you add AI wingmen, copy the TIE pattern first: build once, then share geometry.</p></aside>
+
+<h2>Recap</h2>
+<ul>
+  <li>Every model is <b>built by code</b> from primitives (<code>Box</code>, <code>Cylinder</code>, <code>Cone</code>, <code>Sphere</code>, <code>Torus</code>, <code>ExtrudeGeometry</code>), arranged in a <b>hierarchy of groups</b>.</li>
+  <li><b>Geometry transforms</b> (<code>geo.rotateX</code>) are baked in once; <b>object transforms</b> (<code>mesh.position</code>) can animate.</li>
+  <li>Hull detail is <b>painted on a canvas</b> with a seeded random generator and becomes a <code>CanvasTexture</code> + bump map.</li>
+  <li>Moving parts hang from <b>pivot groups</b> placed at the hinge; the game lerps <code>pivot.rotation.z</code> toward cruise/boost/attack angles.</li>
+  <li><code>userData</code> gives the game a tiny API: wing, flame and muzzle lists, <code>setMuzzleGlow</code>, <code>setLaserBoostGlow</code>.</li>
+  <li><b>Merging</b> per material cuts the X-Wing from 107 to 42 draw calls; <b>templates</b> let every TIE of a variant share one merged geometry, so they must never be disposed.</li>
+</ul>
+
+<h2>Where to look next</h2>
+<ul>
+  <li><a href="09-environment-and-sky.html">Environment &amp; Sky</a>: the rest of <code>models.js</code> (sky domes and galaxies) and how the world around the ships is drawn.</li>
+  <li><a href="10-visual-effects.html">Visual Effects</a>: the light pool, particle batches and the rest of <code>fx.js</code>.</li>
+  <li><a href="14-performance.html">Performance</a>: how draw calls are measured with the <code>?perf</code> overlay, and the other optimisations from the same pass.</li>
+  <li><a href="02-threejs-fundamentals.html">Three.js Fundamentals</a> if meshes, materials and groups still feel shaky.</li>
+</ul>

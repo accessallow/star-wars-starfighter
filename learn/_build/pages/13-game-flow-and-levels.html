@@ -1,0 +1,588 @@
+<!--
+title: Game Flow & Levels
+subtitle: How the game knows whether you are in the menu, flying, paused, exploding or reading "STARFIGHTER DESTROYED", and how waves, hyperspace jumps, Jedi blasts, power-ups and the high score fit around that.
+minutes: 45
+-->
+<h2>What this system does</h2>
+<p>Every game, however small, has to answer one question before it does anything else in a frame: <em>"what situation are we in right
+now?"</em> Is the player looking at the title screen? Flying? Paused? Watching their ship blow up? The answers change what the
+keyboard does, what gets updated, what gets drawn and which menu is on screen. This lesson is about that layer of the game, often
+called <b>game flow</b>, plus the thing that gives it a shape over time: <b>levels</b>, which in this game are <a class="term"
+href="glossary.html#wave">waves</a> of TIE fighters separated by hyperspace jumps.</p>
+<p>In your code, almost all of this lives in <code>src/game.js</code>, spread across a handful of methods on <code>StarfighterGame</code>:</p>
+<ul>
+  <li>One string, <code>this.mode</code>, records the current <a class="term" href="glossary.html#game-state">game state</a>:
+    <code>'menu'</code>, <code>'playing'</code>, <code>'paused'</code>, <code>'dying'</code> or <code>'gameover'</code>.</li>
+  <li>A few methods change it: {{ref:src/game.js|symbol=startNewGame}}, {{ref:src/game.js|symbol=continueGame}},
+    {{ref:src/game.js|symbol=pause}}, {{ref:src/game.js|symbol=resume}}, {{ref:src/game.js|symbol=_beginPlayerDeath}} and
+    {{ref:src/game.js|symbol=_gameOver}}.</li>
+  <li>The frame loop {{ref:src/game.js|symbol=_animate}} looks at <code>this.mode</code> and decides what to run.</li>
+  <li>Inside <code>'playing'</code>, a second, informal cycle runs: fight a wave, wait briefly, align, jump to hyperspace, arrive in a
+    new sector, fight the next wave ({{ref:src/game.js|symbol=_spawnWave}}, {{ref:src/game.js|symbol=_startHyperspaceJump}},
+    {{ref:src/game.js|symbol=_updateHyperspace}}).</li>
+  <li>Around that cycle sit the rewards: power-ups ({{ref:src/game.js|symbol=_updatePowerups}}), Jedi Blast charges
+    ({{ref:src/game.js|symbol=activateJediBlast}}), score, kills and a saved high score.</li>
+</ul>
+<aside class="callout analogy"><p>Think of a theatre's <b>stage manager</b>. They don't act, build sets or sing. They keep a script that
+says "we are in Act 2, Scene 3", call the curtain up and down, hold the show when someone faints in the audience (pause), and cue the
+scene change between acts (the hyperspace jump). <code>this.mode</code> is the line in the stage manager's script that says which scene
+we're in; the methods that change it are the cues.</p></aside>
+
+<h2>The five game states</h2>
+<p>A <a class="term" href="glossary.html#state-machine">finite state machine</a> (FSM) is a fancy name for a simple idea: the program is
+always in exactly <b>one</b> of a fixed list of states, and it only moves between them through named
+<a class="term" href="glossary.html#transition">transitions</a>. Your game's list is short:</p>
+<table>
+  <thead><tr><th>State</th><th>What the player sees</th><th>What <code>_animate</code> runs</th><th>Entered by</th></tr></thead>
+  <tbody>
+    <tr><td><code>'menu'</code></td><td>Start screen over a slowly bobbing X-Wing</td><td>Asteroid spin, menu camera, render (at a reduced rate on low-end devices)</td><td>Constructor (initial state)</td></tr>
+    <tr><td><code>'playing'</code></td><td>The game</td><td>Everything: player, AI, weapons, power-ups, waves, hyperspace, HUD</td><td><code>startNewGame</code>, <code>resume</code>, <code>continueGame</code></td></tr>
+    <tr><td><code>'paused'</code></td><td>Frozen frame + pause menu</td><td>One render, then nothing</td><td><code>pause</code></td></tr>
+    <tr><td><code>'dying'</code></td><td>Your X-Wing exploding, camera pulled back</td><td>The world (enemies, lasers, particles, camera) but <em>not</em> the player</td><td><code>_beginPlayerDeath</code></td></tr>
+    <tr><td><code>'gameover'</code></td><td>"STARFIGHTER DESTROYED" with score, wave, kills</td><td>Particles only for 2.6 s (the explosion finishes behind the overlay), then nothing</td><td><code>_gameOver</code></td></tr>
+  </tbody>
+</table>
+<p>The state is declared in the constructor:</p>
+{{code:src/game.js|find=this.mode = 'menu';|after=3|hl=this.mode = 'menu'|title=The single source of truth for "where are we?"}}
+<aside class="callout bug"><p>The comment on that line lists only four states. <code>'dying'</code> was added later (in the "X-Wing
+death blast before game over" change) and the comment was never updated. It's harmless at runtime, but it is exactly the kind of drift
+that makes state machines hard to trust: the only way to learn the real list is to search for every <code>this.mode =</code>
+assignment. A safer pattern is a frozen constant like <code>const MODES = Object.freeze({ MENU: 'menu', ... })</code> so typos and
+missing states show up quickly.</p></aside>
+
+<h3>Play with the state machine</h3>
+<p>Click the events below. The highlighted box is the current value of <code>this.mode</code>; the log shows which functions run. Try
+events that are <em>not</em> allowed in the current state too: you'll see the <a class="term" href="glossary.html#guard-clause">guard
+clause</a> that rejects them, which is how your code keeps the machine honest.</p>
+<div class="viz" id="fsm-viz">
+  <svg viewBox="0 0 800 250" style="width:100%;height:auto;display:block" role="img" aria-label="Game state machine">
+    <defs>
+      <marker id="fsm-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+        <path d="M0,0 L10,5 L0,10 z" style="fill:var(--muted)"></path>
+      </marker>
+    </defs>
+    <g style="stroke:var(--muted);stroke-width:2;fill:none" marker-end="url(#fsm-arrow)">
+      <path d="M135,140 L235,140"></path>
+      <path d="M300,115 L300,72" ></path>
+      <path d="M330,72 L330,115"></path>
+      <path d="M375,140 L475,140"></path>
+      <path d="M615,140 L670,140"></path>
+      <path d="M720,165 C720,235 330,235 315,168"></path>
+    </g>
+    <g style="font:12px system-ui,sans-serif;fill:var(--muted)">
+      <text x="148" y="132">LAUNCH</text>
+      <text x="215" y="98">P / Esc</text>
+      <text x="338" y="98">P / Esc / RESUME</text>
+      <text x="385" y="132">hull ≤ 0</text>
+      <text x="618" y="132">0.5 s</text>
+      <text x="455" y="228">CONTINUE or NEW MISSION</text>
+    </g>
+    <g id="fsm-nodes" style="font:600 14px system-ui,sans-serif"></g>
+  </svg>
+  <div class="controls" id="fsm-buttons"></div>
+  <div id="fsm-log" style="font:13px/1.5 ui-monospace,Consolas,monospace;min-height:7.5em;padding:.6em .8em;border:1px solid var(--border);border-radius:8px;background:var(--code-bg);margin-top:.5em;white-space:pre-wrap"></div>
+</div>
+<script>(function(){
+  const root = document.getElementById('fsm-viz');
+  const nodesG = root.querySelector('#fsm-nodes');
+  const log = root.querySelector('#fsm-log');
+  const btns = root.querySelector('#fsm-buttons');
+  const NODES = {
+    menu: { x: 15, y: 115, label: "'menu'" },
+    playing: { x: 240, y: 115, label: "'playing'" },
+    paused: { x: 240, y: 22, label: "'paused'" },
+    dying: { x: 480, y: 115, label: "'dying'" },
+    gameover: { x: 675, y: 115, label: "'gameover'" }
+  };
+  const W = 135, H = 50;
+  const ANIM = {
+    menu: '_animate: spin asteroids, bob the menu X-Wing, render.',
+    playing: '_animate: _updatePlayer, _updateTargeting, _updateEnemies, _updateLasers, _updateTorpedoes, _updateEnemyMissiles, _updatePowerups, _updateJediBlasts, _updateParticles, _updateCamera, wave-clear check, HUD, render (or _updateHyperspace while isWarping).',
+    paused: '_animate: render once (_staticRendered), then return early every frame.',
+    dying: '_animate: everything except _updatePlayer/_updateTargeting; _deathTimer -= dt.',
+    gameover: '_animate: for 2.6 s only _updateParticles + render (_postDeathFx), then a single static render.'
+  };
+  // event -> { fromState: [toState, calls] }
+  const EVENTS = [
+    { id: 'launch', label: 'Click LAUNCH X-WING', t: { menu: ['playing', 'main.js -> game.sound.init(), enterFullscreen(), startNewGame()\n  startNewGame: _clearDynamicObjects(), reset stats, env.setSector(1, 0), mode = \'playing\', hide overlays, _spawnWave(1)'] },
+      guard: 'The LAUNCH button lives on #start-screen, which is hidden in this state, so the event cannot happen.' },
+    { id: 'pause', label: 'Press P / Esc', t: { playing: ['paused', 'keydown handler -> pause()\n  pause: mode = \'paused\', hide beams, engine sound off, music quieter, exit pointer lock, show #pause-screen'],
+      paused: ['playing', 'keydown handler -> resume()\n  resume: mode = \'playing\', hide #pause-screen, _lastTime = performance.now()  (no huge dt on the next frame)'] },
+      guard: "keydown only reacts to P/Esc when mode is 'playing' or 'paused'; pause() also starts with: if (this.mode !== 'playing') return;" },
+    { id: 'restart', label: 'Click RESTART MISSION', t: { paused: ['playing', "main.js -> startNewGame()  (same reset as LAUNCH; the pause overlay is hidden inside it)"] },
+      guard: 'RESTART MISSION is only on #pause-screen, which is hidden unless paused.' },
+    { id: 'hull', label: 'Hull reaches 0', t: { playing: ['dying', "_damagePlayer: hull <= 0 -> _beginPlayerDeath()\n  _beginPlayerDeath: mode = 'dying', _deathTimer = 0.5, big explosion + sparks + sound, hide X-Wing & cockpit, clear keys"] },
+      guard: "_damagePlayer starts with: if (this.mode !== 'playing' || this.continueGraceTimer > 0) return;  (so you cannot die twice, or while paused)" },
+    { id: 'timer', label: '0.5 s pass', t: { dying: ['gameover', "_animate: _deathTimer -= dt; <= 0 -> _gameOver()\n  _gameOver: mode = 'gameover', stop warp, _postDeathFx = 2.6, save high score to localStorage, fill #final-*, hide HUD, show #gameover-screen"] },
+      guard: "The death countdown only runs inside the  if (this.mode === 'dying')  branch of _animate." },
+    { id: 'continue', label: 'Click CONTINUE', t: { gameover: ['playing', "main.js -> continueGame()\n  continueGame: shields/hull/energy full, torpedoes >= 3, continueGraceTimer = 2.5, clear enemy fire, push TIEs within 75 to 85 units away, mode = 'playing', banner 'RESUMING WAVE n'"] },
+      guard: "continueGame starts with: if (this.mode !== 'gameover') return;" },
+    { id: 'newmission', label: 'Click NEW MISSION', t: { gameover: ['playing', 'main.js -> startNewGame()  (score, kills and wave reset to zero / 1)'] },
+      guard: 'NEW MISSION is only on #gameover-screen.' }
+  ];
+  let state = 'menu';
+  function draw() {
+    nodesG.innerHTML = '';
+    for (const [key, n] of Object.entries(NODES)) {
+      const active = key === state;
+      const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+      const r = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+      r.setAttribute('x', n.x); r.setAttribute('y', n.y); r.setAttribute('width', W); r.setAttribute('height', H); r.setAttribute('rx', 10);
+      r.setAttribute('style', active ? 'fill:var(--accent);stroke:var(--accent);stroke-width:3' : 'fill:var(--panel);stroke:var(--border);stroke-width:2');
+      const t = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+      t.setAttribute('x', n.x + W / 2); t.setAttribute('y', n.y + H / 2 + 5); t.setAttribute('text-anchor', 'middle');
+      t.setAttribute('style', active ? 'fill:var(--panel)' : 'fill:var(--text)');
+      t.textContent = n.label;
+      g.append(r, t); nodesG.appendChild(g);
+    }
+  }
+  function say(text) { log.textContent = text; }
+  EVENTS.forEach((ev) => {
+    const b = document.createElement('button');
+    b.textContent = ev.label;
+    b.addEventListener('click', () => {
+      const tr = ev.t[state];
+      if (!tr) { say('IGNORED in \'' + state + '\'.\n' + ev.guard + '\n\n' + ANIM[state]); return; }
+      const from = state; state = tr[0]; draw();
+      say(from + ' -> ' + state + '\n' + tr[1] + '\n\n' + ANIM[state]);
+    });
+    btns.appendChild(b);
+  });
+  const reset = document.createElement('button');
+  reset.textContent = 'Reload page (back to menu)';
+  reset.addEventListener('click', () => { state = 'menu'; draw(); say('constructor: this.mode = \'menu\'\n\n' + ANIM.menu); });
+  btns.appendChild(reset);
+  draw(); say('constructor: this.mode = \'menu\'\n\n' + ANIM.menu);
+})();</script>
+
+<h2>How it connects</h2>
+<p>The flow layer is a hub: DOM buttons and keys come in from one side, and it switches the rest of the game's systems on and off on the
+other. <code>main.js</code> owns the menu buttons; <code>_bindEvents</code> inside <code>game.js</code> owns the keyboard.</p>
+<figure class="diagram"><pre class="mermaid">
+flowchart LR
+  BTN["index.html buttons<br/>(wired in main.js)"] --> T["Transitions<br/>startNewGame · continueGame<br/>pause · resume"]
+  KEY["_bindEvents (P, Esc, J)"] --> T
+  DMG["_damagePlayer"] --> DEATH["_beginPlayerDeath → _gameOver"]
+  T --> MODE(("this.mode"))
+  DEATH --> MODE
+  MODE --> ANIM["_animate (branches on mode)"]
+  ANIM --> SYS["update systems:<br/>player, AI, weapons,<br/>power-ups, Jedi, camera"]
+  ANIM --> WAVES["wave-clear check →<br/>_startHyperspaceJump"]
+  WAVES --> HYP["_updateHyperspace → _relocateSector<br/>→ env.setSector → _spawnWave"]
+  T --> OVL["_toggleOverlay<br/>(#start / #pause / #gameover)"]
+  DEATH --> LS[("localStorage<br/>high score")]
+  ANIM --> HUD["hud.update(dt, _hudState)"]
+</pre><figcaption>The game-flow layer and its neighbours. Everything funnels through the single <code>mode</code> string.</figcaption></figure>
+<p>The wiring in <code>main.js</code> is deliberately thin: each button just calls a public method on the game. Notice the PAUSE HUD
+button does its own little state check before calling in:</p>
+{{code:src/main.js|find=document.getElementById('btn-pause')|after=4|title=main.js: the HUD pause button toggles based on the current mode}}
+
+<h2>How _animate branches on the mode</h2>
+<p>The top of the frame loop is where the state machine actually <em>does</em> something. Read it as a series of early exits, from
+"least work" to "most work":</p>
+{{code:src/game.js|find=if (this.mode === 'gameover' && this._postDeathFx > 0) {|after=16|hl=this._postDeathFx -= fxDt;;this._staticRendered = true;|title=_animate: the first branches}}
+<ol class="annot">
+  <li>{{ln:src/game.js|find=if (this.mode === 'gameover' && this._postDeathFx > 0) {}} <b>Game over, explosion still burning.</b> For
+    the first 2.6 seconds after the game-over screen appears, only particles are updated and the scene is rendered. That's why you can
+    see your X-Wing's fireball fade out behind the translucent overlay instead of a frozen picture.</li>
+  <li>{{ln:src/game.js|find=const fxDt = Math.min(0.05, (now - this._lastTime) / 1000);}} It computes its own clamped
+    <a class="term" href="glossary.html#delta-time">delta time</a>, because the main <code>dt</code> line further down is never reached
+    in this branch.</li>
+  <li>{{ln:src/game.js|find=this.mode === 'gameover') {}} <b>Paused, or game over after the effects
+    end.</b> Render exactly once (<code>_staticRendered</code> is reset by <code>pause()</code> and <code>_gameOver()</code>) and then
+    return immediately every frame. The GPU idles, the fan quiets down, and the picture stays put.</li>
+</ol>
+<p>Below that, the <code>'menu'</code> branch renders the attract-mode camera and returns, and everything after it is "active play",
+which covers both <code>'playing'</code> and <code>'dying'</code>. The difference between those two is a single <code>if</code>:</p>
+{{code:src/game.js|find=if (this.mode === 'playing') {|nth=1|before=2|after=14|hl=if (this.mode === 'playing') {;this._updateEnemies(dt);|title=Active loop: the player only updates while 'playing'}}
+<p>While <code>'dying'</code>, the TIEs keep flying, lasers keep travelling and particles keep burning, but your ship no longer
+responds. That makes the death feel like it happens <em>in</em> the world rather than the world stopping for it.</p>
+<aside class="callout key"><p>A state machine doesn't need a fancy library. In this game it is one string plus a few <code>if</code>s
+at the top of the frame loop, and a guard clause (<code>if (this.mode !== 'playing') return;</code>) at the top of every function
+that should only run in certain states. That's enough to make illegal transitions, like dying twice or pausing on the game-over screen,
+impossible.</p></aside>
+
+<h2>Walking through each transition</h2>
+<h3>Starting a new mission</h3>
+<p>{{ref:src/game.js|symbol=startNewGame}} is a long "reset everything" function: score, kills, wave, shields, hull, energies,
+torpedoes, Jedi charges, flight angles, warp flags, mouse state, ship position. It begins with
+{{ref:src/game.js|symbol=_clearDynamicObjects}} to remove every enemy, bolt, torpedo, missile and power-up from the previous run, and
+it ends by flipping the mode and spawning wave 1:</p>
+{{code:src/game.js|find=this.currentSectorName = this.env.setSector(1, 0);|after=8|hl=this.mode = 'playing';;this._spawnWave(1);|title=The tail of startNewGame}}
+<aside class="callout warn"><p>Because <code>startNewGame</code> resets each field by hand, any <em>new</em> piece of state you add to the
+game (a combo counter, a boss flag…) must also be reset here, in the constructor, <em>and</em> probably in <code>continueGame</code>.
+Forgetting one is the most common source of "the second game behaves differently from the first" bugs. Some games avoid this by
+putting all per-run state in one object (<code>this.run = createRunState()</code>) and replacing it wholesale.</p></aside>
+
+<h3>Pause and resume</h3>
+{{code:src/game.js|find=  pause() {|after=23|hl=this._lastTime = performance.now();;this.adaptiveRes.applyPending();|title=pause() and resume()}}
+<ol class="annot">
+  <li>{{ln:src/game.js|find=    if (this.mode !== 'playing') return;|nth=2}} <b>Guard.</b> You can only pause from <code>'playing'</code>, so
+    pressing P on the game-over screen does nothing.</li>
+  <li>{{ln:src/game.js|find=this.adaptiveRes.applyPending();|nth=1}} A neat trick from the performance pass: a pause is a free moment to
+    apply a queued resolution change, because the hitch it causes won't be noticed (see <a href="14-performance.html">Performance</a>).</li>
+  <li>{{ln:src/game.js|find=document.exitPointerLock();|nth=2}} Releasing the mouse lock so you can click the menu.</li>
+  <li>{{ln:src/game.js|find=this.sound.setMusicIntensity(this.isWarping ? 0.45 : 1.0);|nth=2}} On resume, music comes back at the right
+    intensity, quieter if you paused mid-jump.</li>
+  <li>{{ln:src/game.js|find=    this._lastTime = performance.now();|nth=4}} <b>The important line.</b> While paused, <code>_animate</code>
+    returns before updating <code>_lastTime</code>. Without this reset, the first frame after a 5-minute pause would think 300 seconds
+    had passed. The <code>Math.min(0.05, …)</code> clamp in <code>_animate</code> would save you anyway, but resetting the clock is the
+    correct fix (<a href="03-game-loop.html">The Game Loop</a> explains the clamp).</li>
+</ol>
+
+<h3>Dying: blast first, verdict later</h3>
+<p>When your hull hits zero, the game doesn't jump straight to the game-over screen. It enters <code>'dying'</code> for half a second
+so you can <em>see</em> what happened:</p>
+{{code:src/game.js|symbol=_beginPlayerDeath|hl=this.mode = 'dying';;this._deathTimer = 0.5;;this._camOffsetValid = false}}
+<ol class="annot">
+  <li>{{ln:src/game.js|find=    this._deathTimer = 0.5;}} A countdown, decremented by <code>dt</code> in <code>_animate</code>
+    ({{ref:src/game.js|find=if (this.mode === 'dying') {}}). When it reaches zero, <code>_gameOver()</code> runs.</li>
+  <li>{{ln:src/game.js|find=this._spawnExplosion(pos, 2.4);}} A 2.4× explosion, a ring of sparks, a big boom sound and a hard camera
+    shake.</li>
+  <li>{{ln:src/game.js|find=this.playerModel.visible = false;}} The ship vanishes (the explosion replaces it).</li>
+  <li>{{ln:src/game.js|find=if (this.cameraMode === 'cockpit') this._camOffsetValid = false;}} If you were in cockpit view, the camera
+    snaps to the chase view. <code>_updateCamera</code> also adds 22 units of pull-back while dying
+    ({{ref:src/game.js|find=(this.mode === 'dying' ? 22 : 0)}}) so the whole blast fits on screen.</li>
+  <li>{{ln:src/game.js|find=    this.keys.clear();|nth=2}} Held keys are forgotten, so a still-held W doesn't carry into a later continue.</li>
+</ol>
+
+<h3>Game over and the high score</h3>
+{{code:src/game.js|symbol=_gameOver|hl=this._postDeathFx = 2.6;;localStorage.setItem(HIGHSCORE_KEY, String(this.highScore));;this._toggleOverlay('gameover-screen', true);}}
+<p>Three jobs: stop anything still "live" (warp tunnel, beams, muzzle glow, engine sound), save the high score, then fill in and show the
+overlay. The overlay itself is plain HTML in <code>index.html</code>; showing or hiding it is one class toggle:</p>
+{{code:src/game.js|symbol=_toggleOverlay}}
+<p>The <code>.hidden</code> class is <code>display: none !important</code> in <code>styles.css</code>. Using a CSS class instead of
+setting <code>style.display</code> keeps the "how it looks" decision in the stylesheet, and the <code>!important</code> wins over any
+other display rule on the overlay.</p>
+<p>The high score is the game's only <a class="term" href="glossary.html#persistence">persistence</a>: it's read once in the
+constructor with <code>Number(localStorage.getItem(HIGHSCORE_KEY) || 0)</code> and written with
+<a class="term" href="glossary.html#localstorage">localStorage</a> under the key <code>'sw_rogue_starfighter_highscore'</code>
+({{ref:src/game.js|find=const HIGHSCORE_KEY}}). It's written in two places: here, and in
+{{ref:src/game.js|symbol=_destroyEnemy}} every time a kill pushes the score past the record.</p>
+<aside class="callout bug"><p>Writing to <code>localStorage</code> on <em>every</em> record-breaking kill is a synchronous disk write in
+the middle of combat. It's tiny, so you won't notice it, but the usual approach is to keep the high score in memory and save only at
+the end of a run (which <code>_gameOver</code> already does) or on <code>pagehide</code>. Also note that the CONTINUE button keeps your
+score, so the "high score" can be grown without limit by dying and continuing: fine for a casual game, not for a leaderboard.</p></aside>
+
+<h3>Continue: a second chance with a safety bubble</h3>
+<p>CONTINUE is generous: you keep your wave, sector, score, kills and the remaining enemies, but get full shields and hull. The clever
+part is how it avoids the "respawn and immediately die again" trap:</p>
+{{code:src/game.js|find=Restore survivability while keeping wave|after=54|hl=this.continueGraceTimer = 2.5;;e.mesh.position.copy(this.playerRoot.position).addScaledVector(away, 85);;this._lastTime = performance.now();|title=continueGame (most of it)}}
+<ol class="annot">
+  <li>{{ln:src/game.js|find=this.continueGraceTimer = 2.5;}} <b>Grace timer.</b> For 2.5 seconds <code>_damagePlayer</code> ignores
+    all hits (its guard checks <code>this.continueGraceTimer &gt; 0</code>). It counts down in
+    {{ref:src/game.js|find=this.continueGraceTimer = Math.max(0, this.continueGraceTimer - dt);}}. That's a form of
+    <a class="term" href="glossary.html#invulnerability">invulnerability frames</a> ("i-frames").</li>
+  <li>{{ln:src/game.js|find=this._clearLasers();|nth=1}} All enemy bolts and missiles in flight vanish.</li>
+  <li>{{ln:src/game.js|find=if (dist < 75) {}} Any TIE within 75 units is pushed to exactly 85 units away along the line from you to it.
+    Overlapping asteroids push <em>you</em> out instead, just beyond the rock's radius.</li>
+  <li>{{ln:src/game.js|find=this.keys.clear();|nth=1}} Inputs are reset so the ship starts level and still.</li>
+  <li>{{ln:src/game.js|find=this.hud.showWaveBanner(`RESUMING WAVE}} A banner tells the player what just happened.</li>
+</ol>
+<aside class="callout note"><p><code>continueGame</code> calls <code>setMusicIntensity(this.isWarping ? 0.45 : 1.0)</code>, but
+<code>_gameOver</code> always sets <code>isWarping = false</code> first, so the 0.45 branch can never run. It's a leftover, not a bug.</p></aside>
+
+<h2>Waves: the game's levels</h2>
+<p>Instead of hand-built levels, the game has <b>waves</b>: a group of enemies that appears together, and a "level" ends when they're
+all destroyed. {{ref:src/game.js|symbol=_spawnWave}} decides who shows up:</p>
+{{code:src/game.js|find=_spawnWave(waveNum) {|after=36|hl=const total = Math.min(15, 6 + waveNum);;if (waveNum % 2 === 0) plan.push('vader');|title=Wave composition: hand-written for 1–4, procedural from 5}}
+<table>
+  <thead><tr><th>Wave</th><th>Label</th><th>Enemies</th></tr></thead>
+  <tbody>
+    <tr><td>1</td><td>TIE PATROL</td><td>5 fighters</td></tr>
+    <tr><td>2</td><td>INTERCEPTOR SQUADRON</td><td>4 fighters, 3 interceptors</td></tr>
+    <tr><td>3</td><td>IMPERIAL BOMBER WING</td><td>4 fighters, 3 interceptors, 2 bombers</td></tr>
+    <tr><td>4</td><td>VADER'S BLACK SQUADRON</td><td>Vader's TIE Advanced, 4 interceptors, 3 fighters</td></tr>
+    <tr><td>5+</td><td>IMPERIAL ARMADA</td><td><code>min(15, 6 + wave)</code> random ships (45% fighter, 35% interceptor, 20% bomber), plus Vader on even waves</td></tr>
+  </tbody>
+</table>
+<p>This is a classic structure: <b>authored</b> early waves that teach one new enemy at a time (fighters, then interceptors, then bombers,
+then a boss), followed by an <b>endless procedural</b> phase. The <a class="term" href="glossary.html#wave">wave</a> label and the
+sector name go into the banner at the end of the function ({{ref:src/game.js|find=this.hud.showWaveBanner(`WAVE }}).</p>
+
+<h3>The difficulty curve</h3>
+<p>Composition is only half the story. Every enemy's stats are scaled by the wave number as it's created:</p>
+{{code:src/game.js|find=const scaleHp =|after=9|title=Per-enemy scaling in _spawnWave}}
+<p>Each multiplier grows linearly and then hits a cap (<code>Math.min</code>). That shape (rise, then plateau) is a common
+<a class="term" href="glossary.html#difficulty-curve">difficulty curve</a>: it keeps late waves from becoming literally impossible. Drag
+the slider to see how the numbers evolve; the bars show the enemy count (wave 5+ uses the base count without the random mix).</p>
+<div class="viz" id="diff-viz">
+  <canvas width="800" height="280"></canvas>
+  <div class="controls"><label>Wave <input type="range" min="1" max="20" step="1" value="6"><output>6</output></label></div>
+  <div class="diff-table" style="font:13px ui-monospace,Consolas,monospace;margin-top:.4em"></div>
+</div>
+<script>(function(){
+  const root = document.getElementById('diff-viz');
+  const c = root.querySelector('canvas'); const ctx = c.getContext('2d');
+  const slider = root.querySelector('input'); const out = root.querySelector('output'); const tbl = root.querySelector('.diff-table');
+  const col = (v) => Academy.css(v);
+  const N = 20;
+  function stats(w) {
+    return {
+      count: w === 1 ? 5 : w === 2 ? 7 : w === 3 ? 9 : w === 4 ? 8 : Math.min(15, 6 + w) + (w % 2 === 0 ? 1 : 0),
+      speed: Math.min(1.38, 1 + (w - 1) * 0.05),
+      turn: Math.min(1.4, 1 + (w - 1) * 0.05),
+      fire: Math.min(1.55, 1 + (w - 1) * 0.07),
+      dmg: Math.min(1.45, 1 + (w - 1) * 0.055),
+      hp: (40 + Math.min(84, Math.max(0, w - 1) * 6)) / 40,
+      spread: Math.max(2.6, 8.5 - (w - 1) * 0.65),
+      laser: 235 + Math.min(95, (w - 1) * 14)
+    };
+  }
+  const SERIES = [
+    ['hp', 'fighter HP ×', '--bug'], ['fire', 'fire rate ×', '--accent'], ['dmg', 'damage ×', '--accent-2'],
+    ['speed', 'speed ×', '--try'], ['turn', 'turn rate ×', '--muted']
+  ];
+  function draw() {
+    const w = Number(slider.value); out.textContent = w;
+    const L = 50, R = c.width - 150, T = 20, B = c.height - 34;
+    ctx.clearRect(0, 0, c.width, c.height);
+    ctx.font = '12px system-ui,sans-serif';
+    const x = (i) => L + ((i - 1) / (N - 1)) * (R - L);
+    const yM = (m) => B - ((m - 1) / 2.2) * (B - T);       // multipliers 1..3.2
+    const yC = (n) => B - (n / 16) * (B - T);               // enemy count 0..16
+    // grid
+    ctx.strokeStyle = col('--border'); ctx.fillStyle = col('--muted'); ctx.lineWidth = 1;
+    for (let m = 1; m <= 3.2; m += 0.5) { ctx.beginPath(); ctx.moveTo(L, yM(m)); ctx.lineTo(R, yM(m)); ctx.stroke(); ctx.fillText(m.toFixed(1) + '×', 8, yM(m) + 4); }
+    for (let i = 1; i <= N; i++) { if (i === 1 || i % 2 === 0) ctx.fillText(String(i), x(i) - 5, B + 16); }
+    ctx.fillText('wave', R - 20, B + 30);
+    // count bars
+    for (let i = 1; i <= N; i++) {
+      const s = stats(i);
+      ctx.fillStyle = col(i === w ? '--accent' : '--border');
+      ctx.globalAlpha = i === w ? 0.45 : 0.6;
+      ctx.fillRect(x(i) - 9, yC(s.count), 18, B - yC(s.count));
+      ctx.globalAlpha = 1;
+    }
+    // multiplier lines
+    SERIES.forEach(([k, label, cv], si) => {
+      ctx.strokeStyle = col(cv); ctx.lineWidth = 2.5; ctx.beginPath();
+      for (let i = 1; i <= N; i++) { const v = stats(i)[k]; i === 1 ? ctx.moveTo(x(i), yM(v)) : ctx.lineTo(x(i), yM(v)); }
+      ctx.stroke();
+      ctx.fillStyle = col(cv); ctx.fillRect(R + 16, T + si * 22, 12, 12);
+      ctx.fillStyle = col('--text'); ctx.fillText(label, R + 34, T + 10 + si * 22);
+    });
+    ctx.fillStyle = col('--border'); ctx.fillRect(R + 16, T + 5 * 22, 12, 12);
+    ctx.fillStyle = col('--text'); ctx.fillText('enemy count', R + 34, T + 10 + 5 * 22);
+    // cursor
+    ctx.strokeStyle = col('--accent'); ctx.setLineDash([4, 4]); ctx.beginPath(); ctx.moveTo(x(w), T); ctx.lineTo(x(w), B); ctx.stroke(); ctx.setLineDash([]);
+    const s = stats(w);
+    tbl.textContent = 'wave ' + w + ': ' + s.count + ' ships | fighter HP ' + Math.round(s.hp * 40) + ' | speed ×' + s.speed.toFixed(2) +
+      ' | turn ×' + s.turn.toFixed(2) + ' | fire rate ×' + s.fire.toFixed(2) + ' | damage ×' + s.dmg.toFixed(3) +
+      ' | aim spread ' + s.spread.toFixed(2) + ' | bolt speed ' + s.laser;
+  }
+  slider.addEventListener('input', draw);
+  draw();
+  if (Academy.onTheme) Academy.onTheme(draw);
+})();</script>
+<aside class="callout try"><p>In <code>src/game.js</code>, change <code>0.05</code> in
+<code>const speedMult = Math.min(1.38, 1 + (waveNum - 1) * 0.05);</code> to <code>0.15</code>. TIEs will reach full speed by wave 4
+instead of wave 9. Play waves 1–4 and feel how much harder it gets, then put it back.</p></aside>
+<aside class="callout why"><p>Most caps are reached between waves 8 and 15 (speed at wave 9, fire rate and damage around 9, HP at 15,
+the count of 15 at wave 9). After that, difficulty only comes from the random mix and Vader's extra HP on even waves
+(<code>spec.hp + Math.min(350, …)</code>). That's a deliberate choice: an endless game needs a ceiling, otherwise every run ends at the
+same wall. The trade-off is that very long runs get a little samey; games often add new <em>kinds</em> of challenge (boss waves, hazards)
+instead of bigger numbers.</p></aside>
+
+<h2>The wave → hyperspace → wave cycle</h2>
+<p>Clearing a wave doesn't immediately spawn the next one. There's a little ceremony with careful <a class="term"
+href="glossary.html#pacing">pacing</a>: a breather, a turn towards open space, a <a class="term" href="glossary.html#hyperspace-jump">hyperspace
+jump</a> that swaps the whole sector, and an ambush on arrival.</p>
+<figure class="diagram"><pre class="mermaid">
+flowchart TD
+  A["Fighting wave N"] -->|"enemies.length === 0"| B{"Jedi blast<br/>pending?"}
+  B -->|no| C["waveClearTimer &gt; 0.55 s<br/>(wait up to 2.2 s for power-ups)"]
+  B -->|yes| D["wait for blast to end<br/>+ 1.0 s"]
+  C --> E["_startHyperspaceJump()"]
+  D --> E
+  E --> F["align: turn to open space<br/>(≤ 1.2 s)"]
+  F --> G["_igniteHyperspace()"]
+  G --> H["_updateHyperspace: 4.4 s warp"]
+  H -->|"progress 0.5"| I["_relocateSector()<br/>env.setSector(wave + 1)"]
+  H -->|"progress ≥ 0.70 and backdrop not ready"| J["hold progress"]
+  J --> H
+  H -->|"progress 0.86"| K["_spawnWave(N + 1)"]
+  K -->|"progress 1"| A2["Fighting wave N + 1"]
+</pre><figcaption>The level loop. <code>isWarping</code> is effectively a sub-state of <code>'playing'</code>.</figcaption></figure>
+<figure class="diagram"><img src="../assets/hyperspace_jump.gif" alt="The hyperspace jump in the game" loading="lazy" style="width:100%;border-radius:8px"><figcaption>The jump in action (from the project's <code>assets/</code> folder).</figcaption></figure>
+
+<h3>Detecting "wave cleared"</h3>
+<p>There's no "wave finished" event. Instead, every frame the active loop checks whether the enemy list is empty. This is called
+<b>polling</b>, and it's typical in game loops:</p>
+{{code:src/game.js|find=else if (this.enemies.length === 0) {|after=32|hl=this.wave % 5 === 0;const waitForPowerups = hasInboundPowerup;this._startHyperspaceJump()|title=The wave-clear check at the end of the active loop}}
+<ol class="annot">
+  <li>{{ln:src/game.js|find=if (this.wave > 0 && this.wave % 5 === 0 && this._lastJediGrantWave !== this.wave) {}} <b>Jedi charge
+    reward.</b> Clearing waves 5, 10, 15… grants one Jedi Blast (max 3). Because this block runs every frame while the sky is empty,
+    <code>_lastJediGrantWave</code> remembers that this wave has already paid out, so you get one charge, not sixty per second.</li>
+  <li>{{ln:src/game.js|find=if (this.jediBlastPendingWarp) {}} If you ended the wave with a Jedi Blast, wait for the shockwave to finish,
+    then a further second, before jumping.</li>
+  <li>{{ln:src/game.js|find=this.waveClearTimer += dt;}} Otherwise, a short breather of 0.55 s…</li>
+  <li>{{ln:src/game.js|find=const hasInboundPowerup = this.powerups.some(}} …extended up to 2.2 s if a power-up is already flying
+    towards you or is within <code>POWERUP_PULL_RANGE</code>. Without this, the last kill's power-up would vanish in the jump (power-ups
+    are cleared by <code>_relocateSector</code>), which would feel like a theft.</li>
+</ol>
+<aside class="callout bug"><p><b>Dead code alert.</b> Just above this block there's an <code>else if (this.awaitingNextWave)</code> branch
+that counts down <code>postWarpDelay</code> and then spawns the next wave. Search the project and you'll find that
+<code>awaitingNextWave</code> is only ever set to <code>false</code>, never <code>true</code>. The next wave is actually spawned inside
+<code>_updateHyperspace</code> at 86% progress. The <code>awaitingNextWave</code> path is a leftover from an earlier design (a pause
+<em>after</em> the jump) and can't run. <code>activateJediBlast</code> still checks it, also harmlessly. It's worth deleting: unreachable
+branches mislead the next reader (here, you).</p></aside>
+
+<h3>The jump itself</h3>
+<p>{{ref:src/game.js|symbol=_startHyperspaceJump}} sets <code>isWarping = true</code>, picks a direction with no planet in the way
+({{ref:src/game.js|symbol=_pickOpenSpaceWarpYaw}}), clears any projectiles still flying, and, cleverly, starts uploading the
+<em>next</em> sector's background image to the GPU now, while there's no combat to stutter. From then on, <code>_animate</code> calls
+<code>_updateHyperspace</code> instead of the normal systems. That function has two phases: <b>align</b> (turn to the jump heading, at
+most 1.2 s, then <code>_igniteHyperspace()</code>), and the <b>warp</b> proper, driven by a single number, <code>progress</code>, from 0
+to 1 over <code>warpDuration</code> = 4.4 s:</p>
+{{code:src/game.js|find=Hold inside deep hyperspace cruise until|after=9|hl=this.warpElapsed = holdElapsed;;const warpCurve = Math.sin(progress * Math.PI);|title=The warp clock, with a "wait for loading" hold}}
+<ol class="annot">
+  <li>{{ln:src/game.js|find=const holdElapsed = this.warpDuration * 0.70;}} <b>Loading hold.</b> If the arriving sector's backdrop
+    isn't ready when the warp reaches 70%, the clock is pinned there. The player sees a slightly longer trip through the tunnel instead
+    of arriving in front of a blank sky. This is the same trick as the elevator rides and long corridors that console games use to hide
+    loading.</li>
+  <li>{{ln:src/game.js|find=const warpCurve = Math.sin(progress * Math.PI);}} <b>Speed curve.</b> <code>sin(progress·π)</code> rises
+    from 0 to 1 at the midpoint and falls back to 0, so speed is <code>cruiseSpeed + warpCurve * 420</code>: a smooth acceleration and
+    deceleration with no extra code.</li>
+</ol>
+<p>Everything else in the warp is keyed to <code>progress</code> thresholds:</p>
+<table>
+  <thead><tr><th>progress</th><th>What happens</th></tr></thead>
+  <tbody>
+    <tr><td>0 – 0.14</td><td>Spool-up: tiny star stretch, light shake</td></tr>
+    <tr><td>0.12 – 0.34</td><td>The real world (planets, asteroids, stars) squeezes away (<code>_applyWorldWarpScale</code>)</td></tr>
+    <tr><td>0.14</td><td>Entry flash (<code>hud.flashWarpBurst()</code>)</td></tr>
+    <tr><td>0.14 – 0.30</td><td>Starlines stretch, tunnel fades in</td></tr>
+    <tr><td>0.30 – 0.74</td><td>Deep hyperspace: full tunnel</td></tr>
+    <tr><td><b>0.5</b></td><td><b><code>_relocateSector()</code></b>: hidden by the tunnel, the ship is moved, the sector swapped</td></tr>
+    <tr><td>0.70</td><td>Loading hold, if needed</td></tr>
+    <tr><td>0.74 – 1.0</td><td>Tunnel collapses, new world expands into view</td></tr>
+    <tr><td><b>0.86</b></td><td>Exit flash and <b><code>_spawnWave(this.wave + 1)</code></b>: enemies start at 35% scale and grow</td></tr>
+    <tr><td>1.0</td><td><code>isWarping = false</code>, back to normal play</td></tr>
+  </tbody>
+</table>
+{{code:src/game.js|symbol=_relocateSector|hl=this.currentSectorName = this.env.setSector(this.wave + 1, this.yaw, this.playerRoot.position);;this.shield = Math.min(this.maxShield, this.shield + 35);}}
+<p>The relocation is the "scene change" behind the curtain: a random new heading, the ship back at <code>(0, 0, 120)</code>, a new
+sector chosen by <code>env.setSector(this.wave + 1, …)</code> (see <a href="09-environment-and-sky.html">Environment &amp; Sky</a>),
+old power-ups removed, and a partial refill: +35 shield, +12 hull, full lasers, boost and torpedoes. That refill is a pacing tool, a
+small reward that makes each new sector feel like a fresh start without fully undoing the damage you took.</p>
+<aside class="callout why"><p><b>Why drive everything off one <code>progress</code> number?</b> Because a cinematic sequence is easier
+to tune as a timeline than as a chain of timers. Every effect asks "where are we in the sequence?" and the thresholds sit side by side
+in one function. It also makes the warp <em>scrubbable</em>: the World Simulator literally has a slider that sets <code>progress</code>
+(see <a href="15-world-simulator.html">World Simulator</a>). The cost is a very long function (<code>_updateHyperspace</code> is about
+200 lines) mixing camera, audio, VFX and gameplay.</p></aside>
+
+<h2>The Jedi Blast Wave</h2>
+<figure class="diagram"><img src="../assets/jedi_blast.gif" alt="The Jedi blast wave sweeping across the sky" loading="lazy" style="width:100%;border-radius:8px"><figcaption>A Jedi Blast clearing a wave.</figcaption></figure>
+<p>The Jedi Blast is a "smart bomb": a limited-use ability that clears the screen. From a game-flow point of view, it's interesting
+because it <em>ends the wave</em> and has to fit into the wave cycle. Press J and {{ref:src/game.js|symbol=activateJediBlast}} runs:</p>
+{{code:src/game.js|find=activateJediBlast() {|after=8|title=Guards and charge spending}}
+{{code:src/game.js|find=this.jediBlastPendingWarp = true;|after=8|hl=this.jediInvulnerable = true;;this._dissolveEnemyProjectiles();|title=…and the end of activateJediBlast}}
+<ol class="annot">
+  <li>{{ln:src/game.js|find=this.awaitingNextWave) return;}} <b>Guards:</b> only
+    while playing, never mid-warp, and never while a blast is already running (<code>jediBlastPendingWarp</code> or an active wave).</li>
+  <li>{{ln:src/game.js|find=if (!JEDI_BLAST_TEST_UNLIMITED) {}} A debug switch: set <code>JEDI_BLAST_TEST_UNLIMITED</code> to
+    <code>true</code> at the top of the file and charges are never spent. Handy for testing, dangerous to ship.</li>
+  <li>{{ln:src/game.js|find=this.jediBlastPendingWarp = true;}} This flag tells the wave-clear check "a jump is coming, but wait for the
+    blast" (the yellow branch in the flowchart above).</li>
+  <li>{{ln:src/game.js|find=this.jediInvulnerable = true;}} <b>Invulnerability until the next wave.</b> <code>_damagePlayer</code>
+    shows a shield flash and returns early; enemies stop firing (<code>_fireEnemyLaser</code> and <code>_fireEnemyMissile</code> both
+    return if this is set). <code>_spawnWave</code> and <code>_clearDynamicObjects</code> reset it to <code>false</code>.</li>
+  <li>{{ln:src/game.js|find=this._dissolveEnemyProjectiles();}} Every enemy bolt and missile already in flight fizzles into blue sparks
+    ({{ref:src/game.js|symbol=_dissolveEnemyProjectiles}}).</li>
+</ol>
+<p>Then, every frame for 2.35 s, {{ref:src/game.js|symbol=_updateJediBlasts}} grows the sphere (quickly to 16 units, then accelerating
+out to 1250) and sweeps it across the sector:</p>
+{{code:src/game.js|find=if (!e.empTriggered && e.mesh.position.distanceTo(w.origin) <= w.radius + e.hitRadius) {|before=2|after=3|title=The sweep: a growing sphere vs every enemy}}
+<p>Any TIE whose centre is inside the sphere (plus its hit radius) gets an EMP "malfunction" ({{ref:src/game.js|symbol=_triggerEnemyMalfunction}}):
+electric arcs, sparks, a zap sound, and it drifts powerless for one second before <code>_updateEnemies</code> destroys it with a blue
+explosion (and you still get the score). The same sweep destroys enemy missiles and small asteroids. Once the list is empty, the normal
+wave-clear check takes over and you jump.</p>
+<aside class="callout warn"><p><code>_triggerEnemyMalfunction</code> creates a new <code>LineBasicMaterial</code>, one
+<code>SpriteMaterial</code> per arc, and new geometries for <em>every</em> enemy hit. Up to 16 enemies at once means dozens of
+allocations in one frame, which is precisely what the rest of the performance pass removed elsewhere (the Jedi sphere itself uses a
+pre-built rig, {{ref:src/game.js|symbol=_buildJediRig}}). They are disposed afterwards in <code>_disposeEnemyEmp</code>, so it doesn't
+leak, but it's a hitch risk on low-end devices.</p></aside>
+
+<h2>Power-ups</h2>
+<p>A <a class="term" href="glossary.html#power-up">power-up</a> is a collectible that improves the player for a while. Here they're dropped by
+enemies in {{ref:src/game.js|symbol=_destroyEnemy}}:</p>
+{{code:src/game.js|find=Drop random powerups|after=12|title=Drop rules: bombers and Vader always drop; others 32% of the time}}
+<p>The drop table is a classic weighted roll: one random number, compared against cumulative thresholds (45% shield, 35% torpedo, 20%
+laser boost). Then {{ref:src/game.js|symbol=_updatePowerups}} spins them, pulls them in and applies them:</p>
+{{code:src/game.js|find=Tractor-beam pull engages only once|after=31|hl=if (distToPlayer <= POWERUP_PULL_RANGE) {;if (d < 22) {|title=Tractor pull and pickup}}
+<ol class="annot">
+  <li>{{ln:src/game.js|find=if (distToPlayer <= POWERUP_PULL_RANGE) {}} Once you come within 165 units (<code>POWERUP_PULL_RANGE</code>),
+    the power-up is "caught" (<code>pulled = true</code>) and stays caught even if you fly away.</li>
+  <li>{{ln:src/game.js|find=const ramp = Math.min(1, (p.age - 0.15) / 0.4);}} The pull speed ramps up over 0.4 s, so a power-up
+    dropped right next to you doesn't teleport.</li>
+  <li>{{ln:src/game.js|find=if (d < 22) {}} Within 22 units it's collected: <b>shield</b> +45 shield and +15 hull; <b>laser</b> 5 s of
+    boosted lasers (+3 s if already boosted, max 10 s) and full energy; <b>torpedo</b> +2 torpedoes.</li>
+  <li>Uncollected power-ups expire after 28 s (<code>life</code>).</li>
+</ol>
+<aside class="callout note"><p><code>_updatePowerups</code> also runs during <code>'dying'</code>, so a power-up already being pulled
+can be "collected" by the exploding ship, adding shield to a dead pilot. It changes nothing visible (death is already locked in, and
+<code>continueGame</code> refills everything anyway), but it shows how each system needs to think about every state it can run in.</p></aside>
+
+<h2>Cleaning up between runs</h2>
+{{code:src/game.js|symbol=_clearDynamicObjects}}
+<p>This is the "strike the set" job: every dynamic object (enemies, bolts, torpedoes, missiles, power-ups, Jedi waves, pooled effects,
+shield hits, borrowed lights) is removed or returned to its pool, and the arrays are emptied with <code>length = 0</code> (which keeps
+the same array object, so anyone holding a reference, like the HUD, sees the empty list). Notice pooled things are <em>released</em>,
+not destroyed: the next run reuses them without new allocations.</p>
+
+<h2>Why it's done this way, and alternatives</h2>
+<aside class="callout why"><p>A single string mode with guard clauses is the simplest state machine that works, and for five states it's
+the right call: anyone can read <code>if (this.mode === 'paused')</code>. Putting the flow in the same class as the gameplay means every
+transition can directly touch whatever it needs (the camera, the HUD, the sound engine) with no plumbing.</p></aside>
+<aside class="callout alt"><p><b>Alternatives:</b></p>
+<ul>
+  <li><b>State objects (the "State pattern").</b> Each state is an object with <code>enter()</code>, <code>update(dt)</code>,
+    <code>exit()</code>. <code>_animate</code> becomes <code>this.state.update(dt)</code>, and the "what runs in which state" table lives
+    in one place per state. Scales well to 10+ states (shop, cutscene, boss intro…), at the cost of more files.</li>
+  <li><b>A transition table.</b> <code>{ playing: { pause: 'paused', die: 'dying' }, … }</code> and one <code>send(event)</code>
+    function. Illegal transitions are rejected in one spot, and the table doubles as documentation (libraries like XState do this).</li>
+  <li><b>Hierarchical states.</b> Right now <code>isWarping</code>, <code>jediBlastPendingWarp</code> and <code>waveClearTimer</code> form
+    a hidden sub-machine inside <code>'playing'</code> (combat → cleared → aligning → warping). Making it explicit, e.g.
+    <code>this.phase = 'combat' | 'cleared' | 'warp'</code>, would make bugs like the dead <code>awaitingNextWave</code> branch obvious.</li>
+  <li><b>Data-driven waves.</b> Instead of an <code>if/else</code> ladder, a list like
+    <code>[{ label: 'TIE PATROL', ships: { fighter: 5 } }, …]</code> that designers can edit without touching logic.</li>
+</ul></aside>
+
+<h2>Pitfalls and weak spots</h2>
+<ul>
+  <li><b>State lives in many flags.</b> <code>mode</code>, <code>isWarping</code>, <code>warpIgnited</code>, <code>jediBlastPendingWarp</code>,
+    <code>jediInvulnerable</code>, <code>continueGraceTimer</code>, <code>_postDeathFx</code>… Each combination must make sense. Every new
+    flag multiplies the cases to think about.</li>
+  <li><b>Hand-written resets</b> in the constructor, <code>startNewGame</code>, <code>continueGame</code>, <code>_relocateSector</code>
+    and <code>_gameOver</code> must stay in sync.</li>
+  <li><b>Unreachable code:</b> the <code>awaitingNextWave</code> / <code>postWarpDelay</code> path and the <code>isWarping</code> check in
+    <code>continueGame</code>.</li>
+  <li><b>Outdated comment</b> on <code>this.mode</code> (missing <code>'dying'</code>).</li>
+  <li><b><a class="term" href="glossary.html#magic-number">Magic numbers</a></b> everywhere in pacing: 0.55, 2.2, 1.0, 0.5, 2.6, 0.86, 75,
+    85, 22, 165… Named constants at the top of the file (as <code>POWERUP_PULL_RANGE</code> and <code>MAX_JEDI_BLASTS</code> already are)
+    would make tuning much easier.</li>
+  <li><b>Unlimited continues</b> keep the score, so the saved high score isn't a fair "best run".</li>
+  <li><b>Per-kill <code>localStorage</code> writes</b> and per-EMP material allocations during combat.</li>
+</ul>
+
+<h2>Recap</h2>
+<ul>
+  <li><code>this.mode</code> is a five-state machine: <code>menu → playing ⇄ paused</code>, <code>playing → dying → gameover →
+    playing</code>. Guard clauses at the top of each transition keep it consistent.</li>
+  <li><code>_animate</code> branches on the mode with early returns: static render for paused, particle-only for the first 2.6 s of game
+    over, "world but not player" for dying.</li>
+  <li>Waves 1–4 are authored, 5+ are procedural; stats scale linearly with caps (the difficulty curve).</li>
+  <li>Wave clear → short breather (longer if a power-up is inbound) → align → 4.4 s warp driven by one <code>progress</code> value →
+    sector swap at 0.5 → next wave at 0.86.</li>
+  <li>Jedi Blast: a charge every 5th wave (max 3), EMP sweep, invulnerability until the next wave, then the normal jump.</li>
+  <li>The high score is the only thing persisted, in <code>localStorage</code>.</li>
+</ul>
+<h2>Where to look next</h2>
+<ul>
+  <li><a href="03-game-loop.html">The Game Loop</a>: the frame loop this lesson branches inside.</li>
+  <li><a href="06-enemies-and-ai.html">Enemies &amp; AI</a>: what the TIEs you spawn here actually do.</li>
+  <li><a href="09-environment-and-sky.html">Environment &amp; Sky</a>: what <code>env.setSector</code> swaps during the jump.</li>
+  <li><a href="11-hud-and-cockpit.html">HUD &amp; Cockpit</a>: the wave banners and the Jedi charge indicator.</li>
+  <li><a href="15-world-simulator.html">World Simulator</a>: a tool that lets you scrub the warp timeline by hand.</li>
+</ul>

@@ -1,0 +1,137 @@
+<article class="exercise" data-level="easy">
+  <h3>Bigger battery, hotter guns</h3>
+  <p>Let the X-Wing fire its beam for longer: drain energy at 12 per second instead of 18, recharge at 45 instead of 34, and unlock the guns
+  after overheating at 30% instead of 18%. Where: {{ref:src/game.js|find=const wantsFire = this.mouseDownLeft}}</p>
+  <details class="hint"><summary>Hint 1</summary><p>There are three numbers to change in <code>_updatePlayerBeams</code>: one in the "not firing" branch, one in the "firing" branch, and the overheat-recovery threshold.</p></details>
+  <details class="hint"><summary>Hint 2</summary><p>The HUD reads <code>this.laserEnergy</code> directly, so the energy bar updates by itself.</p></details>
+  <details class="solution"><summary>Show solution</summary>
+    <pre class="code" data-lang="js">if (this.beamOverheated &amp;&amp; this.laserEnergy &gt;= 30) {     // was 18
+  this.beamOverheated = false;
+}
+// ...not firing:
+this.laserEnergy = Math.min(100, this.laserEnergy + 45 * dt); // was 34
+// ...firing:
+this.laserEnergy = Math.max(0, this.laserEnergy - 12 * dt);   // was 18</pre>
+    <p>Verify: hold the trigger with a stopwatch. A full bar should now last about 8.3 s (100 / 12) instead of about 5.5 s. After it empties, the
+    beam stays locked until the bar is back to 30%, which takes about 0.7 s (30 / 45). The fights in waves 1–3 should feel noticeably easier.</p>
+  </details>
+</article>
+
+<article class="exercise" data-level="medium">
+  <h3>Add a scatter-gun: seven hitscan pellets</h3>
+  <p>Add a secondary weapon on the <kbd>V</kbd> key: a short-range shotgun blast of 7 hitscan pellets in a small random cone, 18 damage
+  each, 220 units range, 1.2 s cooldown. Reuse the game's own ray maths. Where: the key handler near
+  {{ref:src/game.js|find=if ((code === 'KeyX'}}, a new method next to {{ref:src/game.js|symbol=fireTorpedo}}, and the cooldowns in
+  {{ref:src/game.js|find=this.torpedoCooldown = Math.max(0, this.torpedoCooldown - dt);}}</p>
+  <details class="hint"><summary>Hint 1</summary><p>Each pellet is just a direction. Start from the ship's forward vector and add small random amounts of the ship's right and up vectors (all three come from <code>applyQuaternion(this.playerRoot.quaternion)</code>), then normalise. <code>_raySphereIntersect</code> needs a unit-length direction!</p></details>
+  <details class="hint"><summary>Hint 2</summary><p>For each pellet, loop over <code>this.enemies</code>, call <code>this._raySphereIntersect(origin, dir, e.mesh.position, e.hitRadius + 1)</code>, and keep the smallest <code>t</code> that is ≥ 0 and below the range. That's exactly the "closest hit" loop from <code>_updatePlayerBeams</code>.</p></details>
+  <details class="hint"><summary>Hint 3</summary><p>When a pellet kills an enemy, call <code>this._destroyEnemy(index)</code>. Because you search the closest enemy again for each pellet, the shifted array indexes after a <code>splice</code> don't matter.</p></details>
+  <details class="solution"><summary>Show solution</summary>
+    <p>1. Constructor (next to <code>this.fireCooldown = 0;</code>): <code>this.scatterCooldown = 0;</code></p>
+    <p>2. <code>_updatePlayer</code>, next to the torpedo cooldown: <code>this.scatterCooldown = Math.max(0, this.scatterCooldown - dt);</code></p>
+    <p>3. Key handler in <code>_bindEvents</code>:</p>
+    <pre class="code" data-lang="js">if (code === 'KeyV' &amp;&amp; this.mode === 'playing') {
+  this.fireScatter();
+}</pre>
+    <p>4. The new method:</p>
+    <pre class="code" data-lang="js">fireScatter() {
+  if (this.scatterCooldown &gt; 0) return;
+  this.scatterCooldown = 1.2;
+  const q = this.playerRoot.quaternion;
+  const origin = this.playerRoot.position;
+  const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(q);
+  const right = new THREE.Vector3(1, 0, 0).applyQuaternion(q);
+  const up = new THREE.Vector3(0, 1, 0).applyQuaternion(q);
+  const dir = new THREE.Vector3();
+  for (let p = 0; p &lt; 7; p++) {
+    dir.copy(fwd)
+      .addScaledVector(right, (Math.random() - 0.5) * 0.16)
+      .addScaledVector(up, (Math.random() - 0.5) * 0.16)
+      .normalize();                       // unit length, as _raySphereIntersect requires
+    let best = -1;
+    let bestT = 220;                      // max range
+    for (let i = 0; i &lt; this.enemies.length; i++) {
+      const e = this.enemies[i];
+      const t = this._raySphereIntersect(origin, dir, e.mesh.position, e.hitRadius + 1);
+      if (t &gt;= 0 &amp;&amp; t &lt; bestT) { bestT = t; best = i; }
+    }
+    if (best !== -1) {
+      const e = this.enemies[best];
+      e.hp -= 18;
+      this._spawnImpactSparks(e.mesh.position, 0xffaa33, 4);
+      if (e.hp &lt;= 0) this._destroyEnemy(best);
+    }
+  }
+  const muzzle = origin.clone().addScaledVector(fwd, 4);
+  this.vfx.spawnFlash(muzzle, 0xffaa33, 6, 0.12);
+  this.sound.playTorpedoLaunch();
+}</pre>
+    <p>Verify: get within ~150 units of a TIE fighter, aim roughly at it and press <kbd>V</kbd>. Sparks should appear; three or more pellets
+    (54+ damage) kill a wave-1 fighter. Pressing <kbd>V</kbd> rapidly should only fire every 1.2 s. Stretch goals: make pellets stop at
+    asteroids (test <code>this.env.asteroids</code> in the same loop, like the beam does), show the cooldown on the HUD, or make the cone
+    tighter and range longer during Laser Boost.</p>
+  </details>
+</article>
+
+<article class="exercise" data-level="hard">
+  <h3>Add a spatial-grid broad phase for bolts vs asteroids</h3>
+  <p>Replace the "every bolt vs every asteroid" loop in {{ref:src/game.js|symbol=_updateLasers}} with a uniform grid: once per frame, put
+  each asteroid into the grid cells its bounding sphere overlaps; then each bolt only tests the asteroids in the cells its swept segment
+  touches. Measure before and after with the perf overlay (<kbd>`</kbd> key, {{ref:src/game.js|symbol=togglePerfOverlay}}).</p>
+  <details class="hint"><summary>Hint 1</summary><p>Use a cell size larger than the biggest step plus the biggest asteroid: bolts move at most ~16.5 units per frame and asteroid radii are at most about 16.6 (see <code>radius * 0.92</code> in <code>src/environment.js</code>). 64 units is a good start.</p></details>
+  <details class="hint"><summary>Hint 2</summary><p>A <code>Map</code> from a string key like <code>"3,-1,7"</code> to an array of asteroids is the simplest grid. Asteroids move (they can be deflected), so rebuild the grid every frame; with 42 asteroids that's trivial.</p></details>
+  <details class="hint"><summary>Hint 3</summary><p>One asteroid can sit in several cells, and a segment can touch several cells, so the same asteroid may come up twice. Stamp each asteroid with the current query number (<code>ast._q = queryId</code>) and skip ones already stamped. Also remember that <code>prevPos</code> is <code>this._tmpVec</code>: don't use <code>_tmpVec</code> inside your grid code.</p></details>
+  <details class="solution"><summary>Show solution</summary>
+    <pre class="code" data-lang="js">// New helpers in StarfighterGame
+_buildAsteroidGrid(cell) {
+  const grid = new Map();
+  for (const ast of this.env.asteroids) {
+    if (ast.destroyed) continue;
+    const p = ast.mesh.position, r = ast.radius;
+    for (let x = Math.floor((p.x - r) / cell); x &lt;= Math.floor((p.x + r) / cell); x++)
+      for (let y = Math.floor((p.y - r) / cell); y &lt;= Math.floor((p.y + r) / cell); y++)
+        for (let z = Math.floor((p.z - r) / cell); z &lt;= Math.floor((p.z + r) / cell); z++) {
+          const k = x + ',' + y + ',' + z;
+          let list = grid.get(k);
+          if (!list) grid.set(k, (list = []));
+          list.push(ast);
+        }
+  }
+  return grid;
+}
+
+_queryGrid(grid, cell, a, b, out) {
+  out.length = 0;
+  const q = (this._gridQuery = (this._gridQuery || 0) + 1);
+  for (let x = Math.floor(Math.min(a.x, b.x) / cell); x &lt;= Math.floor(Math.max(a.x, b.x) / cell); x++)
+    for (let y = Math.floor(Math.min(a.y, b.y) / cell); y &lt;= Math.floor(Math.max(a.y, b.y) / cell); y++)
+      for (let z = Math.floor(Math.min(a.z, b.z) / cell); z &lt;= Math.floor(Math.max(a.z, b.z) / cell); z++) {
+        const list = grid.get(x + ',' + y + ',' + z);
+        if (!list) continue;
+        for (const ast of list) {
+          if (ast._q === q) continue; // already collected
+          ast._q = q;
+          out.push(ast);
+        }
+      }
+  return out;
+}
+
+// In _updateLasers: before the loop
+const CELL = 64;
+const grid = this._buildAsteroidGrid(CELL);
+const nearby = this._nearbyAsteroids || (this._nearbyAsteroids = []);
+
+// ...and replace "for (const ast of this.env.asteroids) {" in the asteroid check with:
+for (const ast of this._queryGrid(grid, CELL, prevPos, l.pos, nearby)) {
+  // (body unchanged: the destroyed check and the _distSqPointToSegment test)
+}</pre>
+    <p>Why it is correct: an asteroid can only touch the segment if its sphere overlaps the segment's bounding box, and every cell that box
+    touches is visited. Every asteroid that overlaps any of those cells is returned, so no hit is lost.</p>
+    <p>Verify: play with the perf overlay open and compare frame times. <b>Be honest with yourself about the result</b>: with 42 asteroids and
+    a few dozen bolts, the grid will probably be no faster (it may even be slower, because of the string keys and the <code>Map</code>).
+    To see the broad phase pay off, temporarily raise <code>ASTEROID_COUNT</code> in {{ref:src/environment.js|find=const ASTEROID_COUNT = 42;}}
+    to 400 and compare both versions. That's the real lesson: measure first, optimise second. Stretch goal: use numeric keys
+    (<code>(x * 73856093) ^ (y * 19349663) ^ (z * 83492791)</code>) to avoid building strings every frame.</p>
+  </details>
+</article>

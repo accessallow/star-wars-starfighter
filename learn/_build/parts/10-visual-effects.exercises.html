@@ -1,0 +1,69 @@
+<article class="exercise" data-level="easy">
+  <h3>A bigger, longer shockwave</h3>
+  <p>Make the explosion shockwave ring spread wider and stay visible longer. Where: {{ref:src/fx.js|find=// Shockwave ring expansion}}.</p>
+  <details class="hint"><summary>Hint</summary><p>Two numbers control the ring: the radius factor <code>19</code> in <code>Math.pow(t, 0.42) * 19 * ex.scale</code>, and how fast it fades, <code>1 - t * 1.8</code> (fully gone at t = 1 / 1.8 ≈ 0.56 of the explosion's life).</p></details>
+  <details class="solution"><summary>Show solution</summary>
+    <pre class="code" data-lang="js">ex.rig.ring.scale.setScalar(Math.max(0.001, Math.pow(t, 0.42) * 30 * ex.scale));
+const ringOpacity = Math.max(0, 0.6 * (1 - t * 1.2)); // now visible for ~83% of the explosion</pre>
+    <p>Shoot a TIE: the ring now sweeps further out. Because the simulator shares <code>CombatVfx</code>, its explosions change too. Use the timeline visualisation in the lesson to predict the result before you try it.</p>
+  </details>
+</article>
+
+<article class="exercise" data-level="medium">
+  <h3>Purple explosions while laser-boosted</h3>
+  <p>While the Laser Boost power-up is active, enemies should explode in a purple fireball. Where: the ramps {{ref:src/fx.js|find=const RAMPS = {}}, the batches {{ref:src/fx.js|find=this.batches = {}}, the fireball choice in {{ref:src/fx.js|find=const fire = blue ? B.blueFireball : B.fireball;}} and the boost timer in {{ref:src/game.js|find=this.playerModel.userData.setLaserBoostGlow(this.laserBoostTimer > 0, performance.now() * 0.001);}}.</p>
+  <details class="hint"><summary>Hint 1</summary><p>A batch's colours come from its ramp, so you need a new ramp <em>and</em> a new <code>BillboardBatch</code> that uses it. Copy the <code>blueFireball</code> line and change the name and <code>colorRamp</code>.</p></details>
+  <details class="hint"><summary>Hint 2</summary><p>Add a simple flag on <code>CombatVfx</code>, e.g. <code>this.purpleMode = false</code>, read it in <code>_burst</code>, and set it every frame from <code>game.js</code>. That way no <code>spawnExplosion</code> call site has to change.</p></details>
+  <details class="solution"><summary>Show solution</summary>
+    <pre class="code" data-lang="js">// fx.js: RAMPS
+purpleFireball: [[0, 1.0, 0.9, 1.0], [0.15, 0.85, 0.45, 1.0], [0.45, 0.5, 0.12, 0.8], [1, 0.12, 0.02, 0.2]],
+
+// fx.js: CombatVfx constructor, inside this.batches = { … }
+purpleFireball: new BillboardBatch(scene, { capacity: Math.ceil(Q.puffCapacity * 0.6), map: puffTex, occlusion: 0.45, kind: PARTICLE_KIND.PUFF, drag: 0.3, colorRamp: 'purpleFireball', renderOrder: 3 }),
+// …and after the batches:
+this.purpleMode = false;
+
+// fx.js: _burst
+const fire = blue ? B.blueFireball : this.purpleMode ? B.purpleFireball : B.fireball;
+
+// game.js: _updatePlayer, right after setLaserBoostGlow(...)
+this.vfx.purpleMode = this.laserBoostTimer &gt; 0;</pre>
+    <p>Grab a Laser Boost and kill a TIE: the fireball cools from violet-white to deep magenta, while sparks and smoke stay as before. The new batch uses exactly the same shader source and defines as the others, so Three.js reuses the already-compiled program and there's no hitch. It also costs no draw call while it's empty (<code>mesh.visible = false</code>).</p>
+  </details>
+</article>
+
+<article class="exercise" data-level="hard">
+  <h3>A muzzle-flash light from the LightPool</h3>
+  <p>When you fire the lasers, nearby ships (and your own wings) should be lit red, or cyan when boosted, by the guns. Use the existing <code>LightPool</code> rather than adding a new light. Where: {{ref:src/game.js|symbol=_updatePlayerBeams}}, {{ref:src/fx.js|symbol=LightPool}}, {{ref:src/game.js|symbol=_beginPlayerDeath}}.</p>
+  <details class="hint"><summary>Hint 1</summary><p><code>acquire(owner, intensity)</code> needs an <em>owner</em>: any object with a <code>light</code> property. Create one in the constructor (<code>this._muzzleLightOwner = { light: null }</code>). Acquire while firing, <code>release</code> when you stop. Use a low intensity (~6) so explosions (28 × scale) can steal it.</p></details>
+  <details class="hint"><summary>Hint 2</summary><p>Two traps. (1) When an explosion steals the light, the pool sets <code>owner.light = null</code>, so re-acquire next frame. But <code>releaseAll()</code> (used on reset) does <em>not</em> clear owners' references, so also check <code>light.userData.owner === owner</code>. (2) When the X-Wing dies, <code>_updatePlayerBeams</code> stops running, so release the light in <code>_beginPlayerDeath</code> or it stays lit.</p></details>
+  <details class="solution"><summary>Show solution</summary>
+    <pre class="code" data-lang="js">// constructor, after this.lightPool = new LightPool(...)
+this._muzzleLightOwner = { light: null };
+
+// a small helper method on StarfighterGame
+_releaseMuzzleLight() {
+  const o = this._muzzleLightOwner;
+  if (o.light &amp;&amp; o.light.userData.owner === o) this.lightPool.release(o.light);
+  o.light = null;
+}
+
+// _updatePlayerBeams: first line inside the "not firing" block that ends with return
+this._releaseMuzzleLight();
+
+// _updatePlayerBeams: after the loop over the 4 muzzles
+const o = this._muzzleLightOwner;
+if (o.light &amp;&amp; o.light.userData.owner !== o) o.light = null; // lost it (releaseAll)
+if (!o.light) o.light = this.lightPool.acquire(o, 6);
+if (o.light) {
+  o.light.color.setHex(boosted ? 0x55e2ff : 0xff4422);
+  o.light.distance = 45;
+  this.playerRoot.getWorldPosition(o.light.position);
+  o.light.intensity = 5 + Math.random() * 2; // flicker
+}
+
+// _beginPlayerDeath
+this._releaseMuzzleLight();</pre>
+    <p>Fire near a TIE in chase view and its hull flickers red. On the LOW tier the pool is empty, so <code>acquire</code> returns <code>null</code> and nothing happens, which is safe by design. Check <code>?perf</code>: draw calls and shader programs stay the same, because no light was ever added to the scene.</p>
+  </details>
+</article>

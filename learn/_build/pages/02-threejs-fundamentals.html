@@ -1,0 +1,485 @@
+<!--
+title: Three.js Fundamentals
+subtitle: Renderer, scene, camera, meshes, materials, lights, textures and the scene graph, each explained through the exact way your game sets them up, with a live demo you can edit.
+minutes: 55
+-->
+<h2>The mental model: a film set</h2>
+<p><a class="term" href="glossary.html#threejs">Three.js</a> is a library that turns a description of a 3D world into
+pictures, using the graphics card through <a class="term" href="glossary.html#webgl">WebGL</a>. You never draw
+triangles yourself. You build a <em>scene</em>, put a <em>camera</em> in it, and ask a <em>renderer</em> to take a
+picture. Do that 60 times per second while moving things between pictures, and you have a game.</p>
+<aside class="callout analogy"><p>Think of a film set. The <b>scene</b> is the stage with everything on it. <b>Meshes</b>
+are the actors and props: each has a body (<b>geometry</b>) and a costume (<b>material</b>). <b>Lights</b> are the
+studio lamps. The <b>camera</b> decides what's in frame. The <b>renderer</b> is the film crew that, on every
+<code>render(scene, camera)</code>, shoots one frame. Groups are rigs: bolt a camera-arm, a pilot and four wings onto
+one dolly and you can move them all together.</p></aside>
+<figure class="diagram"><pre class="mermaid">
+flowchart TB
+  R["WebGLRenderer"] -- "render(scene, camera) every frame" --> S["Scene"]
+  R --> C["PerspectiveCamera (68°, near 0.2, far 16000)"]
+  S --> L["Lights: ambient, sun, rimLight, LightPool"]
+  S --> PR["playerRoot (Group)"]
+  PR --> PM["playerModel (X-Wing Group)"]
+  PM --> M1["Mesh = Geometry + Material"]
+  S --> E["TIE Groups (one per enemy)"]
+  S --> IM["enemyLaserMesh (InstancedMesh)"]
+  S --> ENV["sky dome, stars, asteroids"]
+</pre><figcaption>What the game's renderer draws each frame. Everything visible hangs somewhere under the <code>Scene</code>.</figcaption></figure>
+<p>This page uses the game's real numbers everywhere. Each demo is editable: change a value, press <b>Run</b> (or
+<kbd>Ctrl</kbd>+<kbd>Enter</kbd>), and see what happens.</p>
+
+<h2>Renderer, scene and camera</h2>
+<p>These three objects are created at the top of the <code>StarfighterGame</code> constructor:</p>
+{{code:src/game.js|find=// Three.js Renderer, Scene, Camera|after=13|hl=new THREE.WebGLRenderer;new THREE.Scene();new THREE.PerspectiveCamera}}
+<ol class="annot">
+  <li>{{ln:src/game.js|find=this.renderer = new THREE.WebGLRenderer({}} <b>The renderer.</b> It takes the existing <code>&lt;canvas id="game-canvas"&gt;</code> from <code>index.html</code> (otherwise it would create its own and you'd have to append it to the page).</li>
+  <li>{{ln:src/game.js|find=antialias: this.quality.antialias,}} <b>Antialiasing</b> smooths jagged triangle edges (MSAA). It can only be chosen when the WebGL context is created, which is why the quality tier is decided before the renderer exists and why changing QUALITY reloads the page. LOW turns it off.</li>
+  <li>{{ln:src/game.js|find=powerPreference: 'high-performance'}} <b>powerPreference</b> asks laptops with two GPUs to use the stronger one.</li>
+  <li>{{ln:src/game.js|find=this.renderer.setSize(window.innerWidth, window.innerHeight);|nth=1}} <b>setSize</b> sets the canvas size in CSS pixels. The <em>resolution</em> of the drawing buffer is that times the <a class="term" href="glossary.html#pixel-ratio">pixel ratio</a>, which <code>AdaptiveResolution</code> sets (and lowers on slow machines) via <code>renderer.setPixelRatio</code>.</li>
+  <li>{{ln:src/game.js|find=this.renderer.toneMapping = THREE.ACESFilmicToneMapping;}} <b><a class="term" href="glossary.html#tone-mapping">Tone mapping</a></b> squeezes very bright values (explosions, additive lasers) into the screen's 0–1 range with a film-like curve instead of hard clipping to white. <code>toneMappingExposure = 1.15</code> brightens everything a little.</li>
+  <li>{{ln:src/game.js|find=this.scene = new THREE.Scene();}} <b>The scene</b>: an empty root container. <code>environment.js</code> later gives it a background colour and fog.</li>
+  <li>{{ln:src/game.js|find=this.camera = new THREE.PerspectiveCamera(68}} <b>The camera</b>: <code>PerspectiveCamera(fov, aspect, near, far)</code>. 68° is the <em>vertical</em> <a class="term" href="glossary.html#field-of-view">field of view</a>; the aspect ratio is width ÷ height; and only things between 0.2 and 16,000 units from the camera are drawn (the <a class="term" href="glossary.html#near-far-planes">near and far planes</a>).</li>
+</ol>
+<p>Here's the same setup, minimal. The ship is a box; the numbers are the game's.</p>
+<div class="demo" data-title="Renderer + scene + camera, with the game's settings" data-height="300"><textarea class="demo-code" spellcheck="false">
+import * as THREE from 'three';
+// Same settings as the StarfighterGame constructor (src/game.js)
+const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5)); // HIGH tier's maxPixelRatio
+renderer.setSize(innerWidth, innerHeight);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;       // try THREE.NoToneMapping
+renderer.toneMappingExposure = 1.15;
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x02040a);            // environment.js
+const camera = new THREE.PerspectiveCamera(68, innerWidth / innerHeight, 0.2, 16000);
+camera.position.set(0, 2.7, 13);                          // about where the chase camera sits
+camera.lookAt(0, 0, -30);
+
+scene.add(new THREE.AmbientLight(0x5577aa, 0.95));
+const sun = new THREE.DirectionalLight(0xfff5e0, 2.4);
+sun.position.set(450, 350, 280);
+scene.add(sun);
+
+const ship = new THREE.Mesh(
+  new THREE.BoxGeometry(1.2, 0.9, 6),
+  new THREE.MeshStandardMaterial({ color: 0xdde2ea, roughness: 0.4, metalness: 0.25 })
+);
+scene.add(ship); // try commenting this line out: nothing is drawn
+
+renderer.setAnimationLoop((t) =&gt; {
+  ship.rotation.y = t / 2000;
+  renderer.render(scene, camera);
+});
+</textarea></div>
+<p>When the window changes size, both the camera's aspect ratio and the renderer's size must follow:</p>
+{{code:src/game.js|find=window.addEventListener('resize', () => {|after=5|hl=updateProjectionMatrix}}
+<aside class="callout warn"><p>Changing <code>camera.fov</code>, <code>aspect</code>, <code>near</code> or <code>far</code> does
+nothing until you call <code>camera.updateProjectionMatrix()</code>. The game changes the FOV every frame (it widens
+with speed and kicks out to 106° in hyperspace), and only recomputes the matrix when the value actually moved:
+{{ref:src/game.js|find=if (Math.abs(this.camera.fov - prevFov) > 1e-4) {}}.</p></aside>
+
+<h2>The coordinate system: the game flies toward −Z</h2>
+<p>Every position in Three.js is an <code>(x, y, z)</code> triple in a <a class="term" href="glossary.html#coordinate-system">right-handed
+coordinate system</a>: <b>+X</b> points right, <b>+Y</b> points up, and <b>+Z</b> points <em>out of the screen</em>,
+toward you. So a camera with no rotation looks down <b>−Z</b>. Your game adopts the same convention for every ship:
+"forward" is −Z. The doc comment on <code>createXWing</code> says so ("Forward direction is -Z"), and the flight code
+moves the ship like this:</p>
+{{code:src/game.js|find=// Move ship forward (-Z)|after=2}}
+<p>Take the local forward direction <code>(0, 0, −1)</code>, rotate it by the ship's orientation, and push the ship
+along it by <code>speed × dt</code>. (The <a href="3d-math-primer.html">3D Math Primer</a> explains
+<code>applyQuaternion</code>.) The units are whatever you decide; here 1 unit is roughly a metre: cruise speed is 46
+units/s and the arena is 1,200 units in radius.</p>
+<aside class="callout key"><p><b>Right-hand rule for rotations.</b> Point your right thumb along an axis; your fingers
+curl in the direction of a <em>positive</em> rotation. For +Y (thumb up), positive is counter-clockwise seen from
+above: a positive yaw turns the nose <em>left</em>. That's why holding <kbd>A</kbd> adds <code>+1.65</code> to the yaw
+rate and <kbd>D</kbd> subtracts it.</p></aside>
+<p>Models are built to match. Three.js's <code>ConeGeometry</code> points up (+Y) by default, so the enemy missile
+cone is rotated once, at creation, to point down −Z:</p>
+{{code:src/game.js|find=this.enemyMissileGeo = new THREE.ConeGeometry(0.45, 2.2, 8);|after=2}}
+<div class="demo" data-title="Axes, and a cone flying toward −Z" data-height="300"><textarea class="demo-code" spellcheck="false">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setSize(innerWidth, innerHeight);
+document.body.appendChild(renderer.domElement);
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x02040a);
+const camera = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.2, 1000);
+camera.position.set(18, 14, 22);
+new OrbitControls(camera, renderer.domElement); // drag to orbit
+
+scene.add(new THREE.AxesHelper(8));   // X = red, Y = green, Z = blue (+Z points toward the default camera)
+scene.add(new THREE.GridHelper(120, 30, 0x335577, 0x1a2a3a));
+
+const geo = new THREE.ConeGeometry(0.8, 3, 12);
+geo.rotateX(-Math.PI / 2);            // same trick as enemyMissileGeo: tip now points down -Z
+const ship = new THREE.Mesh(geo, new THREE.MeshNormalMaterial());
+scene.add(ship);
+
+const forward = new THREE.Vector3();
+const yawRate = 0.6;                  // positive = turn LEFT (try -0.6)
+let last = 0;
+renderer.setAnimationLoop((t) =&gt; {
+  const dt = Math.min(0.05, (t - last) / 1000); last = t;
+  ship.rotation.y += yawRate * dt;
+  forward.set(0, 0, -1).applyQuaternion(ship.quaternion); // the game's forward vector
+  ship.position.addScaledVector(forward, 10 * dt);
+  renderer.render(scene, camera);
+});
+</textarea></div>
+
+<h2>Meshes: geometry + material</h2>
+<p>A <a class="term" href="glossary.html#mesh">mesh</a> is something visible: <code>new THREE.Mesh(geometry, material)</code>.
+The <a class="term" href="glossary.html#geometry">geometry</a> is the shape (a list of corner points, called vertices,
+and the triangles between them). The <a class="term" href="glossary.html#material">material</a> decides how its
+surface looks. One geometry and one material can be shared by any number of meshes, which saves memory and GPU
+uploads.</p>
+<p>The game builds every ship from built-in shapes: <code>BoxGeometry</code>, <code>CylinderGeometry</code>,
+<code>SphereGeometry</code>, <code>TorusGeometry</code>, and <code>ExtrudeGeometry</code> for the X-Wing's hexagonal
+fuselage (a 2D outline pushed along Z, {{ref:src/models.js|find=const bodyGeo = new THREE.ExtrudeGeometry(hullShape, {}}).
+The procedural models get their own lesson: <a href="08-procedural-models.html">Procedural Models</a>.</p>
+<p>A neat trick worth understanding early: you can <em>bake</em> a transform into a geometry. Look at the player's laser
+beam:</p>
+{{code:src/game.js|find=const beamOuterGeo = new THREE.CylinderGeometry(0.15, 0.15, 1, 8);|after=11|hl=rotateX;translate}}
+<ol class="annot">
+  <li>{{ln:src/game.js|find=const beamOuterGeo = new THREE.CylinderGeometry(0.15, 0.15, 1, 8);}} <b>A unit-length cylinder</b> standing along Y.</li>
+  <li>{{ln:src/game.js|find=beamOuterGeo.rotateX(Math.PI / 2);}} <b>Lay it along Z</b> by moving the vertices themselves (not the mesh).</li>
+  <li>{{ln:src/game.js|find=beamOuterGeo.translate(0, 0, -0.5);}} <b>Shift it</b> so it runs from z = 0 to z = −1. Now its <em>origin is at one end</em>: scaling the mesh's Z by 300 gives a beam exactly 300 units long, starting at the cannon. That's what <code>beamCyl.scale.set(pulse, pulse, len)</code> does every frame.</li>
+  <li>{{ln:src/game.js|find=blending: THREE.AdditiveBlending,|nth=1}} <b><a class="term" href="glossary.html#additive-blending">Additive blending</a></b>: the beam's colour is <em>added</em> to what's behind it, so overlapping glows get brighter, like light. <code>depthWrite: false</code> stops a transparent glow from hiding things drawn after it.</li>
+</ol>
+
+<h2>Materials: lit vs. unlit</h2>
+<p>The shared material table at the top of <code>models.js</code> shows the two workhorses side by side:</p>
+{{code:src/models.js|symbol=MAT|hl=MeshBasicMaterial}}
+<table>
+  <thead><tr><th></th><th><code>MeshStandardMaterial</code></th><th><code>MeshBasicMaterial</code></th></tr></thead>
+  <tbody>
+    <tr><td>Reacts to lights?</td><td>Yes: physically based (PBR) shading</td><td>No: always its flat colour</td></tr>
+    <tr><td>Key settings</td><td><code>color</code>, <code>roughness</code> (0 = mirror, 1 = chalk), <code>metalness</code>, <code>emissive</code> (self-glow), <code>map</code>, <code>bumpMap</code></td><td><code>color</code>, <code>map</code>, <code>transparent</code>, <code>opacity</code>, <code>blending</code></td></tr>
+    <tr><td>Cost</td><td>Higher: lighting maths for every pixel, every light</td><td>Very cheap</td></tr>
+    <tr><td>Used for</td><td>Hulls, wings, canopies, asteroids</td><td>Glows: TIE cockpit red, engine plumes, beams, power-ups</td></tr>
+  </tbody>
+</table>
+<p>Notice the TIE materials all have an <code>emissive</code> colour: a faint self-illumination so their dark hulls
+still read against black space when the sun is behind them. And <code>tieRedGlow</code> is a
+<code>MeshBasicMaterial</code> because a glowing window should look the same from every side.</p>
+<div class="demo" data-title="Standard vs Basic under the game's three lights" data-height="320"><textarea class="demo-code" spellcheck="false">
+import * as THREE from 'three';
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setSize(innerWidth, innerHeight);
+renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.15;
+document.body.appendChild(renderer.domElement);
+const scene = new THREE.Scene(); scene.background = new THREE.Color(0x02040a);
+const camera = new THREE.PerspectiveCamera(50, innerWidth / innerHeight, 0.2, 100);
+camera.position.set(0, 0, 12);
+
+const mats = [
+  new THREE.MeshStandardMaterial({ color: 0xc92828, roughness: 0.4, metalness: 0.25 }),   // MAT.rebelRed
+  new THREE.MeshStandardMaterial({ color: 0xc2ccd9, roughness: 0.34, metalness: 0.45,
+    emissive: 0x26303d, emissiveIntensity: 0.38 }),                                       // MAT.tieHull
+  new THREE.MeshBasicMaterial({ color: 0xff3232 })                                        // MAT.tieRedGlow
+];
+mats.forEach((m, i) =&gt; {
+  const s = new THREE.Mesh(new THREE.SphereGeometry(1.5, 48, 32), m);
+  s.position.x = (i - 1) * 3.8; scene.add(s);
+});
+// environment.js: ambient + "sun" + blue "rim" light from the opposite side
+const lights = {
+  ambient: new THREE.AmbientLight(0x5577aa, 0.95),
+  sun: new THREE.DirectionalLight(0xfff5e0, 2.4),
+  rim: new THREE.DirectionalLight(0x3888ff, 0.9)
+};
+lights.sun.position.set(450, 350, 280);
+lights.rim.position.set(-400, -180, -350);
+const base = {};
+const ui = document.createElement('div');
+ui.style.cssText = 'position:absolute;left:8px;top:8px;background:#0008;padding:6px 10px;border-radius:6px';
+for (const [name, l] of Object.entries(lights)) {
+  scene.add(l); base[name] = l.intensity;
+  ui.insertAdjacentHTML('beforeend', `&lt;label style="margin-right:10px"&gt;&lt;input type="checkbox" checked data-l="${name}"&gt; ${name}&lt;/label&gt;`);
+}
+document.body.appendChild(ui);
+// Toggle with intensity, not visible/remove: the light COUNT stays fixed (same trick as LightPool)
+ui.addEventListener('change', (e) =&gt; { const n = e.target.dataset.l; lights[n].intensity = e.target.checked ? base[n] : 0; });
+
+renderer.setAnimationLoop(() =&gt; renderer.render(scene, camera));
+</textarea></div>
+<aside class="callout try"><p>In the demo, untick <b>sun</b> and <b>ambient</b>: the red sphere goes almost black, the
+TIE-hull sphere keeps a faint glow (its emissive), and the Basic sphere doesn't change at all. Then set
+<code>roughness: 0.05, metalness: 1</code> on the first material: metals with nothing to reflect look dark, which is
+why space games lean on emissive colours and rim lights.</p></aside>
+<p>For special effects the game writes its own GPU programs with <code>ShaderMaterial</code>: the hyperspace tunnel
+({{ref:src/game.js|find=this.warpVortexMat = new THREE.ShaderMaterial({}}), the laser bolts, the shield bubble, the
+sky dome. You give it GLSL source for the vertex and fragment stages plus <code>uniforms</code> (values you can change
+from JS each frame, like <code>uTime</code>). Those are covered in <a href="10-visual-effects.html">Visual Effects</a>
+and <a href="09-environment-and-sky.html">Environment &amp; Sky</a>.</p>
+
+<h2>Lights</h2>
+<p>All the permanent lighting is created in <code>buildSpaceEnvironment</code>:</p>
+{{code:src/environment.js|find=scene.background = new THREE.Color(0x02040a);|after=13|hl=AmbientLight;DirectionalLight}}
+<ul>
+  <li><b>Background + fog.</b> <code>scene.background</code> clears the screen to near-black blue. <code>FogExp2</code> fades far objects toward that colour (with density 0.00018 a ship 1,000 units away is only ~3% faded; at 5,000 units it's over half fog).</li>
+  <li><b><a class="term" href="glossary.html#ambient-light">AmbientLight</a></b> lights every surface equally from no direction. Cheap, flat; it keeps shadowed sides from going pitch black.</li>
+  <li><b><a class="term" href="glossary.html#directional-light">DirectionalLight</a></b> (the <code>sun</code>) is infinitely far away: all its rays are parallel, coming from <code>position</code> toward its target (the origin). Only the <em>direction</em> of <code>(450, 350, 280)</code> matters, not the distance.</li>
+  <li><b><code>rimLight</code></b> is a second, weaker, blue directional light from the opposite side <code>(−400, −180, −350)</code>. It outlines silhouettes from behind, a classic film-lighting trick. When you jump to a new sector, <code>setSector</code> recolours both (<code>sun.color.setHex(theme.sunColor)</code>).</li>
+</ul>
+<p>Then there are <b><a class="term" href="glossary.html#point-light">PointLights</a></b>: bulbs that shine in all
+directions from a point and fade with distance. Explosions flash one. And here the game does something important:</p>
+{{code:src/fx.js|symbol=LightPool|max=12}}
+<aside class="callout why"><p><b>Why a fixed pool of lights?</b> Three.js generates each lit material's shader with the
+number of lights baked in. Add or remove a light and <em>every</em> <code>MeshStandardMaterial</code> must be
+recompiled before the next frame: a freeze of tens to hundreds of milliseconds on a weak GPU, right as an explosion
+goes off. So the pool creates its lights once, leaves them in the scene, and "turns them off" with
+<code>intensity = 0</code>. The light count never changes, and shaders compile exactly once (helped by
+<code>renderer.compileAsync</code> in <code>_prewarmShaders</code>). On the LOW tier the pool is empty and
+<code>createNullLight()</code> returns a fake light object, so calling code needs no <code>if</code>s.</p></aside>
+<aside class="callout bug"><p>There's one leak in this scheme. On the HIGH tier the X-Wing carries its own
+<code>boostLight</code>, a PointLight that's a <em>child</em> of <code>playerModel</code>
+({{ref:src/models.js|find=boostLight = new THREE.PointLight(0x44d8ff, 0, 22);}}). But Three.js only collects lights
+from <em>visible</em> parts of the scene graph, and switching to cockpit view sets
+<code>playerModel.visible = false</code>:</p></aside>
+{{code:src/game.js|symbol=toggleCamera|hl=this.playerModel.visible}}
+<p>So on HIGH, the first press of <kbd>C</kbd> (and the X-Wing's death, which also hides the model) changes the
+point-light count from 4 to 3, and every lit material recompiles: exactly the hitch the pool exists to prevent. Three.js
+caches the new shader variants, so only the first switch stutters. A fix would be to keep the light outside the
+hidden model (e.g. on <code>playerRoot</code>) or to hide the model's <em>meshes</em> instead of the whole group.</p>
+
+<h2>Textures, CanvasTexture and colour spaces</h2>
+<p>A <a class="term" href="glossary.html#texture">texture</a> is an image wrapped onto a surface. The game loads JPEGs
+for the sector backdrops, but most of its textures are <em>painted with code</em> on a hidden 2D canvas and wrapped in a
+<a class="term" href="glossary.html#canvas-texture"><code>CanvasTexture</code></a>. The X-Wing's panel-lined hull:</p>
+{{code:src/models.js|find=const map = new THREE.CanvasTexture(diffCanvas);|after=10|hl=colorSpace}}
+<ol class="annot">
+  <li>{{ln:src/models.js|find=const map = new THREE.CanvasTexture(diffCanvas);}} <b>Wrap a canvas</b> that was painted with panel seams, rivets and soot using the Canvas 2D API (the same API as the radar).</li>
+  <li>{{ln:src/models.js|find=map.colorSpace = THREE.SRGBColorSpace;}} <b><a class="term" href="glossary.html#color-space">Colour space</a>.</b> Colours you paint or photograph are stored in <em>sRGB</em> (a curve suited to human eyes). Lighting maths must happen in <em>linear</em> values. Tagging the texture <code>SRGBColorSpace</code> tells Three.js to convert it. Forget this and colour maps look washed out.</li>
+  <li>{{ln:src/models.js|find=map.wrapS = THREE.RepeatWrapping;}} <b>Wrapping and repeat</b>: tile the pattern instead of stretching it.</li>
+  <li>{{ln:src/models.js|find=const bumpMap = new THREE.CanvasTexture(bumpCanvas);}} <b>A bump map</b> is a greyscale height image that fakes small dents in the lighting. It is <em>data</em>, not colour, so it is (correctly) not tagged sRGB.</li>
+</ol>
+<p>The same rule shows up in <code>environment.js</code>: backdrop photos get <code>SRGBColorSpace</code>, while the
+pre-baked sky-noise textures, whose RGB channels are numbers for the shader, get <code>NoColorSpace</code>
+({{ref:src/environment.js|find=tex.colorSpace = THREE.NoColorSpace;}}).</p>
+<div class="demo" data-title="A CanvasTexture hull panel, with and without sRGB" data-height="300"><textarea class="demo-code" spellcheck="false">
+import * as THREE from 'three';
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setSize(innerWidth, innerHeight);
+renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.15;
+document.body.appendChild(renderer.domElement);
+const scene = new THREE.Scene(); scene.background = new THREE.Color(0x02040a);
+const camera = new THREE.PerspectiveCamera(50, innerWidth / innerHeight, 0.2, 100);
+camera.position.set(0, 0, 9);
+scene.add(new THREE.AmbientLight(0x5577aa, 0.95));
+const sun = new THREE.DirectionalLight(0xfff5e0, 2.4); sun.position.set(450, 350, 280); scene.add(sun);
+
+function paintPanels(srgb) {          // a tiny version of paintPanelTexture() in models.js
+  const c = document.createElement('canvas'); c.width = c.height = 256;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#dde2ea'; ctx.fillRect(0, 0, 256, 256);
+  ctx.strokeStyle = '#9aa3b0'; ctx.lineWidth = 2;
+  for (let i = 0; i &lt;= 256; i += 64) { ctx.strokeRect(i, 0, 64, 128); ctx.strokeRect(i - 32, 128, 64, 128); }
+  ctx.fillStyle = '#c92828'; ctx.fillRect(0, 100, 256, 24);           // red squadron stripe
+  ctx.fillStyle = 'rgba(22, 26, 34, 0.25)';
+  for (let k = 0; k &lt; 40; k++) ctx.fillRect(Math.random() * 256, Math.random() * 256, 20, 4); // soot
+  const tex = new THREE.CanvasTexture(c);
+  if (srgb) tex.colorSpace = THREE.SRGBColorSpace;  // the line models.js has
+  return tex;
+}
+const left = new THREE.Mesh(new THREE.BoxGeometry(3, 3, 3), new THREE.MeshStandardMaterial({ map: paintPanels(true), roughness: 0.5 }));
+const right = new THREE.Mesh(new THREE.BoxGeometry(3, 3, 3), new THREE.MeshStandardMaterial({ map: paintPanels(false), roughness: 0.5 }));
+left.position.x = -2.4; right.position.x = 2.4;
+scene.add(left, right);
+document.body.insertAdjacentHTML('beforeend', '&lt;div style="position:absolute;top:8px;width:100%;display:flex;justify-content:space-around"&gt;&lt;span&gt;SRGBColorSpace&lt;/span&gt;&lt;span&gt;no colorSpace (washed out)&lt;/span&gt;&lt;/div&gt;');
+renderer.setAnimationLoop((t) =&gt; {
+  left.rotation.y = right.rotation.y = t / 3000;
+  renderer.render(scene, camera);
+});
+</textarea></div>
+<aside class="callout note"><p>Not every texture in the game sets a colour space.
+<code>_createRadialTexture</code> ({{ref:src/game.js|symbol=_createRadialTexture}}) paints soft glow sprites without
+<code>SRGBColorSpace</code>, so their gradient colours are treated as linear and come out a little lighter than the
+CSS colour strings suggest. For blurry additive glows nobody will notice, but it's an inconsistency to know about if
+you ever try to match a colour exactly.</p></aside>
+
+<h2>Object3D, groups and local vs. world space</h2>
+<p>Every thing in a Three.js scene (meshes, lights, cameras, groups, the scene itself) is an
+<a class="term" href="glossary.html#object3d"><code>Object3D</code></a>. Each one has a <code>position</code>,
+<code>rotation</code> (or <code>quaternion</code>) and <code>scale</code>, and a list of <code>children</code>. A
+child's transform is <em>relative to its parent</em>: that's its <a class="term" href="glossary.html#local-space">local
+space</a>. Where it really ends up, after all its parents' transforms are applied, is its
+<a class="term" href="glossary.html#world-space">world space</a> transform. This tree is the
+<a class="term" href="glossary.html#scene-graph">scene graph</a>.</p>
+<p>The player ship is built as two nested objects, and the split is deliberate:</p>
+{{code:src/game.js|find=// Player X-Wing container (physics transform) + visual model (banks during turns)|after=5|hl=this.playerRoot = new THREE.Group();;this.playerModel = createXWing}}
+{{code:src/game.js|find=this.playerRoot.rotation.set(this.pitch, this.yaw, this.roll, 'YXZ');|nth=4|after=5|title=In _updatePlayer|hl=this.playerModel.rotation.z = this.visualBank;}}
+<ul>
+  <li><b><code>playerRoot</code></b> is an invisible <a class="term" href="glossary.html#group"><code>Group</code></a>: the "physics" ship. Its position and rotation are the truth that flight, collisions, aiming and the camera use.</li>
+  <li><b><code>playerModel</code></b> is the visible X-Wing, a child of the root. It only adds a cosmetic <em>bank</em> (roll around its own Z axis, up to about 15°) while turning. Because it's a child, it automatically goes wherever the root goes.</li>
+</ul>
+<aside class="callout why"><p>Separating "where the ship is" from "how it looks" means the bank animation can never
+affect gameplay: the camera, the aim and the hit tests read <code>playerRoot</code>, which doesn't bank. You'll see the
+same idea in the S-foil wings: each wing hangs from a pivot <code>Group</code> so it can rotate around the right
+hinge.</p></aside>
+<p>Children are also how the game finds points <em>on</em> a ship. Each laser cannon tip is an empty
+<code>Object3D</code> placed at the muzzle in the model's local space. To fire, the game asks where that point is in
+the world right now:</p>
+{{code:src/game.js|find=muzzle.getWorldPosition(startPos);|nth=1|before=4|after=1|hl=getWorldPosition}}
+<p>Notice <code>this.playerRoot.updateMatrixWorld(true)</code> just before (it's a few lines above, in
+<code>_updatePlayerBeams</code>: {{ref:src/game.js|find=this.playerRoot.updateMatrixWorld(true);|nth=2}}). Three.js
+normally recomputes world matrices once per frame, inside <code>render()</code>, and the ship has moved since then.
+<code>getWorldPosition</code> actually refreshes the muzzle's own parent chain for you, so this call is belt and braces:
+it guarantees every part of the ship hierarchy is current before anything reads it. If you ever read <code>.matrixWorld</code> directly mid-frame, that refresh is <em>required</em>.</p>
+<div class="demo" data-title="playerRoot (physics) vs playerModel (bank) vs a muzzle point" data-height="320"><textarea class="demo-code" spellcheck="false">
+import * as THREE from 'three';
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setSize(innerWidth, innerHeight);
+document.body.appendChild(renderer.domElement);
+const scene = new THREE.Scene(); scene.background = new THREE.Color(0x02040a);
+scene.add(new THREE.GridHelper(2000, 100, 0x335577, 0x1a2a3a));
+scene.add(new THREE.AmbientLight(0x5577aa, 0.95));
+const sun = new THREE.DirectionalLight(0xfff5e0, 2.4); sun.position.set(450, 350, 280); scene.add(sun);
+const camera = new THREE.PerspectiveCamera(68, innerWidth / innerHeight, 0.2, 16000);
+
+const playerRoot = new THREE.Group();          // physics transform (never banks)
+playerRoot.rotation.order = 'YXZ';
+const playerModel = new THREE.Group();         // visual model (banks)
+playerRoot.add(playerModel); scene.add(playerRoot);
+const hull = new THREE.MeshStandardMaterial({ color: 0xdde2ea, roughness: 0.4 });
+playerModel.add(new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.9, 7), hull));
+const wing = new THREE.Mesh(new THREE.BoxGeometry(6, 0.15, 1.6), hull); wing.position.z = 1.5;
+playerModel.add(wing);
+const muzzle = new THREE.Object3D(); muzzle.position.set(3, 0, -1); // local: right wingtip
+playerModel.add(muzzle);
+const marker = new THREE.Mesh(new THREE.SphereGeometry(0.35), new THREE.MeshBasicMaterial({ color: 0xff2218 }));
+scene.add(marker);                              // NOT a child: we place it in world space ourselves
+
+const info = document.createElement('pre');
+info.style.cssText = 'position:absolute;left:8px;top:0;font:12px monospace';
+document.body.appendChild(info);
+const fwd = new THREE.Vector3(), off = new THREE.Vector3(), world = new THREE.Vector3();
+let last = 0, yaw = 0;
+renderer.setAnimationLoop((t) =&gt; {
+  const dt = Math.min(0.05, (t - last) / 1000); last = t;
+  const yawVel = Math.sin(t / 1500) * 1.2;      // weave left and right
+  yaw += yawVel * dt;
+  playerRoot.rotation.set(0, yaw, 0, 'YXZ');
+  playerModel.rotation.z = THREE.MathUtils.clamp(yawVel * 0.16, -0.26, 0.26) * 3; // exaggerated bank
+  fwd.set(0, 0, -1).applyQuaternion(playerRoot.quaternion);
+  playerRoot.position.addScaledVector(fwd, 46 * dt);   // cruiseSpeed
+  playerRoot.updateMatrixWorld(true);
+  muzzle.getWorldPosition(world); marker.position.copy(world);
+  off.set(0, 2.7, 13).applyQuaternion(playerRoot.quaternion);  // chase camera offset
+  camera.position.copy(playerRoot.position).add(off);
+  camera.lookAt(playerRoot.position);
+  info.textContent = `muzzle local (3, 0, -1)\nmuzzle world (${world.x.toFixed(1)}, ${world.y.toFixed(1)}, ${world.z.toFixed(1)})`;
+  renderer.render(scene, camera);
+});
+</textarea></div>
+<aside class="callout try"><p>In the demo, move the <code>marker</code> into the model with
+<code>playerModel.add(marker)</code> and set <code>marker.position.set(3, 0, -1)</code> once (delete the per-frame
+copy). It follows the wingtip for free: that is what parenting buys you. Then change the camera to follow
+<code>playerModel</code>'s world quaternion instead of the root's, and feel why the game's camera ignores the bank.</p></aside>
+
+<h2>The render call</h2>
+<p>At the end of every playing frame, after all the updates, <code>_animate</code> does:</p>
+{{code:src/game.js|find=// Keep skybox (stars, galaxies, nebulae, distant suns) centered on camera|after=4|hl=this.renderer.render(this.scene, this.camera);}}
+<p><code>renderer.render(scene, camera)</code> walks the scene graph, updates every world matrix, skips invisible
+objects and anything outside the camera's view (<a class="term" href="glossary.html#frustum">frustum culling</a>), sorts
+opaque and transparent objects, and issues one <a class="term" href="glossary.html#draw-call">draw call</a> per visible
+mesh. The two lines before it are a classic skybox trick: the stars and distant galaxies are moved to the camera's
+position every frame, so you can fly forever and never get closer to them.</p>
+<p>Because each mesh costs a draw call, the game works hard to keep their number low. The clearest example is the
+enemy laser bolts: up to 256 of them, drawn as <em>one</em> <a class="term" href="glossary.html#instanced-mesh">InstancedMesh</a>,
+which draws the same geometry many times with a different transform matrix per copy:</p>
+{{code:src/game.js|find=this.enemyLaserMesh = new THREE.InstancedMesh(|after=4}}
+<p>How those per-bolt matrices are built is in the <a href="3d-math-primer.html">3D Math Primer</a>; the performance
+side is in <a href="14-performance.html">Performance</a>.</p>
+
+<h2>Common beginner pitfalls (and how the game handles them)</h2>
+<h3>Forgetting <code>scene.add</code></h3>
+<p>Creating a mesh doesn't show it. Until it's added to the scene (or to something already in it) it simply doesn't
+exist for the renderer. The reverse matters too: <code>scene.remove(mesh)</code> stops drawing it, which is how a
+destroyed TIE disappears ({{ref:src/game.js|find=this.scene.remove(e.mesh);|nth=2}}).</p>
+<h3>The camera inside an object</h3>
+<p>In cockpit view the camera sits <em>inside</em> the X-Wing:</p>
+{{code:src/game.js|find=if (this.cameraMode === 'cockpit' && this.mode !== 'dying') {|after=6}}
+<p>From inside, you'd see the backs of the hull's triangles (or nothing, since materials by default only draw the
+front side), and the near plane would slice through the canopy. So <code>toggleCamera</code> hides
+<code>playerModel</code> and shows a 2D cockpit overlay instead, and the shield bubble is disabled in cockpit view
+for the same reason ({{ref:src/game.js|find=this.shieldFx.enabled = this.cameraMode !== 'cockpit';}}).</p>
+<h3>Near and far planes</h3>
+<p>The depth buffer that decides "what's in front" has limited precision, spread between <code>near</code> and
+<code>far</code>, with most of it crowded near the camera. A tiny near value with a huge far value leaves little
+precision far away, and distant surfaces can flicker through each other (<em>z-fighting</em>). The game's 0.2 / 16,000
+is a ratio of 80,000:1: workable because distant things (the sky dome at radius 9,000, the planets) don't overlap
+closely. Everything you want drawn must fit inside the far plane: a sky dome of radius 20,000 would simply vanish.
+Try the sliders:</p>
+<div class="demo" data-title="FOV, near and far (and why updateProjectionMatrix matters)" data-height="320"><textarea class="demo-code" spellcheck="false">
+import * as THREE from 'three';
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setSize(innerWidth, innerHeight);
+document.body.appendChild(renderer.domElement);
+const scene = new THREE.Scene(); scene.background = new THREE.Color(0x02040a);
+const camera = new THREE.PerspectiveCamera(68, innerWidth / innerHeight, 0.2, 16000);
+camera.position.set(4, 3, 6);
+camera.lookAt(0, 0, -60);
+scene.add(new THREE.AmbientLight(0x5577aa, 0.95));
+const sun = new THREE.DirectionalLight(0xfff5e0, 2.4); sun.position.set(450, 350, 280); scene.add(sun);
+const mat = new THREE.MeshStandardMaterial({ color: 0x8290a3, roughness: 0.42, metalness: 0.48 });
+for (let i = 0; i &lt; 40; i++) {                 // a corridor of "asteroids" every 25 units down -Z
+  const m = new THREE.Mesh(new THREE.IcosahedronGeometry(2, 0), mat);
+  m.position.set(i % 2 ? 5 : -5, 0, -i * 25);
+  scene.add(m);
+}
+const ui = document.createElement('div');
+ui.style.cssText = 'position:absolute;left:8px;top:8px;background:#0009;padding:6px 10px;border-radius:6px;line-height:1.9';
+ui.innerHTML = 'fov &lt;input id="fov" type="range" min="20" max="120" value="68"&gt; &lt;b id="fv"&gt;68&lt;/b&gt;&lt;br&gt;' +
+  'near &lt;input id="near" type="range" min="0.2" max="60" step="0.2" value="0.2"&gt; &lt;b id="nv"&gt;0.2&lt;/b&gt;&lt;br&gt;' +
+  'far &lt;input id="far" type="range" min="20" max="1100" value="1100"&gt; &lt;b id="farv"&gt;1100&lt;/b&gt;&lt;br&gt;' +
+  '&lt;label&gt;&lt;input id="upd" type="checkbox" checked&gt; call updateProjectionMatrix()&lt;/label&gt;';
+document.body.appendChild(ui);
+const $ = (id) =&gt; document.getElementById(id);
+ui.addEventListener('input', () =&gt; {
+  camera.fov = +$('fov').value; camera.near = +$('near').value; camera.far = +$('far').value;
+  $('fv').textContent = camera.fov; $('nv').textContent = camera.near; $('farv').textContent = camera.far;
+  if ($('upd').checked) camera.updateProjectionMatrix(); // untick: the sliders seem to do nothing
+});
+renderer.setAnimationLoop(() =&gt; renderer.render(scene, camera));
+</textarea></div>
+<h3>Disposing GPU resources</h3>
+<p>Removing a mesh from the scene frees nothing on the GPU. Geometries, materials and textures stay uploaded until you
+call <code>.dispose()</code> on them. The trap goes both ways: forget to dispose and memory leaks; dispose something
+<em>shared</em> and every other mesh using it breaks. The game's answer is mostly to <b>share and never dispose</b>:</p>
+{{code:src/game.js|find=// TIE geometry/materials are shared per variant|after=2}}
+<p>TIE templates (one geometry/material set per variant, cached in a <code>Map</code>), power-up assets and projectile
+materials are created once and reused for the whole session. Things that really are one-off get disposed: the EMP
+arc lines of a shocked TIE ({{ref:src/game.js|symbol=_disposeEnemyEmp}}) and the temporary objects used to pre-compile
+shaders (<code>arcGeo.dispose()</code> in <code>_prewarmShaders</code>).</p>
+<h3>Too many lights, added at the wrong time</h3>
+<p>Covered above: the light <em>count</em> is part of every lit shader, so changing it costs a recompile. Keep a fixed
+set and vary intensity, as <code>LightPool</code> does (and as the cockpit view accidentally doesn't on HIGH).</p>
+<aside class="callout alt"><p>The game builds everything from code. Most Three.js projects instead model ships in
+Blender and load them with <code>GLTFLoader</code> (glTF is the "JPEG of 3D"). That gives artists control and real
+textures, at the cost of asset files, loading code and a modelling workflow. Procedural models are smaller and fully
+tweakable in code, but every rivet is a line of JavaScript.</p></aside>
+
+<h2>Recap</h2>
+<ul>
+  <li><b>Renderer</b> (antialias from the quality tier, ACES tone mapping, exposure 1.15) draws a <b>scene</b> through a <b>camera</b> (<code>PerspectiveCamera(68, aspect, 0.2, 16000)</code>) once per frame.</li>
+  <li>Right-handed axes, +Y up, and the game's convention that <b>forward is −Z</b> for every ship and bolt.</li>
+  <li><b>Mesh = geometry + material.</b> Geometries can have transforms baked in (beam pivot at one end). Share them.</li>
+  <li><b>MeshStandardMaterial</b> reacts to light; <b>MeshBasicMaterial</b> doesn't (used for glows). <b>ShaderMaterial</b> is custom GLSL.</li>
+  <li>Lights: ambient + sun + blue rim, plus a <b>fixed pool</b> of point lights toggled by intensity to avoid shader recompiles.</li>
+  <li><b>CanvasTexture</b> paints textures in code; colour images need <code>SRGBColorSpace</code>, data textures don't.</li>
+  <li>The <b>scene graph</b>: children live in their parent's local space; <code>playerRoot</code> (physics) vs <code>playerModel</code> (cosmetic bank); <code>getWorldPosition</code> for muzzles.</li>
+  <li>Pitfalls: <code>scene.add</code>, <code>updateProjectionMatrix</code>, near/far, disposing shared resources, light counts.</li>
+</ul>
+
+<h2>Where to look next</h2>
+<ul>
+  <li><a href="3d-math-primer.html">3D Math Primer</a>: vectors, quaternions and matrices behind every transform on this page.</li>
+  <li><a href="04-player-flight-and-camera.html">Player Flight &amp; Camera</a>: <code>playerRoot</code>, banking and the chase/cockpit cameras in depth.</li>
+  <li><a href="08-procedural-models.html">Procedural Models</a>: how the X-Wing and TIEs are assembled and merged.</li>
+  <li><a href="10-visual-effects.html">Visual Effects</a>: ShaderMaterial, additive blending and instancing in action.</li>
+  <li><a href="14-performance.html">Performance</a>: draw calls, quality tiers and shader pre-compilation.</li>
+</ul>

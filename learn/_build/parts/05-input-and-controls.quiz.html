@@ -1,0 +1,60 @@
+<div class="quiz-q" data-correct="1">
+  <p class="prompt">Why does the game store held keys in a Set and read them in <code>_updatePlayer</code>, instead of turning the ship inside the <code>keydown</code> handler?</p>
+  <ul class="choices">
+    <li>Event handlers are not allowed to change object properties</li>
+    <li>Held controls must act every frame, scaled by dt; keydown only fires once (plus OS auto-repeat), which has nothing to do with the frame rate</li>
+    <li>A Set is faster than an if statement</li>
+    <li>keydown events are only delivered when the page is paused</li>
+  </ul>
+  <div class="explain">Events record state; the frame polls it. Turning inside keydown would depend on the auto-repeat rate and would stutter before repeat kicks in.</div>
+</div>
+<div class="quiz-q" data-correct="3">
+  <p class="prompt">Why does the <code>mousemove</code> handler use <code>mouseDelta.x += …</code> rather than <code>mouseDelta.x = …</code>?</p>
+  <ul class="choices">
+    <li>To invert the mouse</li>
+    <li>Because <code>movementX</code> is always negative</li>
+    <li>To apply mouse smoothing</li>
+    <li>Several mousemove events can arrive per frame; adding them up means none is lost before <code>_updatePlayer</code> consumes and zeroes the total</li>
+  </ul>
+  <div class="explain">Mice report at 125 to 1000 Hz. With <code>=</code> only the last event before each frame would count.</div>
+</div>
+<div class="quiz-q" data-correct="0">
+  <p class="prompt">The game uses <code>e.code</code> (e.g. <code>'KeyW'</code>) rather than <code>e.key</code>. What is the benefit?</p>
+  <ul class="choices">
+    <li>It identifies the physical key, so WASD stays in the same place on AZERTY and other layouts</li>
+    <li>It works when Caps Lock is on, while <code>e.key</code> does not fire at all</li>
+    <li>It is the only property available on keyup</li>
+    <li>It prevents key repeat</li>
+  </ul>
+  <div class="explain"><code>e.key</code> is the character produced ('z' on the AZERTY key where US keyboards have W); <code>e.code</code> is the key's position.</div>
+</div>
+<div class="quiz-q" data-correct="2">
+  <p class="prompt">You hold A, Alt+Tab to another window, release A, then come back. Why does the ship no longer keep turning?</p>
+  <ul class="choices">
+    <li>The browser replays the missed keyup when you return</li>
+    <li><code>visibilitychange</code> only resets the clock, which happens to stop the turn</li>
+    <li>A <code>window</code> <code>blur</code> listener clears the held-keys Set (and mouse buttons) when focus is lost</li>
+    <li>Held keys time out after one second</li>
+  </ul>
+  <div class="explain">The keyup went to the other window, so the game can't hear it. Before the fix <code>'KeyA'</code> stayed in the Set and the ship kept turning. Now <code>releaseAllInput</code> runs on <code>blur</code> (and when the tab is hidden).</div>
+</div>
+<div class="quiz-q" data-correct="1">
+  <p class="prompt">Holding C in flight makes the camera flip back and forth. Which one-line fix stops it?</p>
+  <ul class="choices">
+    <li><code>e.preventDefault()</code> for KeyC</li>
+    <li><code>if (e.repeat) return;</code> after the key is added to the Set</li>
+    <li>Moving the C check into keyup</li>
+    <li>Calling <code>this.keys.clear()</code> after every toggle</li>
+  </ul>
+  <div class="explain">Auto-repeated keydowns carry <code>e.repeat === true</code>. Returning early skips the one-shot actions but the key is still recorded for polling. (Moving to keyup would also work, but makes actions feel late.)</div>
+</div>
+<div class="quiz-q" data-correct="3">
+  <p class="prompt">Why does the LAUNCH button's click handler call <code>game.sound.init()</code> and <code>game.enterFullscreen()</code> itself, before starting the game?</p>
+  <ul class="choices">
+    <li>To make the menu load faster</li>
+    <li>Because <code>startNewGame</code> is asynchronous</li>
+    <li>So that the HUD buttons get focus</li>
+    <li>Browsers only allow starting audio, fullscreen and pointer lock during a user gesture such as that click</li>
+  </ul>
+  <div class="explain">Autoplay and fullscreen policies require "user activation". Doing it inside the click handler guarantees the gesture is still active.</div>
+</div>

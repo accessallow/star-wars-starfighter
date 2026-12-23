@@ -1,0 +1,60 @@
+<div class="quiz-q" data-correct="2">
+  <p class="prompt">Why does the game have both <code>playerRoot</code> and <code>playerModel</code>?</p>
+  <ul class="choices">
+    <li>The model is too heavy to move every frame, so only the root is moved</li>
+    <li>Three.js requires every Mesh to be inside a Group</li>
+    <li>The root is the gameplay transform (position, heading, camera, aiming); the model can bank and animate for looks without changing the flight path</li>
+    <li>One is used in chase view and the other in cockpit view</li>
+  </ul>
+  <div class="explain">Physics lives on <code>playerRoot</code>; <code>visualBank</code> and the S-foil animation only touch <code>playerModel</code>. The camera and lasers follow the root, so a cosmetic bank never affects aiming. Both are used in both camera modes (the model is just hidden in cockpit view).</div>
+</div>
+<div class="quiz-q" data-correct="0">
+  <p class="prompt">Mouse movement is added to <code>yaw</code> directly, but keyboard turning is added as <code>yawVel * dt</code>. Why the difference?</p>
+  <ul class="choices">
+    <li>Mouse movement is already an amount of turning (distance moved); keys are only on/off, so they set a rate that is damped and multiplied by dt</li>
+    <li>It is a bug: the mouse should also be multiplied by dt</li>
+    <li>The mouse is processed on the GPU</li>
+    <li>Keys arrive less often than mouse events, so they must be scaled up</li>
+  </ul>
+  <div class="explain"><code>mouseDelta</code> holds how far the mouse moved since the last frame, which is frame-rate independent by itself. Multiplying it by dt would make the mouse slower on fast machines. Keys have no magnitude, so the code invents one: a target rate (1.65 rad/s) reached through damping.</div>
+</div>
+<div class="quiz-q" data-correct="3">
+  <p class="prompt">What made the X-Wing visibly shake with the old camera code <code>camera.position.lerp(target, dt * 24)</code>?</p>
+  <ul class="choices">
+    <li>Camera shake was applied twice per frame</li>
+    <li>The FOV changed every frame</li>
+    <li>Floating-point precision loss far from the origin</li>
+    <li>The camera's steady-state lag behind the ship depended on dt, so uneven frame times made the ship jump forwards and backwards relative to the camera</li>
+  </ul>
+  <div class="explain">The lag works out to <code>speed × (1 − 24·dt) / 24</code>: about 1.15 units at 60 fps but 0.38 at 30 fps. Varying frame times made it jump around. The fix smooths the offset relative to the ship with <code>1 − exp(−30·dt)</code>, so flying straight gives a constant offset.</div>
+</div>
+<div class="quiz-q" data-correct="1">
+  <p class="prompt">What is the <code>this.speed * 0.025</code> term in the chase distance for?</p>
+  <ul class="choices">
+    <li>It converts speed from km/h to world units</li>
+    <li>It reproduces, deterministically, the old camera's lag at 60 fps, so the ship still "pulls ahead" when boosting</li>
+    <li>It prevents the camera from clipping into asteroids</li>
+    <li>It is the camera shake strength</li>
+  </ul>
+  <div class="explain">At dt = 1/60 the old lag factor is (1 − 24/60)/24 = 0.025. Adding it as a fixed distance keeps the feel without the frame-time dependency.</div>
+</div>
+<div class="quiz-q" data-correct="2">
+  <p class="prompt">With rotation order <code>'YXZ'</code> and pitch clamped to ±1.32 rad, which statement is true?</p>
+  <ul class="choices">
+    <li>The ship can loop freely</li>
+    <li>Rolling 90° with Q makes mouse-up turn the ship left</li>
+    <li>Pitch can never reach 90°, which avoids gimbal lock, and roll (applied last) does not change the direction the controls steer</li>
+    <li>Yaw is applied last, around the ship's nose</li>
+  </ul>
+  <div class="explain">YXZ applies yaw (world up) first, then pitch, then roll around the nose. Because roll is last, mouse-up still pitches relative to the horizon. The clamp keeps pitch away from ±90°, where yaw and roll would line up (gimbal lock).</div>
+</div>
+<div class="quiz-q" data-correct="0">
+  <p class="prompt">Holding Shift with an almost empty boost tank makes the afterburner flicker. Why?</p>
+  <ul class="choices">
+    <li>Boost switches off below 4 energy and back on as soon as it regenerates above 4, with no hysteresis, so it toggles nearly every frame</li>
+    <li>The engine sound runs out of voices</li>
+    <li>Shift triggers key repeat</li>
+    <li>The S-foil animation blocks the boost</li>
+  </ul>
+  <div class="explain"><code>isBoosting</code> requires <code>boostEnergy &gt; 4</code>; draining at 32/s and refilling at 18/s around that single threshold makes it oscillate. The lasers avoid this with two thresholds (overheat at 0, re-enable at 18).</div>
+</div>

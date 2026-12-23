@@ -1,0 +1,44 @@
+<article class="exercise" data-level="easy">
+  <h3>Give the radar a longer range</h3>
+  <p>The tactical scanner shows enemies up to 520 world units away; anything further is pinned to the rim. Make the radar cover 900 units so you can see whole squadrons approaching.
+  Where: {{ref:src/hud.js|find=const range = 520;}}</p>
+  <details class="hint"><summary>Hint 1</summary><p>Every blip position is divided by <code>range</code>, and the Jedi wave ring uses it too. Changing the one constant updates all of them.</p></details>
+  <details class="hint"><summary>Hint 2</summary><p>A longer range makes nearby enemies cluster near the centre. Try 700 as a compromise, or scale the rings' labels if you add any.</p></details>
+  <details class="solution"><summary>Show solution</summary>
+<pre class="code" data-lang="js" data-title="src/hud.js, _renderRadar">const range = 900;</pre>
+  <p>Start a game and compare: at wave start, enemies that used to sit on the rim now appear inside it at their true direction and distance. Bonus: make it a constructor option (<code>this._radarRange = options.radarRange ?? 520</code>) so the quality tier or a settings menu could change it.</p></details>
+</article>
+<article class="exercise" data-level="medium">
+  <h3>Add a "distance to target" readout</h3>
+  <p>Add a line to the right-hand weapons panel that shows the distance from your X-Wing to the locked target, like <code>TGT 184 M</code>, or <code>TGT ---</code> when nothing is locked. Use the HUD's dirty-checked text helper so the DOM is only touched when the number changes.
+  Markup: {{ref:index.html|find=<div class="hud-panel hud-weapons">}} · element lookups: {{ref:src/hud.js|find=this.valSpeed = document.getElementById('val-speed');}} · per-frame update: {{ref:src/hud.js|find=this._setTextCached('valSpeed', this.valSpeed}}</p>
+  <details class="hint"><summary>Hint 1</summary><p>The state object already contains <code>state.lockedTarget</code> (with <code>.mesh.position</code>) and <code>state.playerMesh</code> (the ship's root group). You don't need to change <code>game.js</code>.</p></details>
+  <details class="hint"><summary>Hint 2</summary><p>Round the distance before building the string, otherwise the text changes every frame and the cache never helps. <code>Math.round</code> to whole units is plenty; rounding to 5 units is even calmer.</p></details>
+  <details class="solution"><summary>Show solution</summary>
+<pre class="code" data-lang="html" data-title="index.html, inside .hud-weapons (e.g. after the BOOST row)">&lt;div class="hud-sub"&gt;&lt;span id="val-target-dist"&gt;TGT ---&lt;/span&gt;&lt;/div&gt;</pre>
+<pre class="code" data-lang="js" data-title="src/hud.js, constructor">this.valTargetDist = document.getElementById('val-target-dist');</pre>
+<pre class="code" data-lang="js" data-title="src/hud.js, update(), after the valSpeed line">const tgt = state.lockedTarget;
+const tgtText = tgt
+  ? `TGT ${Math.round(state.playerMesh.position.distanceTo(tgt.mesh.position))} M`
+  : 'TGT ---';
+this._setTextCached('tgtDist', this.valTargetDist, tgtText);</pre>
+  <p>Play and lock a TIE (auto-target, or <kbd>Tab</kbd>): the number counts down as you close in. Open DevTools → Elements and watch the span: it only flashes (is modified) when the number actually changes. Note that this distance is measured from the ship, unlike the bracket labels, which measure from the camera.</p></details>
+</article>
+<article class="exercise" data-level="hard">
+  <h3>Add a HULL gauge to the cockpit and fix the bracket lag</h3>
+  <p>Two improvements across <code>cockpit.js</code> and <code>game.js</code>:</p>
+  <ol>
+    <li>Add a fifth gauge, <code>HULL</code>, to the dashboard, driven by <code>this.hull / this.maxHull</code>. Gauges are declared in {{ref:src/cockpit.js|find=const GAUGES = [}}; the values are filled in {{ref:src/game.js|find=if (this.cockpit.visible) {}}.</li>
+    <li>Make target brackets use the current frame's camera by refreshing the camera matrix before the HUD projects anything ({{ref:src/game.js|find=this.hud.update(dt, hs);}}).</li>
+  </ol>
+  <details class="hint"><summary>Hint 1</summary><p><code>CockpitOverlay</code> builds one needle per entry in <code>GAUGES</code> and, in <code>update</code>, reads <code>v[id]</code> for each. So a new entry plus a new field in <code>_cockpitValues</code> is all the plumbing needed.</p></details>
+  <details class="hint"><summary>Hint 2</summary><p>Find free space in the 1600×300 dashboard coordinates. Around x = 380, y = 226 on the left console (between the knobs and the button bank) works with a radius of about 34. If an HUD panel covers it on your screen size, nudge <code>cx</code>/<code>cy</code>.</p></details>
+  <details class="hint"><summary>Hint 3</summary><p>The red zone is drawn on the <em>top</em> 15 % of every dial. For hull, high is good. Either accept it, or add a <code>redLow: true</code> option to <code>gaugeMarkup</code> that draws the arc from 0 % to 15 % instead.</p></details>
+  <details class="solution"><summary>Show solution</summary>
+<pre class="code" data-lang="js" data-title="src/cockpit.js, GAUGES">{ id: 'hull', label: 'HULL', cx: 380, cy: 226, r: 34, color: '#ffb020' }</pre>
+<pre class="code" data-lang="js" data-title="src/game.js, constructor">this._cockpitValues = { speed: 0, thrust: 0, laser: 0, shield: 0, hull: 0, shake: 0 };</pre>
+<pre class="code" data-lang="js" data-title="src/game.js, _animate cockpit block">cv.shield = this.shield / this.maxShield;
+cv.hull = this.hull / this.maxHull;</pre>
+<pre class="code" data-lang="js" data-title="src/game.js, _animate, just before this.hud.update(dt, hs)">this.camera.updateMatrixWorld(); // project() must see this frame's camera</pre>
+  <p>Verify: press <kbd>C</kbd>, take a few hull hits (let your shields drop first) and watch the HULL needle fall. For the lag fix, fly in cockpit view and turn hard with a TIE in a bracket: the bracket should stay glued to the ship instead of trailing slightly. (Three.js will call <code>updateMatrixWorld</code> again inside <code>render</code>; doing it twice is cheap for a single camera.)</p></details>
+</article>

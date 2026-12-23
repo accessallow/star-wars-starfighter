@@ -1,0 +1,127 @@
+<article class="exercise" data-level="easy">
+  <h3>Bring the simulator's chase camera back in line with the game</h3>
+  <p>The game's chase camera was made frame-rate independent; the simulator's copy still uses the old
+  <code>lerp(target, Math.min(1, dt * 24))</code>, which smooths differently at 30 fps and 144 fps. Fix the simulator with the same
+  exponential formula the game uses. Where: {{ref:src/simulator.js|find=this.cameraSmoothPos.lerp(desiredPos, Math.min(1, dt * 24));}}
+  (compare with {{ref:src/game.js|find=this._camOffset.lerp(desiredOffset, 1 - Math.exp(-30 * dt));}}).</p>
+  <details class="hint"><summary>Hint 1</summary><p>The fraction to move each frame should be <code>1 - Math.exp(-k * dt)</code>. Two frames of <code>dt/2</code> then move exactly as far as one frame of <code>dt</code>.</p></details>
+  <details class="hint"><summary>Hint 2</summary><p>To feel similar to the old value at 60 fps, pick <code>k</code> so that <code>1 - Math.exp(-k / 60)</code> ≈ <code>24 / 60</code> = 0.4. That gives k ≈ 30, the same constant the game uses.</p></details>
+  <details class="solution"><summary>Show solution</summary>
+    <pre class="code" data-lang="js">this.cameraSmoothPos.lerp(desiredPos, 1 - Math.exp(-30 * dt));</pre>
+    <p>How to verify: open <code>simulator.html</code>, fly the "S-turn" flight pattern, and compare the ship's position on screen with
+    the eco/resolution toggle on and off (frame time changes). The X-Wing should sit still in frame instead of wobbling. Note the game goes
+    one step further and smooths the <em>offset relative to the ship</em> rather than the world position, which also removes lag that
+    grows with speed; porting that is a good follow-up, and an even better one is the next exercise's idea: share one camera module.</p>
+  </details>
+</article>
+
+<article class="exercise" data-level="medium">
+  <h3>Make wheel resizing and inspector edits undoable</h3>
+  <p>Resizing a layer with the mouse wheel, or editing it in the inspector (size, tint, opacity…), doesn't record an undo step. Fix it,
+  but without flooding the 35-step history: one wheel <em>gesture</em> or one slider drag should become one undo step. Where:
+  {{ref:src/world-builder.js|symbol=handleWheel}} and {{ref:src/world-builder.js|find=const bindProp = (id, prop, parseFn = (v) => Number(v)) => {}}</p>
+  <details class="hint"><summary>Hint 1</summary><p>For the wheel, remember when the last wheel event happened (<code>performance.now()</code>). Only call <code>_pushUndo()</code> if more than ~400 ms have passed: that marks the start of a new gesture.</p></details>
+  <details class="hint"><summary>Hint 2</summary><p>For the inspector, inputs fire many <code>input</code> events and then one <code>change</code> event when you let go. Push on the <em>first</em> <code>input</code> of an edit (use a flag) and clear the flag in the existing <code>change</code> handler.</p></details>
+  <details class="solution"><summary>Show solution</summary>
+    <pre class="code" data-lang="js">// handleWheel, after the "if (!layer) return false;" line:
+const now = performance.now();
+if (!this._lastWheelTime || now - this._lastWheelTime &gt; 400) this._pushUndo();
+this._lastWheelTime = now;
+
+// inside bindProp:
+let editing = false;
+el.addEventListener('input', () =&gt; {
+  const layer = this.getSelectedLayer();
+  if (!layer) return;
+  if (!editing) { this._pushUndo(); editing = true; }
+  layer[prop] = parseFn(el.type === 'checkbox' ? el.checked : el.value);
+  // ...rest unchanged
+});
+el.addEventListener('change', () =&gt; {
+  editing = false;
+  this._renderLayerList();
+  this._saveAutosave();
+});</pre>
+    <p>How to verify: in the World Builder tab, add a layer, scroll the wheel for a second, wait, scroll again, then press Ctrl+Z twice. The
+    first undo should restore the size before the second scroll, the second the size before the first. Do the same with the opacity
+    slider. Watch out: <code>_pushUndo</code> clears the redo stack, which is the expected editor behaviour.</p>
+  </details>
+</article>
+
+<article class="exercise" data-level="medium">
+  <h3>Tell the user when an import fails</h3>
+  <p>Importing a broken <code>.world.json</code> currently does nothing at all: the error is swallowed by an empty <code>catch</code>.
+  Show a short message instead, reusing the import button's text the way export does ("EXPORTED + COPIED!"). Also reject files whose
+  <code>schema</code> isn't <code>'sw-rogue-world-v1'</code>. Where: the import handler in {{ref:src/world-builder.js|find=this.importWorldPayload(JSON.parse(txt));}}
+  and {{ref:src/world-builder.js|symbol=importWorldPayload}}.</p>
+  <details class="hint"><summary>Hint 1</summary><p><code>importWorldPayload</code> already returns <code>true</code>/<code>false</code>. Add the schema check at its top and use the return value in the caller.</p></details>
+  <details class="hint"><summary>Hint 2</summary><p>Copy the pattern from <code>_exportWorldFlow</code>: save the old text, set a new one, and restore it with <code>setTimeout</code>.</p></details>
+  <details class="solution"><summary>Show solution</summary>
+    <pre class="code" data-lang="js">// importWorldPayload, first line:
+if (!payload || typeof payload !== 'object' || payload.schema !== 'sw-rogue-world-v1') return false;
+
+// in _bindUI, the importFile change handler:
+f.text().then((txt) =&gt; {
+  let ok = false;
+  try {
+    ok = this.importWorldPayload(JSON.parse(txt));
+  } catch {
+    ok = false;
+  }
+  const prev = importBtn.textContent;
+  importBtn.textContent = ok ? 'IMPORTED!' : 'IMPORT FAILED';
+  setTimeout(() =&gt; { importBtn.textContent = prev; }, 1800);
+  e.target.value = '';
+});</pre>
+    <p>How to verify: export a world, then import (a) that file, (b) a text file renamed to <code>.json</code>, (c) a JSON file whose
+    <code>schema</code> you edited. Only (a) should say IMPORTED!. Note the schema check must come <em>before</em>
+    <code>this._pushUndo()</code>, or a rejected file would still leave an undo step.</p>
+  </details>
+</article>
+
+<article class="exercise" data-level="hard">
+  <h3>Extract shared modules used by both the game and the simulator</h3>
+  <p>Remove two duplications: the identical <code>_raySphereIntersect</code> methods and the two enemy stat tables
+  (<code>ENEMY_SPECS</code> in the game, <code>ENEMY_META</code> in the simulator, which have drifted). Create
+  <code>src/shared/ray.js</code> and <code>src/data/enemy-specs.js</code> and import them from both apps. Where:
+  {{ref:src/game.js|symbol=_raySphereIntersect}}, {{ref:src/simulator.js|symbol=_raySphereIntersect}},
+  {{ref:src/game.js|find=const ENEMY_SPECS = {}} and {{ref:src/simulator.js|find=const ENEMY_META = {}}.</p>
+  <details class="hint"><summary>Hint 1</summary><p>The method uses <code>this._tmpVec3</code> as scratch space. A module can keep its own private scratch vector at the top level instead (<code>const _oc = new THREE.Vector3();</code>), which also removes a hidden dependency on the class.</p></details>
+  <details class="hint"><summary>Hint 2</summary><p>The simulator only reads <code>label</code>, <code>speed</code>, <code>turnRate</code> and <code>hitRadius</code> from <code>ENEMY_META</code>; all four exist in <code>ENEMY_SPECS</code>. So the simulator can use <code>ENEMY_SPECS</code> directly. Decide which numbers are "true" (the game's) before deleting the copy.</p></details>
+  <details class="hint"><summary>Hint 3</summary><p>To change as little as possible, keep the old method names as one-line wrappers at first (<code>_raySphereIntersect(o, d, c, r) { return raySphereIntersect(o, d, c, r); }</code>). Once both pages work, you can replace the call sites and delete the wrappers.</p></details>
+  <details class="solution"><summary>Show solution</summary>
+    <pre class="code" data-lang="js" data-title="src/shared/ray.js">import * as THREE from 'three';
+const _oc = new THREE.Vector3();
+
+/** Distance along a normalised ray to a sphere, or -1 if it misses. */
+export function raySphereIntersect(origin, dir, center, radius) {
+  const oc = _oc.copy(origin).sub(center);
+  const b = oc.dot(dir);
+  const c = oc.lengthSq() - radius * radius;
+  const disc = b * b - c;
+  if (disc &lt; 0) return -1;
+  const t = -b - Math.sqrt(disc);
+  if (t &gt;= 0) return t;
+  const t2 = -b + Math.sqrt(disc);
+  return t2 &gt;= 0 ? t2 : -1;
+}</pre>
+    <pre class="code" data-lang="js" data-title="src/data/enemy-specs.js">// Moved verbatim from game.js
+export const ENEMY_SPECS = {
+  fighter: { label: 'TIE FIGHTER', hp: 40, speed: 22, turnRate: 1.05, fireRate: 1.65, score: 150, hitRadius: 4.8, damage: 10 },
+  // ...interceptor, bomber, vader exactly as in game.js
+};</pre>
+    <pre class="code" data-lang="js" data-title="game.js and simulator.js">import { raySphereIntersect } from './shared/ray.js';
+import { ENEMY_SPECS } from './data/enemy-specs.js';
+
+// delete the local ENEMY_SPECS (game.js) / ENEMY_META (simulator.js)
+// in simulator.js spawnSquadron: const meta = ENEMY_SPECS[variant];
+
+_raySphereIntersect(origin, dir, center, radius) {
+  return raySphereIntersect(origin, dir, center, radius);
+}</pre>
+    <p>How to verify: open both <code>index.html</code> and <code>simulator.html</code> (with <code>python server.py</code>) and check the
+    browser console for import errors. In the game, lasers must still hit TIEs and asteroids; in the simulator, spawn a squadron and fire
+    the laser at it. Search the project for <code>ENEMY_META</code> and <code>_tmpVec3.copy(origin)</code>: neither should remain. Then
+    write down the next candidate (the chase camera or the EMP malfunction) and repeat.</p>
+  </details>
+</article>

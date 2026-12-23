@@ -1,0 +1,372 @@
+<!--
+title: Environment & Sky
+subtitle: How 18 painted sectors, a starfield, a nebula and 42 asteroids surround the player, and how the sky stays "infinitely far away" without wasting memory.
+minutes: 45
+-->
+<h2>What this system does</h2>
+<p>Everything that isn't a ship, a bolt or an explosion is "environment": the colour of space, the painted planet vista in front of you, the stars, the faint nebula clouds, the spiral galaxies, the asteroids, and the lights that make the ships look lit by a sun. All of it is set up by one function, <code>buildSpaceEnvironment</code> in <code>src/environment.js</code>. The two big sky shaders it uses live at the end of <code>src/models.js</code>.</p>
+<p>The environment also changes over a game. After every wave you jump through hyperspace into a new <b>sector</b>, one of 18 themes (13 in open space, 5 inside a planet's atmosphere). Each theme has its own painting, colours, lighting and fog.</p>
+
+<aside class="callout analogy"><p>Picture a <b>planetarium</b> on wheels. You sit in the middle, and the projector paints stars, nebulae and a planet on a huge dome around you. Whenever your chair rolls forward, the dome rolls with it, so you can never get closer to the stars. Only the asteroids (real props on the floor) get closer as you move. Between shows (hyperspace jumps), the crew swaps the slide in the projector, and to save shelf space they keep only the current slide and the next one ready.</p></aside>
+
+<h2>How it connects</h2>
+<figure class="diagram"><pre class="mermaid">
+flowchart LR
+  G["game.js constructor"] -->|"buildSpaceEnvironment(scene, renderer, opts)"| E["environment.js"]
+  E --> M["models.js: createBackdropDome, createNebulaDome, createSpiralGalaxy"]
+  E -->|returns env API| API["env.stars, env.deepSpaceGroup, env.asteroids, setSector, setWarpFade…"]
+  A["_animate (every frame)"] -->|"copy camera position"| API
+  W["wave flow / hyperspace"] -->|"setSector, prepareQueuedBackdrop, setWarpFade"| API
+  S["simulator.js"] -->|"applyLiveOverrides, setSectorByIndex"| API
+  ENEM["enemies / weapons"] -->|"read env.asteroids"| API
+  T["tools/bake-sky-noise.html"] -.->|"made assets/sky/*.png"| E
+</pre><figcaption>The environment is built once, returns an object of handles and functions, and is then driven by the game loop, the wave flow and the simulator.</figcaption></figure>
+<p>Note the pattern: <code>buildSpaceEnvironment</code> is not a class. It's a <b>factory function</b> that keeps its state in local variables (a closure) and returns an object of functions that can reach that state. <code>game.js</code> keeps the result in <code>this.env</code>.</p>
+
+<h2>The layers of the sky</h2>
+<p>From farthest to nearest, this is what you see:</p>
+<table>
+  <thead><tr><th>Layer</th><th>What it is</th><th>Moves with camera?</th><th>Draw order</th></tr></thead>
+  <tbody>
+    <tr><td><code>scene.background</code></td><td>A flat colour behind everything (only visible when the dome is hidden, e.g. mid-warp)</td><td>—</td><td>first</td></tr>
+    <tr><td><b>Backdrop dome</b></td><td>A huge inside-out sphere (radius 9000) with a shader that draws the painting, the atmospheric sky gradient <em>and</em> the nebula</td><td>yes (position only)</td><td><code>renderOrder = -20</code></td></tr>
+    <tr><td>Spiral galaxies</td><td>Flat planes with a canvas-painted galaxy, additive</td><td>yes (same group)</td><td><code>-10</code></td></tr>
+    <tr><td>Stars</td><td>4,200 points (fewer on lower quality tiers) in a shell 1850–3950 units away</td><td>yes</td><td><code>-5</code></td></tr>
+    <tr><td>Asteroids</td><td>42 real rocks you can collide with and shoot</td><td>no: real world objects</td><td>normal</td></tr>
+    <tr><td>Lights + fog</td><td>Ambient, a "sun" and a rim light; exponential fog</td><td>—</td><td>—</td></tr>
+  </tbody>
+</table>
+<p>A <code>renderOrder</code> forces a draw order: lower numbers draw first. The sky layers also use <code>depthWrite: false</code>, so they never hide anything drawn after them.</p>
+
+<h2>Sector themes: the world as data</h2>
+<p>Each sector is a plain object in the <code>SECTOR_THEMES</code> array. A space sector needs only a few fields:</p>
+{{code:src/environment.js|find=id: 'kessel_maelstrom',|before=1|after=11|title=A space sector}}
+<p>An atmospheric sector adds a whole sky palette:</p>
+{{code:src/environment.js|find=id: 'hoth_aurora_twilight_sky',|before=1|after=23|hl=atmosphere: true;auroraStrength: 0.36|title=An atmospheric sector (Hoth) with aurora}}
+<ul>
+  <li><code>image</code>: the painted 16:9 backdrop (1344 × 756 JPEG).</li>
+  <li><code>bg</code>: background, fog and "outside the painting" colour.</li>
+  <li><code>sunColor</code>, <code>rimColor</code>: tint the two directional lights, so ships look lit by that sector's star.</li>
+  <li><code>nebulaA/B/C</code>: three colours blended into the nebula.</li>
+  <li><code>atmo*</code>, <code>cloud*</code>, <code>aurora*</code>: the sky gradient for in-atmosphere fights, read by the dome shader.</li>
+  <li><code>starOpacity</code>, <code>starTint</code>, <code>showAtmoGalaxies</code>: per-sector special cases (Mustafar shows red stars and galaxies through its smoky sky).</li>
+</ul>
+<aside class="callout why"><p><b>Data-driven design.</b> Adding a new sector means adding one object and one image, with no new code. Every theme passes through the same function, <code>applyTheme</code>, which copies these numbers into lights, fog and shader <a class="term" href="glossary.html#uniform">uniforms</a>. This is the most beginner-friendly part of the codebase to modify. Try the "new sector" exercise at the end.</p></aside>
+
+<h2>Stars as one Points object</h2>
+<p>4,200 stars as 4,200 meshes would mean 4,200 <a class="term" href="glossary.html#draw-call">draw calls</a>. Instead, every star is one vertex of a single <code>THREE.Points</code> object, which the GPU draws as a small square per vertex, all in <b>one</b> draw call.</p>
+{{code:src/environment.js|find=for (let i = 0; i < starCount; i++) {|after=20|hl=phi = Math.acos(2 * Math.random() - 1)|title=Placing stars on a thick spherical shell}}
+<ol class="annot">
+  <li>{{ln:src/environment.js|find=const r = 1850 + Math.random() * 2100;}} <b>Distance</b> 1850–3950 from the centre: a thick shell, so stars at different depths drift past each other slightly as you turn.</li>
+  <li>{{ln:src/environment.js|find=if (i < bandCount) {}} <b>The "Milky Way" band.</b> The first ~31% of stars (<code>1300 / 4200</code>) get a <code>phi</code> (angle from the Z axis) near 90°, wobbled by <code>sin(theta)</code>, so they cluster in a tilted band across the sky.</li>
+  <li>{{ln:src/environment.js|find=phi = Math.acos(2 * Math.random() - 1);}} <b>Even spread for the rest.</b> Picking <code>phi</code> uniformly would bunch stars at the poles. <code>acos(2u − 1)</code> is the standard trick for points spread evenly over a sphere.</li>
+  <li>{{ln:src/environment.js|find=positions[i * 3] = r * Math.sin(phi) * Math.cos(theta);}} <b>Spherical → Cartesian</b> coordinates, written straight into a <code>Float32Array</code> that becomes the geometry's <code>position</code> attribute.</li>
+  <li>{{ln:src/environment.js|find=const c = palette[Math.floor(Math.random() * palette.length)];}} <b>Colour per star</b> from a palette of white, blue-white and warm tones, stored in a <code>color</code> attribute (<code>vertexColors: true</code>).</li>
+</ol>
+
+<h2>Why the sky follows the camera</h2>
+<p>Stand on a train and look out of the window. Nearby fences rush past, distant hills crawl, and the moon doesn't move at all. That difference is <a class="term" href="glossary.html#parallax">parallax</a>: things shift on screen in proportion to how close they are. To feel infinitely far away, the sky must show <em>zero</em> parallax. Two ways to get it:</p>
+<ol>
+  <li>Make it truly enormous, which runs into the camera's far clipping plane and precision problems.</li>
+  <li>Make it big enough and <b>move it with the camera</b>, so you can never get any closer. This <a class="term" href="glossary.html#sky-dome">sky dome</a> approach is what the game does at the end of every frame:</li>
+</ol>
+{{code:src/game.js|find=// Keep skybox (stars, galaxies, nebulae, distant suns) centered on camera|after=4}}
+<p><code>deepSpaceGroup</code> holds the backdrop dome and the galaxies. The stars are a separate object, so they get their own line. Only the <em>position</em> is copied, never the rotation. If the sky turned with the camera, turning your ship would leave the stars glued to the screen and you'd lose all sense of rotation.</p>
+<aside class="callout key"><p>The dome's radius (9000) must be smaller than the camera's far plane (16000, set in {{ref:src/game.js|find=this.camera = new THREE.PerspectiveCamera(68,}}). Anything beyond the far plane is clipped away, and you'd see a black hole in the sky.</p></aside>
+<p>Try it yourself. The demo below builds a small dome (radius 60 instead of 9000, so the effect is easy to see) with a procedural gradient and an <a class="term" href="glossary.html#equirectangular">equirectangular</a> grid, computed exactly like the game's shader. Drag to orbit, scroll to zoom. Then set <code>FOLLOW = false</code> and run again.</p>
+<div class="demo" data-title="A sky dome that follows the camera" data-height="360"><textarea class="demo-code" spellcheck="false">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setSize(innerWidth, innerHeight);
+document.body.appendChild(renderer.domElement);
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(68, innerWidth / innerHeight, 0.2, 16000);
+camera.position.set(0, 4, 16);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+controls.maxDistance = 45;
+
+const FOLLOW = true; // false: the dome stays put and you can fly "up to the sky"
+const RADIUS = 60;   // the game uses 9000
+const dome = new THREE.Mesh(new THREE.SphereGeometry(RADIUS, 64, 48), new THREE.ShaderMaterial({
+  uniforms: { uTop: { value: new THREE.Color(0x121d46) }, uHoriz: { value: new THREE.Color(0xa66448) },
+    uGround: { value: new THREE.Color(0x3e2444) } },
+  vertexShader: `
+    varying vec3 vDir;
+    void main() {
+      vDir = position; // local position = direction from the dome's centre
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    }`,
+  fragmentShader: `
+    uniform vec3 uTop, uHoriz, uGround;
+    varying vec3 vDir;
+    void main() {
+      vec3 dir = normalize(vDir);
+      float az = atan(dir.x, -dir.z);              // azimuth: 0 = looking down -Z
+      float el = asin(clamp(dir.y, -1.0, 1.0));    // elevation: +90 deg = straight up
+      vec2 uv = vec2(fract(0.5 + az / 6.28318530718), 0.5 + el / 3.14159265359);
+      vec3 col = mix(uHoriz, uGround, smoothstep(0.02, -0.58, dir.y));
+      col = mix(col, uTop, smoothstep(0.05, 0.78, dir.y));
+      vec2 cells = uv * vec2(24.0, 12.0);          // a grid line every 15 degrees
+      vec2 g = abs(fract(cells + 0.5) - 0.5) / fwidth(cells);
+      col = mix(col, vec3(0.55, 0.85, 1.0), (1.0 - min(min(g.x, g.y), 1.0)) * 0.5);
+      if (abs(az) &lt; 0.01) col = vec3(1.0, 0.8, 0.2); // u = 0.5: "straight ahead"
+      gl_FragColor = vec4(col, 1.0);
+    }`,
+  side: THREE.BackSide, // we are INSIDE the sphere
+  depthWrite: false
+}));
+dome.renderOrder = -20;
+scene.add(dome);
+
+// Real objects (like the asteroids): these DO show parallax
+const rockMat = new THREE.MeshStandardMaterial({ color: 0x8a8076, flatShading: true });
+for (let i = 0; i &lt; 14; i++) {
+  const rock = new THREE.Mesh(new THREE.IcosahedronGeometry(0.6 + Math.random(), 1), rockMat);
+  rock.position.set((Math.random() - 0.5) * 30, (Math.random() - 0.5) * 10, (Math.random() - 0.5) * 30);
+  scene.add(rock);
+}
+scene.add(new THREE.AmbientLight(0x5577aa, 0.95), new THREE.DirectionalLight(0xfff5e0, 2.4));
+
+renderer.setAnimationLoop(() => {
+  controls.update();
+  if (FOLLOW) dome.position.copy(camera.position); // what game.js does every frame
+  renderer.render(scene, camera);
+});
+</textarea></div>
+<aside class="callout try"><p>With <code>FOLLOW = false</code>, zoom out and orbit. The grid cells near you stretch and shift: the dome has become an ordinary ball. Also look behind the yellow "forward" line for a bright vertical seam. That is where <code>u</code> wraps from 1 back to 0, which confuses the <code>fwidth</code> anti-aliasing. The game's shader has the same wrap, but it samples a texture that tiles horizontally (<code>RepeatWrapping</code>), so no seam shows.</p></aside>
+
+<h2>Equirectangular mapping: direction → texture coordinate</h2>
+<p>A texture is a flat rectangle, but the sky is a sphere. To draw a picture on a sphere you need a rule that turns each <em>direction</em> you can look in into a <em>(u, v)</em> position on the image (<a class="term" href="glossary.html#uv-mapping">UV mapping</a>). The game uses the oldest map projection there is: <b>equirectangular</b>, where longitude becomes x and latitude becomes y, like a classic world map.</p>
+{{code:src/models.js|find=const EQUIRECT_UV_GLSL|after=4|title=The shared GLSL helper}}
+<p>The two angles come from the normalised direction <code>dir</code>:</p>
+<ul>
+  <li><b>Azimuth</b> <code>az = atan(dir.x, -dir.z)</code>: the compass heading, from −π to +π. Note the <code>-dir.z</code>: azimuth 0 means "looking down −Z", the game's forward direction, so it lands in the middle of the image (<code>u = 0.5</code>).</li>
+  <li><b>Elevation</b> <code>el = asin(dir.y)</code>: how far up or down, from −π/2 (straight down) to +π/2 (straight up).</li>
+  <li><code>u = fract(0.5 + az / 2π)</code> wraps around once; <code>v = 0.5 + el / π</code> runs from bottom to top. The <code>clamp(…, 0.002, 0.998)</code> keeps texture filtering from bleeding across the poles.</li>
+</ul>
+<p>The painted backdrop is <em>not</em> a full 360° panorama. It's a 16:9 picture covering about 105° × 59° straight ahead (<code>uSpanAz = 1.84</code> radians wide). The shader stretches the angles to fit that window and fades the edges with <code>smoothstep</code>. Play with the mapping here: drag the sliders or click on the map.</p>
+
+<div class="viz" id="sky-uv-viz">
+  <canvas width="800" height="300"></canvas>
+  <div class="controls">
+    <label>Azimuth <input type="range" data-k="az" min="-180" max="180" step="1" value="25"><output>25°</output></label>
+    <label>Elevation <input type="range" data-k="el" min="-90" max="90" step="1" value="12"><output>12°</output></label>
+    <label>uSpanAz <input type="range" data-k="span" min="0.5" max="3.2" step="0.01" value="1.84"><output>1.84</output></label>
+    <label>Edge <input type="range" data-k="edge" min="0.02" max="0.3" step="0.01" value="0.06"><output>0.06</output></label>
+    <button type="button">Sweep</button>
+  </div>
+</div>
+<script>(function(){
+  const root = document.getElementById('sky-uv-viz');
+  const c = root.querySelector('canvas'); const ctx = c.getContext('2d');
+  const col = (v) => Academy.css(v);
+  const st = { az: 25, el: 12, span: 1.84, edge: 0.06 };
+  let sweeping = false;
+  root.querySelectorAll('input').forEach((inp) => inp.addEventListener('input', () => {
+    st[inp.dataset.k] = parseFloat(inp.value); sweeping = false; sync();
+  }));
+  function sync() {
+    root.querySelectorAll('input').forEach((inp) => {
+      const k = inp.dataset.k, v = st[k];
+      inp.value = v;
+      inp.nextElementSibling.textContent = (k === 'az' || k === 'el') ? Math.round(v) + '°' : v.toFixed(2);
+    });
+  }
+  root.querySelector('button').addEventListener('click', () => { sweeping = !sweeping; });
+  const MX = 285, MY = 22, MW = 500, MH = 250; // equirect map rectangle (2:1)
+  c.addEventListener('click', (e) => {
+    const r = c.getBoundingClientRect();
+    const x = (e.clientX - r.left) * c.width / r.width, y = (e.clientY - r.top) * c.height / r.height;
+    if (x < MX || x > MX + MW || y < MY || y > MY + MH) return;
+    st.az = Math.round(((x - MX) / MW - 0.5) * 360); st.el = Math.round((0.5 - (y - MY) / MH) * 180);
+    sweeping = false; sync();
+  });
+  const sstep = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+  const maskAt = (a, b, e) => sstep(0, e, a) * (1 - sstep(1 - e, 1, a)) * sstep(0, e, b) * (1 - sstep(1 - e, 1, b));
+  function frame() {
+    if (sweeping) { st.az += 0.6; if (st.az > 180) st.az -= 360; sync(); }
+    const text = col('--text'), muted = col('--muted'), border = col('--border'), acc = col('--accent'), acc2 = col('--accent-2'), panel = col('--panel-2');
+    ctx.clearRect(0, 0, c.width, c.height);
+    ctx.font = '12px system-ui, sans-serif';
+    const az = st.az * Math.PI / 180, el = st.el * Math.PI / 180;
+    // left: top-down compass (azimuth)
+    const cx = 130, cy = 96, R = 66;
+    ctx.strokeStyle = border; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(cx, cy, R, 0, Math.PI * 2); ctx.stroke();
+    ctx.fillStyle = muted; ctx.textAlign = 'center';
+    ctx.fillText('forward (−Z)', cx, cy - R - 6); ctx.fillText('behind (+Z)', cx, cy + R + 14);
+    ctx.fillText('+X', cx + R + 14, cy + 4); ctx.fillText('−X', cx - R - 14, cy + 4);
+    ctx.fillStyle = acc2; ctx.globalAlpha = 0.18; ctx.beginPath(); ctx.moveTo(cx, cy);
+    ctx.arc(cx, cy, R, -Math.PI / 2 - st.span / 2, -Math.PI / 2 + st.span / 2); ctx.closePath(); ctx.fill(); ctx.globalAlpha = 1;
+    const len = R * Math.max(0.15, Math.cos(el));
+    ctx.strokeStyle = acc; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(cx, cy);
+    ctx.lineTo(cx + Math.sin(az) * len, cy - Math.cos(az) * len); ctx.stroke();
+    // readout (same maths as the shader)
+    const dir = [Math.cos(el) * Math.sin(az), Math.sin(el), -Math.cos(el) * Math.cos(az)];
+    const u = ((0.5 + az / (2 * Math.PI)) % 1 + 1) % 1, v = Math.min(0.998, Math.max(0.002, 0.5 + el / Math.PI));
+    const spanEl = st.span * 9 / 16;
+    const bu = 0.5 + az / st.span, bv = 0.5 + el / spanEl;
+    const mask = maskAt(bu, bv, st.edge);
+    ctx.textAlign = 'left'; ctx.fillStyle = text;
+    ['dir = (' + dir.map((n) => n.toFixed(2)).join(', ') + ')', 'equirect u = ' + u.toFixed(3) + ', v = ' + v.toFixed(3),
+      'backdrop uv = (' + bu.toFixed(2) + ', ' + bv.toFixed(2) + ')', 'painting mask = ' + mask.toFixed(2)]
+      .forEach((l, i) => ctx.fillText(l, 12, 210 + i * 18));
+    // right: equirect map
+    ctx.fillStyle = panel; ctx.fillRect(MX, MY, MW, MH);
+    ctx.strokeStyle = border; ctx.lineWidth = 1;
+    for (let k = 0; k <= 12; k++) { const x = MX + k * MW / 12; ctx.beginPath(); ctx.moveTo(x, MY); ctx.lineTo(x, MY + MH); ctx.stroke(); }
+    for (let k = 0; k <= 6; k++) { const y = MY + k * MH / 6; ctx.beginPath(); ctx.moveTo(MX, y); ctx.lineTo(MX + MW, y); ctx.stroke(); }
+    const ww = Math.min(MW, st.span / (2 * Math.PI) * MW), wh = Math.min(MH, spanEl / Math.PI * MH);
+    const wx = MX + MW / 2 - ww / 2, wy = MY + MH / 2 - wh / 2;
+    const N = 40;
+    ctx.fillStyle = acc2;
+    for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) {
+      ctx.globalAlpha = 0.45 * maskAt((i + 0.5) / N, (j + 0.5) / N, st.edge);
+      ctx.fillRect(wx + i * ww / N, wy + (N - 1 - j) * wh / N, ww / N + 0.5, wh / N + 0.5);
+    }
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = muted; ctx.textAlign = 'center';
+    ctx.fillText('u = 0 (behind)', MX + 45, MY + MH + 16); ctx.fillText('u = 0.5 (forward)', MX + MW / 2, MY + MH + 16); ctx.fillText('u = 1 (behind)', MX + MW - 45, MY + MH + 16);
+    ctx.fillText('v = 1 (straight up)', MX + MW / 2, MY - 6);
+    ctx.fillStyle = text; ctx.fillText('16:9 painting', MX + MW / 2, wy + wh / 2 + 4);
+    const px = MX + u * MW, py = MY + (1 - v) * MH;
+    ctx.fillStyle = acc; ctx.beginPath(); ctx.arc(px, py, 6, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = text; ctx.lineWidth = 1.5; ctx.stroke();
+    requestAnimationFrame(frame);
+  }
+  sync(); frame();
+})();</script>
+<p>The readout shows the same numbers the shader computes. The <b>equirect u, v</b> are used for the nebula and cloud noise, which cover the whole sphere. The <b>backdrop uv</b> is only meaningful inside the painted window, and the <b>painting mask</b> says how much of the painting shows there (0 outside, fading to 1 inside).</p>
+
+<h2>Inside the backdrop dome shader</h2>
+<p><code>createBackdropDome</code> ({{ref:src/models.js|symbol=createBackdropDome}}) builds a 64 × 48 segment sphere with a <code>ShaderMaterial</code>, a material whose GPU code is written by hand in GLSL. It has 29 uniforms and three jobs: the painting, the atmospheric sky, and the nebula.</p>
+{{code:src/models.js|find=float az = atan(dir.x, -dir.z);|before=2|after=31|hl=vec2 uv = vec2(0.5 + az / spanAz, 0.5 + el / spanEl);mask = maskU * maskV|title=Part 1: where is the painting, and how much of it shows?}}
+<ol class="annot">
+  <li>{{ln:src/models.js|find=float az = atan(dir.x, -dir.z);}} <b>Direction → angles</b>, exactly as in the visualisation.</li>
+  <li>{{ln:src/models.js|find=float spanEl = spanAz * (9.0 / 16.0);}} <b>A 16:9 window.</b> Vertical span = horizontal span × 9/16, matching the 1344 × 756 images.</li>
+  <li>{{ln:src/models.js|find=vec2 uv = vec2(0.5 + az / spanAz, 0.5 + el / spanEl);}} <b>Angles → painting UV.</b> The centre of the picture sits at azimuth 0 of the dome. <code>applyTheme</code> rotates the dome to the ship's heading (<code>backdropDome.rotation.set(0, shipYaw, 0)</code>), so every new sector's painting appears dead ahead.</li>
+  <li>{{ln:src/models.js|find=if (uRenderMode > 1.5) {}} <b>Three render modes</b> (used by the World Simulator): 0 = feathered 16:9 painting (the game), 1 = wrap the image all the way round as a cylinder, 2 = no painting, pure procedural sky.</li>
+  <li>{{ln:src/models.js|find=float maskU = smoothstep(0.0, edgeW, uv.x) * (1.0 - smoothstep(1.0 - edgeW, 1.0, uv.x));}} <b>Feathering.</b> <code>smoothstep</code> ramps from 0 to 1 across the outer <code>edgeW</code> of the picture on each side, so its border dissolves into the sky instead of showing a hard rectangle.</li>
+  <li>{{ln:src/models.js|find=if (uHasMap > 0.5 && mask > 0.001) {|nth=2}} <b>Skip the texture read</b> where the painting is invisible, or while the image is still downloading (<code>uHasMap = 0</code>).</li>
+</ol>
+{{code:src/models.js|find=vec3 finalCol;|after=28|title=Part 2: blend with space or sky, tone-map, then add the nebula}}
+<ol class="annot">
+  <li>{{ln:src/models.js|find=if (uAtmosphere > 0.5) {}} <b>Atmospheric sectors</b> blend the painting into the procedural sky gradient from <code>atmoSky()</code> ({{ref:src/models.js|find=vec3 atmoSky(vec3 dir, float az, float el) {}}). <b>Space sectors</b> blend it into the flat <code>uBgColor</code>. In both cases <code>uFade</code> (driven by hyperspace) fades everything towards the void.</li>
+  <li>{{ln:src/models.js|find=#include <tonemapping_fragment>}} <b>Three.js shader chunks.</b> <code>#include</code> pastes in Three's own code for tone mapping (ACES, set on the renderer) and colour-space conversion, so the dome's colours match the rest of the scene.</li>
+  <li>{{ln:src/models.js|find=if (uNebIntensity > 0.001) {}} <b>The nebula</b> is read from a texture at the equirectangular UV and <em>added</em> on top, after tone mapping, because that's what its old separate additive pass looked like.</li>
+</ol>
+
+<h3>One pass instead of two: shared uniforms</h3>
+<p>The nebula used to be its own sphere (<code>createNebulaDome</code>), drawn additively over the backdrop. Two full-screen spheres mean every pixel of the screen gets shaded twice. On a weak integrated GPU, that is real work. Now the backdrop shader draws the nebula itself. The trick that keeps the old code working is <b>sharing uniform objects</b>:</p>
+{{code:src/models.js|find=const neb = nebulaDome|after=13|hl=uNebColorA: neb.uColorA|title=The backdrop's nebula uniforms ARE the nebula dome's uniforms}}
+<p>A uniform in Three.js is a little object <code>{ value: … }</code>. By putting the <em>same object</em> in both materials, any code that writes <code>nebulaDome.material.uniforms.uColorA.value</code> (such as <code>applyTheme</code>) automatically changes the backdrop's <code>uNebColorA</code>. The nebula dome is created but never added to the scene ({{ref:src/environment.js|find=const nebulaDome = createNebulaDome(8200);}}). It survives only as a handle for its uniforms and its rotation. The rotation is passed on in <code>onBeforeRender</code>, a hook Three.js calls just before drawing a mesh:</p>
+{{code:src/models.js|find=mesh.renderOrder = -20;|after=7}}
+
+<h2>Pre-baked noise: 3.45 s → 1.11 s at start-up</h2>
+<p>Nebula clouds and horizon wisps need <b>noise</b>: smooth, natural-looking randomness. The classic GPU recipe is "fractal Brownian motion" (FBM): several layers of simplex noise added together, plus a "domain warp" (feeding noise into noise) for swirls. Originally the dome shaders computed this live for every pixel, every frame.</p>
+<p>The performance pass measured the cost: compiling those big noise shaders at start-up took <b>3.45 s</b> on an Intel Iris Xe laptop. But the noise only depends on <em>direction</em>, not on time, so it never changes. It can be computed once, offline, and saved as an image.</p>
+<ul>
+  <li><code>tools/bake-sky-noise.html</code> holds the original noise GLSL. Open it in a browser and it renders the noise into two equirectangular PNGs: <code>assets/sky/nebula-noise.png</code> (512 × 256; R = blend between colours A and B, G = weight of colour C, B = cloud opacity) and <code>assets/sky/atmo-noise.png</code> (1024 × 512; R = horizon wisps, G = aurora rays).</li>
+  <li>At run time the dome just reads them with <code>texture2D</code>. Start-up shader compile dropped to <b>1.11 s</b>, and the output matches the old renders within 2/255 per channel (from the commit message).</li>
+</ul>
+{{code:src/environment.js|symbol=loadSkyNoiseTexture|title=Loading data textures carefully}}
+<ol class="annot">
+  <li>{{ln:src/environment.js|find=tex.colorSpace = THREE.NoColorSpace;}} <b>"This is data, not colour."</b> Normal images are sRGB and get converted to linear light when sampled. That would bend the noise values, so it's switched off.</li>
+  <li>{{ln:src/environment.js|find=tex.wrapS = THREE.RepeatWrapping;|nth=1}} <b>Wrap horizontally</b> (azimuth goes all the way round) but clamp vertically (the poles).</li>
+  <li>{{ln:src/environment.js|find=tex.generateMipmaps = false;}} <b>No <a class="term" href="glossary.html#mipmaps">mipmaps</a>.</b> The sky is never seen tiny and far away, so the smaller copies would just waste memory.</li>
+  <li>{{ln:src/environment.js|find=.then((blob) => createImageBitmap(blob, { imageOrientation: 'flipY', colorSpaceConversion: 'none', premultiplyAlpha: 'none' }))}} <b>Decode off the main thread</b> with <code>createImageBitmap</code>, flipped vertically (WebGL textures start at the bottom row), with no colour or alpha tampering. The <code>TextureLoader</code> fallback covers browsers without it.</li>
+</ol>
+<aside class="callout key"><p>Until the PNGs arrive, <code>uHasNoise</code> / <code>uHasAtmoNoise</code> are 0, so the nebula is simply hidden and the atmospheric sky shows its plain gradient. The game never waits for decoration to load.</p></aside>
+
+<h2>Backdrop images: streaming and GPU memory</h2>
+<p>Each painted backdrop is a 1344 × 756 JPEG, small on disk. But GPUs don't store JPEGs. Once uploaded, a texture is raw pixels:</p>
+<pre class="code" data-lang="js" data-title="Texture memory, back-of-the-envelope">
+1344 × 756 pixels × 4 bytes (RGBA)   ≈ 4.06 MB
++ mipmaps (smaller copies: +1/3)     ≈ 5.4 MB per backdrop on the GPU
+× 18 sectors                         ≈ 97 MB if every backdrop stayed resident
+</pre>
+<p>97 MB of video memory for pictures you mostly aren't looking at is a lot on a laptop that shares memory with the CPU. So the code keeps only two backdrops resident on the GPU, the current one and the queued next one, and a small RAM cache of decoded images. This is called managing <a class="term" href="glossary.html#texture-residency">texture residency</a>.</p>
+{{code:src/environment.js|find=const gpuResident = new Set();|before=2|after=4|title=The budget}}
+{{code:src/environment.js|symbol=trimBackdropGpu|hl=let excess = resolvedTextures.size - MAX_DECODED_BACKDROPS}}
+<ol class="annot">
+  <li>{{ln:src/environment.js|find=for (const [path, tex] of resolvedTextures) {|nth=1}} <b>First loop: free GPU copies</b> of every backdrop that is neither on screen nor queued. <code>tex.dispose()</code> frees only the GPU side. The decoded image stays in RAM, so re-uploading later is quick.</li>
+  <li>{{ln:src/environment.js|find=let excess = resolvedTextures.size - MAX_DECODED_BACKDROPS;}} <b>Second loop: an <a class="term" href="glossary.html#lru-cache">LRU cache</a>.</b> Keep at most 4 decoded images in RAM. Evict the <em>least recently used</em> first and <code>close()</code> the <code>ImageBitmap</code> to release its memory. An evicted sector is simply re-fetched (from the browser's HTTP cache) if it comes up again.</li>
+</ol>
+<p>How does a <code>Map</code> know what was "least recently used"? A JavaScript <code>Map</code> remembers insertion order, and <code>touchBackdrop</code> moves an entry to the end by deleting and re-inserting it ({{ref:src/environment.js|symbol=touchBackdrop}}). Iterating from the front therefore visits the oldest entries first: a full LRU cache in five lines.</p>
+<p>Uploading a 5 MB texture can itself cause a <a class="term" href="glossary.html#hitch">hitch</a>, so it's done at a calm moment. When the post-wave hyperspace sequence starts (no combat), the game uploads the next sector's image ahead of time:</p>
+{{code:src/environment.js|symbol=prepareQueuedBackdrop}}
+{{code:src/game.js|find=// Upload the next sector's backdrop now (no combat) so the mid-warp sector swap never stalls|after=1}}
+<p><code>renderer.initTexture(tex)</code> asks Three.js to upload a texture <em>now</em> instead of on the first frame it's drawn. The images themselves are decoded with <code>fetch</code> + <code>createImageBitmap(…, { imageOrientation: 'flipY' })</code> ({{ref:src/environment.js|symbol=loadBackdropBitmap}}). As the code comment explains, letting Three.js flip an <code>&lt;img&gt;</code> during upload made Chrome redo the decode synchronously, ~30 ms on the Iris Xe, right on the first frame of play.</p>
+
+<h3>Which sector comes next: a shuffle bag</h3>
+<p>Picking a random sector each time with <code>Math.random()</code> would give repeats ("Kamino again?!") and leave some sectors unseen for ages. Instead the game uses a <a class="term" href="glossary.html#shuffle-bag">shuffle bag</a>: shuffle all 18 indices, deal them out one by one, reshuffle when empty.</p>
+{{code:src/environment.js|symbol=refillPool}}
+<ol class="annot">
+  <li>{{ln:src/environment.js|find=for (let i = remainingPool.length - 1; i > 0; i--) {}} <b>Fisher–Yates shuffle</b>: walk backwards and swap each element with a random earlier one (or itself). Every ordering is equally likely.</li>
+  <li>{{ln:src/environment.js|find=if (remainingPool.length > 1 && remainingPool[remainingPool.length - 1] === lastThemeIdx) {}} <b>No back-to-back repeat across bags.</b> <code>drawRandomThemeIdx</code> takes from the <em>end</em> with <code>pop()</code>. If the first sector of the new bag equals the last one played, swap it with another.</li>
+</ol>
+<p>Because the bag is drawn one sector <em>ahead</em> (<code>queuedThemeIdx</code>), the next backdrop is already downloading while you fight in the current one. See {{ref:src/environment.js|symbol=setSector}}.</p>
+
+<h2>applyTheme: switching sectors (and a race-condition guard)</h2>
+<p><code>applyTheme</code> ({{ref:src/environment.js|symbol=applyTheme}}) copies a theme into the scene: background and fog colour, the sun and rim light colours, ~15 dome uniforms, the nebula colours, star opacity, galaxy visibility. Then it scatters the asteroids <em>outside</em> the forward corridor so you don't spawn facing a rock. The most instructive part is how it installs the backdrop texture:</p>
+{{code:src/environment.js|find=const token = ++activeLoadToken;|after=13|hl=if (token !== activeLoadToken|title=Ignoring stale downloads}}
+<p>If the image is already decoded, it's used immediately. Otherwise a download starts. But what if the player (or the simulator) switches sector <em>again</em> before that download finishes? The old download would then arrive late and overwrite the new sector's picture. The <b>token</b> prevents this: every call takes a new number, and a download only applies its result if its number is still the latest. This "latest request wins" pattern is worth copying whenever async results can arrive out of order.</p>
+<p>During hyperspace, <code>setWarpFade(alpha)</code> ({{ref:src/environment.js|symbol=setWarpFade}}) fades the dome (<code>uFade</code>), the nebula and Mustafar's galaxies toward black, and for atmospheric sectors lerps the fog from the sky colour to the space colour, so you visibly "leave the atmosphere".</p>
+
+<h2>Asteroids: 42 rocks, 4 draw calls</h2>
+<p>The asteroids are real objects: enemies avoid them, lasers hit them, the Jedi blast shatters the small ones. Plenty of game code reads <code>ast.mesh.position</code> and sets <code>ast.mesh.visible</code>. Originally each rock was its own mesh with its own material: 42 draw calls. The performance pass switched to <a class="term" href="glossary.html#instancing">instancing</a> without touching any of that game code:</p>
+<ul>
+  <li>Rocks come in 4 shapes (<code>ASTEROID_SHAPE_RADII</code>), each a unit-size jagged icosahedron ({{ref:src/environment.js|symbol=createUnitAsteroidGeometry}}).</li>
+  <li>Each rock's <code>mesh</code> is now a lightweight <b>proxy</b>: a plain <code>Object3D</code> with a position, rotation, scale and visibility, but nothing to draw.</li>
+  <li>One <a class="term" href="glossary.html#instanced-mesh">InstancedMesh</a> per shape draws all rocks of that shape in a single call, using one 4 × 4 matrix per instance.</li>
+</ul>
+{{code:src/environment.js|find=const asteroidInstances = shapeBuckets.map((bucket) => {|after=32|hl=_astMatrix.compose(proxy.position, proxy.quaternion, _astScale);inst.setMatrixAt(k, _zeroMatrix);syncAsteroids();}}
+<ol class="annot">
+  <li>{{ln:src/environment.js|find=const inst = new THREE.InstancedMesh(bucket.geo, asteroidMaterial, Math.max(1, bucket.members.length));}} <b>One InstancedMesh per shape</b>, all sharing <code>asteroidMaterial</code> (whose colour <code>applyTheme</code> sets per sector).</li>
+  <li>{{ln:src/environment.js|find=_astMatrix.compose(proxy.position, proxy.quaternion, _astScale);}} <b>Proxy → matrix.</b> <code>compose</code> packs position, rotation and scale into one matrix. The unit geometry is scaled up by the rock's <code>baseRadius</code>.</li>
+  <li>{{ln:src/environment.js|find=inst.setMatrixAt(k, _zeroMatrix);}} <b>Hiding an instance.</b> Instances have no <code>visible</code> flag, so a destroyed rock gets a matrix that scales it to zero size: it's still "drawn", but as nothing.</li>
+  <li>{{ln:src/environment.js|find=scene.onBeforeRender = function (...args) {}} <b>Sync at the last moment.</b> The scene's <code>onBeforeRender</code> hook runs inside <code>renderer.render</code> before anything is drawn, so whatever the game did to the proxies this frame is copied in with no frame of lag. The previous hook is kept and called too (<em>chaining</em>).</li>
+</ol>
+
+<h2>The simulator's live controls</h2>
+<p>The World Simulator (<code>simulator.html</code>) has sliders for nearly every sky parameter. They all go through <code>applyLiveOverrides(o)</code> ({{ref:src/environment.js|symbol=applyLiveOverrides}}), which checks each optional field and writes it to the matching uniform, light or material, e.g. {{ref:src/simulator.js|find=this.env.applyLiveOverrides({ [key]: raw });}}. One detail: changing the render mode switches the backdrop texture between clamped and repeating wrap, and it only sets <code>needsUpdate</code> (a 5 MB re-upload) when the wrap mode actually changes.</p>
+
+<h2>Why it's done this way</h2>
+<aside class="callout why"><ul>
+<li><b>A painted 16:9 vista + procedural surroundings</b> lets one painting look like a whole sky: the picture covers where you look most (straight ahead at the start of a sector), and the gradient, nebula and stars fill the other 300°.</li>
+<li><b>Sky in a shader on a dome</b>, not a cube texture, because the colours change per sector and during warp. With uniforms, a sector change is a few numbers, not a new 6-image texture.</li>
+<li><b>Pre-baked noise, one combined pass, two resident textures, uploads at calm moments:</b> every one of these came from measuring start-up time, fill cost and memory on a low-end laptop.</li>
+</ul></aside>
+<aside class="callout alt"><p><b>Other ways to draw a sky in Three.js:</b></p>
+<ul>
+<li><b>Cube-map <a class="term" href="glossary.html#skybox">skybox</a>:</b> <code>scene.background = new THREE.CubeTextureLoader().load([six images])</code>. Simple and sharp, but static, and 6 images per sector.</li>
+<li><b>Equirectangular background:</b> load one 2:1 panorama, set <code>texture.mapping = THREE.EquirectangularReflectionMapping</code> and assign it to <code>scene.background</code>. Three.js draws it at infinity for you, with no dome to move. But it needs full 360° art and can't blend into a procedural sky.</li>
+<li><b>The <code>Sky</code> addon</b> (<code>three/addons/objects/Sky.js</code>): a physically based daytime atmosphere. Good for Earth-like skies, not for space.</li>
+<li><b>Live noise in the shader</b> (what the game used to do): animatable and resolution-independent, but costs compile time and per-pixel work every frame.</li>
+</ul></aside>
+
+<h2>Pitfalls and weak spots</h2>
+<aside class="callout bug"><p><b>A failed backdrop download can trap you in hyperspace.</b> During the jump, the game holds the warp at 70% until the arriving sector's image is ready ({{ref:src/game.js|find=if (this.warpElapsed >= holdElapsed && !this.env.isCurrentBackdropReady()) {}}). If that fetch fails (flaky network on the published page, a missing file), <code>loadBackdropTexture</code> resolves to <code>null</code>, nothing retries, and <code>isCurrentBackdropReady()</code> stays false forever: you cruise through the tunnel indefinitely. A timeout ("give up after 3 s and show the procedural sky") would make this robust.</p></aside>
+<aside class="callout bug"><p><b>Stale comments.</b> The doc comment of <code>buildSpaceEnvironment</code> promises "13 painted panoramic sectors" and the shuffle-bag comment says "all 13 backgrounds", but <code>SECTOR_THEMES</code> has 18 entries (5 atmospheric skies were added later). Comments in AI-generated code drift easily, so trust the code.</p></aside>
+<aside class="callout warn"><p><b>Two copies of "follow the camera".</b> The menu branch of <code>_animate</code> and the end of the in-game render both copy the camera position into <code>env.stars</code> and <code>env.deepSpaceGroup</code>. Add a new sky layer and forget one of them, and that layer slowly drifts away. Putting the stars inside <code>deepSpaceGroup</code> (or a single <code>env.followCamera(camera)</code> function) would remove the duplication.</p></aside>
+<aside class="callout warn"><p><b>Monkey-patching <code>scene.onBeforeRender</code></b> works because the code chains the previous handler. But any later code that assigns <code>scene.onBeforeRender = …</code> without chaining would silently freeze the asteroids on screen while their collision proxies keep moving. <code>syncAsteroids</code> also rewrites all 42 matrices every frame, even when nothing moved. That's cheap at 42, but worth knowing before you scale to thousands.</p></aside>
+<aside class="callout note"><p><b>Smaller quirks:</b> <code>setCustomBackdropUrl</code> (simulator) installs a texture without calling <code>trimBackdropGpu</code>, so custom images bypass the memory budget. The 16:9 ratio is hard-coded in the shader (<code>9.0 / 16.0</code>), so a differently shaped painting would be stretched. Mustafar's galaxies are a special-case group (<code>mustafarGalaxyGroup</code>) rather than a theme feature any sector could use.</p></aside>
+
+<h2>Recap</h2>
+<ul>
+  <li><code>buildSpaceEnvironment</code> is a factory that builds lights, fog, a starfield (<code>Points</code>, one draw call), a backdrop dome, galaxies and instanced asteroids, and returns an API object.</li>
+  <li>Sectors are <b>data</b> (<code>SECTOR_THEMES</code>), applied by <code>applyTheme</code> to lights, fog and uniforms.</li>
+  <li>The sky is a <b>dome that follows the camera's position</b> (not rotation), so it never shows parallax. It must fit inside the far plane.</li>
+  <li>The dome shader maps directions to <b>equirectangular</b> UVs (<code>atan</code>, <code>asin</code>), feathers a 16:9 painting into a procedural sky, and adds the nebula in the same pass through <b>shared uniform objects</b>.</li>
+  <li>Noise is <b>pre-baked</b> into PNGs (3.45 s → 1.11 s shader compile). Backdrops are <b>streamed</b>, uploaded at calm moments, and kept to 2 on the GPU and 4 in RAM (LRU).</li>
+  <li>Asteroids use <b>proxies + 4 InstancedMeshes</b>, synced in <code>scene.onBeforeRender</code>.</li>
+</ul>
+
+<h2>Where to look next</h2>
+<ul>
+  <li><a href="13-game-flow-and-levels.html">Game Flow &amp; Levels</a>: when <code>setSector</code> is called and how the hyperspace sequence drives <code>setWarpFade</code>.</li>
+  <li><a href="10-visual-effects.html">Visual Effects</a>: more shaders, instancing and blending, this time for explosions.</li>
+  <li><a href="3d-math-primer.html">3D Math Primer</a>: vectors, angles and matrices behind <code>atan</code>, <code>asin</code> and <code>compose</code>.</li>
+  <li><a href="15-world-simulator.html">World Simulator</a>: the tool that drives <code>applyLiveOverrides</code>.</li>
+</ul>

@@ -1,0 +1,487 @@
+<!--
+title: Visual Effects
+subtitle: Explosions, sparks, smoke, shields, bolts and the Jedi blast: how thousands of particles are drawn in a handful of draw calls, and the culling bug that made every spark invisible.
+minutes: 50
+-->
+<h2>What this system does</h2>
+<p>Blow up a TIE fighter and, for about two seconds, the screen fills with layers of effect: a white flash, a swelling fireball that cools from yellow to deep red, sparks streaking outward, glowing embers drifting away, torn hull shards tumbling past, a shockwave ring, smoke that lingers after the fire, and a burst of orange light on nearby ships. None of it is a video or a sprite sheet. It's all computed live by <code>src/fx.js</code>, mostly as <a class="term" href="glossary.html#particle-system">particles</a>: hundreds of tiny camera-facing squares, each with its own position, velocity, size, colour and lifetime.</p>
+<p><code>fx.js</code> also draws the deflector-shield bubble, the glowing laser bolts, the proton-torpedo look with its ribbon trail, and the fixed pool of point lights. The Jedi blast wave lives in <code>src/game.js</code>.</p>
+
+<aside class="callout analogy"><p>Think of a <b>fireworks crew with a fixed stock</b>. Before the show they unpack a set number of shells per type (flash, fire, smoke, sparks) and lay them out in labelled racks. They never run to the shop mid-show: when a rack is empty, that effect is skipped. A spent shell's slot is refilled by sliding the <em>last</em> shell in the rack into the gap, so the live shells always sit together at the front. That's <code>BillboardBatch</code>: fixed capacity, no shopping (no allocation) during play, and swap-remove compaction.</p></aside>
+
+<h2>How it connects</h2>
+<figure class="diagram"><pre class="mermaid">
+flowchart LR
+  Q["quality.js tiers (capacities, fxScale, lights)"] --> CV
+  G["game.js: _spawnExplosion / _spawnImpactSparks"] --> CV["CombatVfx"]
+  SIM["sim-vfx.js (simulator)"] --> CV
+  CV --> BB["8 × BillboardBatch (instanced quads)"]
+  CV --> DS["DebrisSystem (InstancedMesh)"]
+  CV --> LP["LightPool (fixed PointLights)"]
+  CV --> RG["shockwave ring meshes (pooled)"]
+  U["game.js _updateParticles(dt)"] -->|"vfx.update(dt)"| CV
+  U -->|"shieldFx.update(dt)"| SB["ShieldBubble (on the X-Wing)"]
+  G2["game.js weapons"] --> LB["createLaserBoltMaterial / createTorpedoRig + TrailRibbon"]
+  J["game.js _buildJediRig / _updateJediBlasts"] --> JL["jediLight (permanent)"]
+</pre><figcaption>The game asks for effects with one call. <code>CombatVfx</code> owns every pool, and one <code>update(dt)</code> per frame animates all of them.</figcaption></figure>
+<p>The game side is tiny. An explosion is one line, <code>this.vfx.spawnExplosion(pos, scale, blueWhite)</code> ({{ref:src/game.js|symbol=_spawnExplosion}}). Every frame, <code>_updateParticles</code> advances all effects:</p>
+{{code:src/game.js|symbol=_updateParticles}}
+<p>The simulator builds its own <code>CombatVfx</code> through <code>sim-vfx.js</code> ({{ref:src/sim-vfx.js|find=sys = new CombatVfx(scene, res, quality, new LightPool(scene, quality.explosionLights));}}), so both apps share one implementation.</p>
+
+<h2>Particles 101: billboards in one draw call</h2>
+<p>A <a class="term" href="glossary.html#billboard">billboard</a> is a flat square that always turns to face the camera. Paint a soft round glow on it and, because it always faces you, it reads as a 3D ball of light from every angle. Explosions are made of hundreds of these.</p>
+<p>The naive way is one <code>THREE.Sprite</code> (or <code>Mesh</code>) per particle. But every object is a <a class="term" href="glossary.html#draw-call">draw call</a>: 600 particles = 600 draw calls, plus a JavaScript object per particle for the garbage collector to clean up. The game instead uses <a class="term" href="glossary.html#instancing">instancing</a>: the GPU gets <b>one</b> quad (4 vertices) plus a table with one row per particle (position, size, colour, rotation), and draws the quad once per row in a single call.</p>
+
+<h3>The data layout: struct of arrays</h3>
+{{code:src/fx.js|find=// Simulation state (struct of arrays)|after=31|hl=const geo = new THREE.InstancedBufferGeometry();geo.instanceCount = 0|title=BillboardBatch constructor: CPU arrays and GPU attributes}}
+<ol class="annot">
+  <li>{{ln:src/fx.js|find=this.pos = new Float32Array(cap * 3);|nth=1}} <b><a class="term" href="glossary.html#struct-of-arrays">Struct of arrays</a>.</b> Instead of an array of particle objects (<code>[{pos, vel, age…}, …]</code>), there is one typed array per property. Particle <code>i</code>'s x is <code>pos[i*3]</code>, its age <code>age[i]</code>. Typed arrays are allocated once, never grow, never create garbage, and are fast to loop over.</li>
+  <li>{{ln:src/fx.js|find=const quad = new THREE.PlaneGeometry(1, 1);}} <b>One unit quad</b>, the shape every particle shares.</li>
+  <li>{{ln:src/fx.js|find=const geo = new THREE.InstancedBufferGeometry();}} <b>InstancedBufferGeometry</b> borrows the quad's index, positions and UVs…</li>
+  <li>{{ln:src/fx.js|find=this.iPos = new THREE.InstancedBufferAttribute(new Float32Array(cap * 3), 3);}} …and adds <b>per-instance attributes</b>: <code>iPos</code>, <code>iSize</code>, <code>iColor</code> (RGBA), <code>iRot</code> and, for streaks, <code>iVel</code>. An <code>InstancedBufferAttribute</code> advances once per <em>instance</em> instead of once per vertex.</li>
+  <li>{{ln:src/fx.js|find=for (const a of attrs) a.setUsage(THREE.DynamicDrawUsage);}} <b>"I'll rewrite this every frame"</b>, a hint so the driver stores the buffers where they are cheap to update.</li>
+  <li>{{ln:src/fx.js|find=geo.instanceCount = 0;}} <b>How many rows to draw.</b> Updated each frame to the live particle count.</li>
+</ol>
+<p>Note that there are <b>two copies</b> of positions: <code>this.pos</code> (the simulation's truth, used for physics) and <code>this.iPos</code> (what gets uploaded to the GPU, filled during <code>update</code>). Keeping them separate lets the simulation hold data the GPU never needs, such as velocity, age, life and spin.</p>
+
+<h3>Making a quad face the camera: the vertex shader</h3>
+{{code:src/fx.js|find=const billboardVertex|after=28|hl=vec4 mv = modelViewMatrix * vec4(iPos, 1.0);mv.xy += mat2(c, s, -s, c) * position.xy * iSize|title=billboardVertex}}
+<ol class="annot">
+  <li>{{ln:src/fx.js|find=vec4 mv = modelViewMatrix * vec4(iPos, 1.0);}} <b>Move the particle's centre into camera space</b> ("view space", where the camera sits at the origin looking down −Z, x right, y up).</li>
+  <li>{{ln:src/fx.js|find=mv.xy += mat2(c, s, -s, c) * position.xy * iSize;}} <b>Spread the corners in camera space.</b> The quad's corner offsets (±0.5) are rotated by the particle's own angle, scaled by its size and added to x/y <em>after</em> the view transform, so the quad lies flat in the camera's plane and always faces it. Two lines of maths replace any "look at camera" code.</li>
+  <li>{{ln:src/fx.js|find=#ifdef USE_STREAK|nth=1}} <b>Variants via <code>#ifdef</code>.</b> The same source compiles into different programs depending on <code>defines</code>: streak particles get a stretched quad (see <a href="#the-streak-bug-a-lesson-in-winding-order">the streak bug</a>), others the rotated square.</li>
+</ol>
+
+<h3>Spawning and killing: swap-remove</h3>
+{{code:src/fx.js|find=_kill(i) {|nth=1|after=16|title=Swap-remove: the last particle fills the gap}}
+<p><code>spawn</code> ({{ref:src/fx.js|find=spawn(x, y, z, vx, vy, vz, life, size, r, g, b, fadeRef = life, delay = 0, spin = 0) {}}) just writes into slot <code>count</code> and increments it, returning <code>false</code> if the batch is full. To kill particle <code>i</code>, <code>_kill</code> copies the <em>last</em> live particle into slot <code>i</code> and shrinks <code>count</code>. Live particles therefore always occupy slots <code>0 … count−1</code>, with no holes, which maps directly onto <code>instanceCount</code>. This is <a class="term" href="glossary.html#swap-remove">swap-remove</a>: O(1) deletion, at the cost of not preserving order (particles don't care).</p>
+<aside class="callout warn"><p>A classic trap when deleting while looping: after <code>_kill(i)</code>, slot <code>i</code> holds a <em>different</em>, not-yet-updated particle. That's why <code>update</code> does <code>this._kill(i); continue;</code> <b>without</b> <code>i++</code> ({{ref:src/fx.js|find=this._kill(i);|nth=1}}). Increment there and you'd skip a particle every time one dies.</p></aside>
+
+<h3>Animating: kinds, ramps and delays</h3>
+<p>Each batch has a <b>kind</b> that decides how size and opacity evolve over a particle's normalised age <code>t</code> (0 = born, 1 = dead):</p>
+{{code:src/fx.js|find=export const PARTICLE_KIND = {|after=7}}
+{{code:src/fx.js|find=const t = age / life;|after=28|hl=alpha = Math.min(1, t * 14) * Math.pow(1 - t, 0.85);sampleRamp(ramp, t, _rampOut)|title=Inside update(): the PUFF (fireball) and SMOKE behaviour}}
+<ol class="annot">
+  <li>{{ln:src/fx.js|find=size = this.size[i] * (0.35 + Math.pow(t, 0.4) * 1.45);}} <b>Fireball growth:</b> starts at 35% size and swells quickly (<code>t^0.4</code> rises fast at first, then levels off), like a real blast.</li>
+  <li>{{ln:src/fx.js|find=alpha = Math.min(1, t * 14) * Math.pow(1 - t, 0.85);}} <b>Opacity envelope:</b> fades in over the first 7% of its life (no popping), then fades out.</li>
+  <li>{{ln:src/fx.js|find=sampleRamp(ramp, t, _rampOut);|nth=1}} <b>A <a class="term" href="glossary.html#color-ramp">colour ramp</a></b> gives the colour as a function of age (below).</li>
+  <li>{{ln:src/fx.js|find=alpha = Math.min(1, t * 5) * Math.pow(1 - t, 1.2) * 0.78;}} <b>Smoke</b> fades in more slowly, lingers and never gets fully opaque (0.78).</li>
+</ol>
+{{code:src/fx.js|find=const RAMPS = {|after=8|title=Colour ramps: [t, r, g, b] keys, linearly interpolated by sampleRamp()}}
+<p>A ramp is a list of colour stops along the particle's life. <code>fireball</code> goes white-hot (1.0, 0.88, 0.62) → yellow → orange → deep red → dim ember, which is the colour sequence of a cooling flame. <code>sampleRamp</code> ({{ref:src/fx.js|symbol=sampleRamp}}) finds the two stops around <code>t</code> and blends between them.</p>
+<p>Two more small features make explosions feel organic:</p>
+<ul>
+  <li><b>Delayed spawns.</b> <code>spawn</code> stores <code>age = -delay</code>. While the age is negative the particle sits in the buffer with size 0 and alpha 0 ({{ref:src/fx.js|find=// Delayed spawn: not visible yet}}). That's how smoke appears 0.1–0.28 s after the flash, and how secondary detonations are scheduled, with no timers at all.</li>
+  <li><b>Frame-rate-independent drag.</b> <code>drag</code> means "fraction of velocity kept per second", so each frame multiplies by <code>Math.pow(drag, dt)</code> ({{ref:src/fx.js|find=const dragF = this.drag === 1 ? 1 : Math.pow(this.drag, dt);}}). At 30 or 144 FPS a particle loses the same speed per second, a correct use of <a class="term" href="glossary.html#delta-time">delta time</a>.</li>
+</ul>
+<p>Finally, only the live part of each buffer is uploaded: <code>_markDirty</code> calls <code>addUpdateRange(0, n * itemSize)</code> ({{ref:src/fx.js|find=_markDirty(attr, len) {}}), so 40 live sparks upload 40 rows, not all 1,400.</p>
+
+<h3>The fire texture: noise painted on a canvas</h3>
+<p>Fire and smoke puffs use a texture from <code>createPuffTexture</code>: a 128 × 128 canvas filled with <b>fbm value noise</b> (four octaves of smoothly interpolated random values, each twice as detailed and half as strong), cut to a soft circle. Every puff gets a random start angle and spin, so overlapping puffs read as turbulent volume, not round blobs.</p>
+{{code:src/fx.js|find=let freq = 4;|before=4|after=16|title=createPuffTexture: 4 octaves of noise × a radial falloff}}
+
+<h2>Try it: a tiny instanced particle system</h2>
+<p>This demo uses the same recipe in under 60 lines: one <code>InstancedBufferGeometry</code> quad, per-instance <code>iPos</code>/<code>iSize</code>/<code>iColor</code>, a struct-of-arrays simulation with swap-remove, frame-rate-independent drag and additive blending. Click to add bursts.</p>
+<div class="demo" data-title="Instanced billboard particles (click for more bursts)" data-height="340"><textarea class="demo-code" spellcheck="false">
+import * as THREE from 'three';
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setSize(innerWidth, innerHeight);
+document.body.appendChild(renderer.domElement);
+const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.1, 500);
+camera.position.z = 60;
+const CAP = 3000; // fixed capacity, like quality.puffCapacity
+const quad = new THREE.PlaneGeometry(1, 1);
+const geo = new THREE.InstancedBufferGeometry();
+geo.index = quad.index;
+geo.setAttribute('position', quad.getAttribute('position')).setAttribute('uv', quad.getAttribute('uv'));
+const attr = (n) => new THREE.InstancedBufferAttribute(new Float32Array(CAP * n), n).setUsage(THREE.DynamicDrawUsage);
+const iPos = attr(3), iSize = attr(1), iColor = attr(4);
+geo.setAttribute('iPos', iPos).setAttribute('iSize', iSize).setAttribute('iColor', iColor);
+const mesh = new THREE.Mesh(geo, new THREE.ShaderMaterial({
+  vertexShader: `attribute vec3 iPos; attribute float iSize; attribute vec4 iColor;
+    varying vec2 vUv; varying vec4 vColor;
+    void main() { vUv = uv; vColor = iColor;
+      vec4 mv = modelViewMatrix * vec4(iPos, 1.0); // centre in camera space
+      mv.xy += position.xy * iSize;                // corners spread in camera space: faces the camera
+      gl_Position = projectionMatrix * mv; }`,
+  fragmentShader: `varying vec2 vUv; varying vec4 vColor;
+    void main() { gl_FragColor = vec4(vColor.rgb, vColor.a * smoothstep(0.5, 0.0, length(vUv - 0.5))); }`, // soft round glow
+  transparent: true, depthWrite: false, blending: THREE.AdditiveBlending
+}));
+mesh.frustumCulled = false; // its bounding box is one tiny quad: never cull
+scene.add(mesh);
+const pos = new Float32Array(CAP * 3), vel = new Float32Array(CAP * 3), age = new Float32Array(CAP), life = new Float32Array(CAP); // struct of arrays
+let count = 0; const dir = new THREE.Vector3();
+function spawn(x, y) {
+  if (count >= CAP) return; // full: drop it, like BillboardBatch.spawn
+  const i = count++;
+  dir.randomDirection().multiplyScalar(5 + Math.random() * 25);
+  pos.set([x, y, 0], i * 3); vel.set([dir.x, dir.y, dir.z], i * 3);
+  age[i] = 0; life[i] = 0.5 + Math.random();
+}
+function kill(i) { // swap-remove: the last particle moves into slot i
+  const last = --count;
+  pos.copyWithin(i * 3, last * 3, last * 3 + 3); vel.copyWithin(i * 3, last * 3, last * 3 + 3);
+  age[i] = age[last]; life[i] = life[last];
+}
+const burst = () => { const x = (Math.random() - 0.5) * 50, y = (Math.random() - 0.5) * 30; for (let k = 0; k &lt; 300; k++) spawn(x, y); };
+addEventListener('pointerdown', burst);
+const clock = new THREE.Clock(); let timer = 0;
+renderer.setAnimationLoop(() => {
+  const dt = Math.min(clock.getDelta(), 0.05);
+  if ((timer -= dt) &lt; 0) { burst(); timer = 0.8; }
+  const drag = Math.pow(0.3, dt); // keep 30% of the speed per second, at any FPS
+  for (let i = 0; i &lt; count; ) {
+    if ((age[i] += dt) >= life[i]) { kill(i); continue; } // no i++: slot i now holds another particle
+    const t = age[i] / life[i];
+    for (let k = i * 3; k &lt; i * 3 + 3; k++) { vel[k] *= drag; pos[k] += vel[k] * dt; iPos.array[k] = pos[k]; }
+    iSize.array[i] = 1 + t * 3;
+    iColor.array.set([1, 0.9 - t * 0.7, 0.6 - t * 0.6, 1 - t], i * 4); i++; // white-hot to red, fading
+  }
+  geo.instanceCount = count; iPos.needsUpdate = iSize.needsUpdate = iColor.needsUpdate = true;
+  renderer.render(scene, camera);
+});
+</textarea></div>
+<aside class="callout try"><p>In the demo, comment out <code>mesh.frustumCulled = false;</code> and run it. Particles vanish whenever the origin leaves the view, because Three.js tests the <em>single quad's</em> bounding box at (0, 0, 0), not the instances. Every batch in <code>fx.js</code> sets <code>frustumCulled = false</code> for exactly this reason. Then try <code>blending: THREE.NormalBlending</code> to see why fire is usually additive.</p></aside>
+
+<h2>Blending: why fire glows and still shows over white clouds</h2>
+<p><b>Blending</b> decides how a transparent pixel combines with what's already on screen (<code>dst</code>). Classic options:</p>
+<ul>
+  <li><a class="term" href="glossary.html#additive-blending">Additive</a> (<code>result = dst + colour × alpha</code>): light piles up, overlapping sparks get brighter, and it's order-independent. Perfect for glow on black space. But on a white cloud, <code>white + orange</code> is still white, so the fire <em>disappears</em>.</li>
+  <li><b>Normal alpha</b> (<code>result = colour × a + dst × (1 − a)</code>): covers what's behind like paint. Visible on white, but it never glows, and overlapping puffs look flat.</li>
+</ul>
+<p>The game's atmospheric sectors (Bespin, Scarif, Hoth) have bright skies, so pure additive explosions vanished there. The fix is a third mode, <a class="term" href="glossary.html#premultiplied-alpha">premultiplied</a> "glow + occlusion":</p>
+{{code:src/fx.js|find=const premult = opts.occlusion !== undefined;|after=17|title=Choosing the blend mode per batch}}
+{{code:src/fx.js|find=#ifdef USE_PREMULT|nth=2|after=4|title=…and the end of billboardFragment}}
+<p>With <code>blendSrc = One</code> and <code>blendDst = OneMinusSrcAlpha</code>, and the shader outputting <code>(rgb × a, a × occlusion)</code>, the result is:</p>
+<pre class="code" data-lang="js" data-title="The blend equation">
+result = rgb × a  +  dst × (1 − a × occlusion)
+         └ glow ┘     └ how much of the background survives ┘
+</pre>
+<p>One knob now spans the range: <code>occlusion = 0</code> is pure additive, <code>occlusion = 1</code> is exactly normal alpha blending. Smoke uses 1 (it's an opaque-ish cloud), the fireball 0.55 and the blue Jedi-kill fireball 0.4: they glow <em>and</em> darken what's behind them a little, so they read on both black space and white clouds.</p>
+<div class="viz" id="blend-viz">
+  <canvas width="800" height="210"></canvas>
+  <div class="controls"><label>occlusion <input type="range" min="0" max="1" step="0.05" value="0.55"><output>0.55</output></label></div>
+</div>
+<script>(function(){
+  const root = document.getElementById('blend-viz');
+  const c = root.querySelector('canvas'); const ctx = c.getContext('2d');
+  const inp = root.querySelector('input'); const out = root.querySelector('output');
+  const LX = 170, W = c.width - LX, RH = 64, TOP = 8;
+  function bg(x) { // black space -> deep blue -> bright cloud
+    const u = x / W;
+    if (u < 0.45) { const k = u / 0.45; return [0.01 + 0.04 * k, 0.015 + 0.08 * k, 0.04 + 0.25 * k]; }
+    const k = Math.min(1, (u - 0.45) / 0.4); return [0.05 + 0.9 * k, 0.095 + 0.86 * k, 0.29 + 0.68 * k];
+  }
+  const fire = [1.0, 0.5, 0.12];
+  function draw() {
+    const occ = parseFloat(inp.value); out.textContent = occ.toFixed(2);
+    ctx.clearRect(0, 0, c.width, c.height);
+    const img = ctx.createImageData(W, RH * 3);
+    for (let row = 0; row < 3; row++) for (let y = 0; y < RH; y++) for (let x = 0; x < W; x++) {
+      const d = bg(x);
+      // five fire puffs along the row
+      const cell = W / 5, cx = (Math.floor(x / cell) + 0.5) * cell, cy = RH / 2;
+      const r = Math.hypot(x - cx, (y - cy) * 1.1) / 26;
+      const a = r < 1 ? Math.pow(1 - r, 1.4) : 0;
+      let o;
+      if (row === 0) o = d.map((v, k) => v + fire[k] * a);               // additive (SrcAlpha, One)
+      else if (row === 1) o = d.map((v, k) => fire[k] * a + v * (1 - a)); // normal alpha
+      else o = d.map((v, k) => fire[k] * a + v * (1 - a * occ));         // premultiplied glow + occlusion
+      const i = ((row * RH + y) * W + x) * 4;
+      for (let k = 0; k < 3; k++) img.data[i + k] = 255 * Math.pow(Math.min(1, o[k]), 1 / 2.2);
+      img.data[i + 3] = 255;
+    }
+    ctx.putImageData(img, LX, TOP);
+    ctx.font = '13px system-ui, sans-serif'; ctx.fillStyle = Academy.css('--text'); ctx.textAlign = 'left';
+    ['Additive', 'Normal alpha', 'Glow + occlusion'].forEach((t, i) => ctx.fillText(t, 8, TOP + i * RH + RH / 2 + 4));
+    ctx.fillStyle = Academy.css('--muted'); ctx.font = '11px system-ui, sans-serif';
+    ctx.fillText('(SrcAlpha, One)', 8, TOP + RH / 2 + 20); ctx.fillText('(SrcAlpha, 1−SrcAlpha)', 8, TOP + RH + RH / 2 + 20); ctx.fillText('(One, 1−SrcAlpha)', 8, TOP + 2 * RH + RH / 2 + 20);
+    ctx.textAlign = 'center';
+    ctx.fillText('black space', LX + W * 0.1, c.height - 4); ctx.fillText('bright cloud', LX + W * 0.9, c.height - 4);
+  }
+  inp.addEventListener('input', draw);
+  if (Academy.onTheme) Academy.onTheme(draw);
+  draw();
+})();</script>
+<p>Watch the right-most puff in the top row: on the bright cloud, additive fire is nearly invisible. The bottom row keeps the glow on the left and stays visible on the right. Drag <code>occlusion</code> to 0 and it turns into the top row; at 1 it becomes the middle row.</p>
+
+<h2>The streak bug: a lesson in winding order</h2>
+<p>This is a true story from this codebase, and one of the best lessons in it.</p>
+<p>Sparks in an explosion are <b>streaks</b>: quads stretched along their direction of motion on screen, like a long-exposure photo. The vertex shader projects the velocity into camera space, normalises it to a 2D direction <code>d</code>, and builds the quad from two axes: <code>d</code> (along the motion) and <code>side</code> (across it).</p>
+{{code:src/fx.js|find=vec2 side = vec2(d.y, -d.x);|before=5|after=2|hl=vec2 side = vec2(d.y, -d.x)|title=The fixed streak basis}}
+<p>Originally that line read <code>vec2 side = vec2(-d.y, d.x);</code>. Both versions are perpendicular to <code>d</code>, and both look equally reasonable. Yet with the old one <b>no explosion streak ever appeared on screen</b>. There was no error and no warning, just missing sparks, and the shape was never seen in the game until the performance pass found and fixed it (commit <code>4a5f5d9</code>: "Streak particles were mirrored quads, so the GPU culled them as back faces").</p>
+<h3>Why: winding order and back-face culling</h3>
+<p>Every triangle has a front and a back. The GPU tells them apart by <a class="term" href="glossary.html#winding-order">winding order</a>: if the triangle's three corners appear <b>counter-clockwise</b> on screen, you're looking at its front. If they appear clockwise, you're looking at its back. By default Three.js materials use <code>side: THREE.FrontSide</code>, so the GPU discards back-facing triangles before shading them (<a class="term" href="glossary.html#back-face-culling">back-face culling</a>). For closed objects that halves the work, because you never see the inside of a ship anyway.</p>
+<p>The quad's corners are mapped by the 2 × 2 matrix whose columns are <code>side</code> and <code>d</code>. If that matrix is a <b>rotation</b> (determinant +1), counter-clockwise stays counter-clockwise. If it is a <b>mirror</b> (determinant −1), the triangle flips to clockwise and gets culled:</p>
+<ul>
+  <li>Old: <code>side = (−d.y, d.x)</code> → det = (−d.y)(d.y) − (d.x)(d.x) = <b>−1</b>: a mirror, always culled.</li>
+  <li>Fixed: <code>side = (d.y, −d.x)</code> → det = (d.y)(d.y) − (d.x)(−d.x) = <b>+1</b>: a rotation, always visible.</li>
+</ul>
+<div class="viz" id="winding-viz">
+  <canvas width="800" height="240"></canvas>
+  <div class="controls">
+    <label>Direction of travel <input type="range" min="0" max="360" step="1" value="35"><output>35°</output></label>
+    <button type="button">Show buggy basis</button>
+  </div>
+</div>
+<script>(function(){
+  const root = document.getElementById('winding-viz');
+  const c = root.querySelector('canvas'); const ctx = c.getContext('2d');
+  const inp = root.querySelector('input'); const out = root.querySelector('output'); const btn = root.querySelector('button');
+  let buggy = false;
+  btn.addEventListener('click', () => { buggy = !buggy; btn.textContent = buggy ? 'Show fixed basis' : 'Show buggy basis'; draw(); });
+  inp.addEventListener('input', draw);
+  // PlaneGeometry corners (x, y) and its first triangle 0-2-1 (counter-clockwise)
+  const P = [[-0.5, 0.5], [0.5, 0.5], [-0.5, -0.5], [0.5, -0.5]];
+  function draw() {
+    const th = parseFloat(inp.value) * Math.PI / 180; out.textContent = inp.value + '°';
+    const d = [Math.cos(th), Math.sin(th)];
+    const side = buggy ? [-d[1], d[0]] : [d[1], -d[0]];
+    const det = side[0] * d[1] - side[1] * d[0];
+    const text = Academy.css('--text'), muted = Academy.css('--muted'), acc = Academy.css('--accent-2'), bug = Academy.css('--bug'), tryc = Academy.css('--try');
+    ctx.clearRect(0, 0, c.width, c.height);
+    ctx.font = '13px system-ui, sans-serif'; ctx.textAlign = 'center';
+    // left: local quad
+    const drawQuad = (cx, cy, S, map, label) => {
+      const pts = P.map((p) => map(p)).map((q) => [cx + q[0] * S, cy - q[1] * S]);
+      const tri = [pts[0], pts[2], pts[1]];
+      const area = (tri[1][0] - tri[0][0]) * (tri[2][1] - tri[0][1]) - (tri[1][1] - tri[0][1]) * (tri[2][0] - tri[0][0]);
+      const ccw = area < 0; // canvas y points down, so the sign flips
+      ctx.fillStyle = ccw ? tryc : bug; ctx.globalAlpha = ccw ? 0.35 : 0.12;
+      ctx.beginPath(); ctx.moveTo(...tri[0]); ctx.lineTo(...tri[1]); ctx.lineTo(...tri[2]); ctx.closePath(); ctx.fill();
+      ctx.globalAlpha = 1; ctx.setLineDash(ccw ? [] : [5, 4]); ctx.strokeStyle = ccw ? tryc : bug; ctx.lineWidth = 2; ctx.stroke(); ctx.setLineDash([]);
+      for (let k = 0; k < 3; k++) { // winding arrows
+        const a = tri[k], b = tri[(k + 1) % 3], m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], ang = Math.atan2(b[1] - a[1], b[0] - a[0]);
+        ctx.fillStyle = ccw ? tryc : bug; ctx.beginPath();
+        ctx.moveTo(m[0] + Math.cos(ang) * 7, m[1] + Math.sin(ang) * 7);
+        ctx.lineTo(m[0] + Math.cos(ang + 2.5) * 7, m[1] + Math.sin(ang + 2.5) * 7);
+        ctx.lineTo(m[0] + Math.cos(ang - 2.5) * 7, m[1] + Math.sin(ang - 2.5) * 7); ctx.fill();
+      }
+      ctx.fillStyle = text; pts.forEach((p, k) => ctx.fillText(String(k), p[0], p[1] + (k < 2 ? -6 : 16)));
+      ctx.fillText(label, cx, 228);
+      return ccw;
+    };
+    drawQuad(150, 110, 120, (p) => p, 'quad corners in local space (triangle 0 → 2 → 1)');
+    const L = 1.9; // stretch along d, like (1 + len * uStretch)
+    const ccw = drawQuad(560, 112, 70, (p) => [side[0] * p[0] + d[0] * p[1] * L, side[1] * p[0] + d[1] * p[1] * L], 'after mv.xy += side·x + d·y·stretch');
+    // direction arrow
+    ctx.strokeStyle = acc; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(560, 112); ctx.lineTo(560 + d[0] * 100, 112 - d[1] * 100); ctx.stroke();
+    ctx.fillStyle = acc; ctx.fillText('d', 560 + d[0] * 112, 116 - d[1] * 112);
+    ctx.textAlign = 'left'; ctx.fillStyle = ccw ? tryc : bug;
+    ctx.fillText((buggy ? 'side = (−d.y, d.x)' : 'side = (d.y, −d.x)') + '   det = ' + det.toFixed(0), 640, 30);
+    ctx.fillText(ccw ? 'counter-clockwise: FRONT face, drawn' : 'clockwise: BACK face, culled!', 640, 50);
+    ctx.fillStyle = muted; ctx.fillText('(winding is checked on screen)', 640, 70);
+  }
+  if (Academy.onTheme) Academy.onTheme(draw);
+  draw();
+})();</script>
+<aside class="callout key"><p><b>Lessons from the streak bug:</b></p>
+<ul>
+<li>When you build geometry by hand (in a shader or a <code>BufferGeometry</code>), <b>winding matters</b>. A mirror transform, like a negative scale or a swapped axis, flips front and back.</li>
+<li>Debug trick: if something you built is invisible, set <code>side: THREE.DoubleSide</code> on its material. If it appears, you have a winding or culling problem.</li>
+<li>Invisible bugs survive a long time. Nothing crashed and the rest of the explosion still looked fine, so nobody noticed the sparks were missing.</li>
+</ul></aside>
+
+<h2>CombatVfx: a whole explosion from one call</h2>
+<p><code>CombatVfx</code> owns eight batches, each with its own kind, texture, blend mode, drag and draw order:</p>
+{{code:src/fx.js|find=this.batches = {|after=11|title=The eight particle batches}}
+<p>Capacities come from the quality tier (<code>quality.js</code>). On HIGH, for example, sparks get 1,400 slots and puffs 420, and <code>fxScale</code> scales how many particles each explosion spawns (1.0 / 0.75 / 0.5). The class comment sums it up: "zero GPU-resource allocation after construction; ~9 draw calls regardless of explosion count".</p>
+{{code:src/fx.js|find=spawnExplosion(pos, scale = 1, blueWhite = false) {|after=4}}
+<p><code>spawnExplosion</code> grabs a free shockwave ring and a light from the pool, then calls <code>_burst</code>, which spawns all particle layers at once (some with a delay). Larger ships (<code>scale ≥ 1.4</code>: bombers, Vader, the X-Wing itself at 2.4) get 2–3 extra, smaller, delayed bursts at random offsets:</p>
+{{code:src/fx.js|find=// Secondary detonations ripple through larger hulls|after=10}}
+{{code:src/fx.js|find=// Fireball: overlapping turbulent puffs|after=8|title=_burst: the fireball layer}}
+<ul>
+  <li><b>11 puffs</b> (5 for a secondary burst), scaled by size and <code>fxScale</code>, each with a random offset, outward velocity, lifetime 1.0–1.7 s and a tiny delay (0–0.07 s), so the fireball <em>swells</em> rather than pops.</li>
+  <li>{{ln:src/fx.js|find=const k = rand(0.85, 1.05) / Math.sqrt(Math.max(1, s * 0.9));}} <b>Dimmer puffs for bigger blasts.</b> Many overlapping glowing puffs add up, so each one is dimmed by √scale to keep the core from turning into a flat white blob.</li>
+</ul>
+<p>Here is the complete layer timeline. These are the same formulas as the code, using mid-range random values. Press play, change the scale, or switch to the blue Jedi-kill ramps:</p>
+<div class="viz" id="boom-viz">
+  <canvas width="800" height="300"></canvas>
+  <div class="controls">
+    <label>scale <input type="range" min="0.6" max="2.4" step="0.1" value="1"><output>1.0</output></label>
+    <label><input type="checkbox"> blue (Jedi / Force kill)</label>
+    <button type="button">Pause</button>
+  </div>
+</div>
+<script>(function(){
+  const root = document.getElementById('boom-viz');
+  const c = root.querySelector('canvas'); const ctx = c.getContext('2d');
+  const sIn = root.querySelector('input[type=range]'), sOut = root.querySelector('output'), blueIn = root.querySelector('input[type=checkbox]'), btn = root.querySelector('button');
+  const RAMPS = {
+    fireball: [[0, 1.0, 0.88, 0.62], [0.1, 1.0, 0.66, 0.26], [0.35, 0.95, 0.38, 0.07], [0.65, 0.62, 0.15, 0.03], [1, 0.16, 0.04, 0.02]],
+    blueFireball: [[0, 0.92, 0.98, 1.0], [0.15, 0.55, 0.88, 1.0], [0.45, 0.2, 0.55, 1.0], [1, 0.05, 0.12, 0.35]],
+    spark: [[0, 1.0, 0.97, 0.88], [0.25, 1.0, 0.8, 0.42], [0.6, 1.0, 0.42, 0.1], [1, 0.6, 0.12, 0.03]],
+    blueSpark: [[0, 0.95, 1.0, 1.0], [0.4, 0.55, 0.9, 1.0], [1, 0.15, 0.4, 1.0]],
+    smoke: [[0, 0.78, 0.5, 0.3], [0.22, 0.52, 0.46, 0.4], [1, 0.32, 0.32, 0.34]]
+  };
+  const ramp = (R, t) => { let k = 1; while (k < R.length - 1 && R[k][0] < t) k++; const a = R[k - 1], b = R[k]; const f = Math.min(1, Math.max(0, (t - a[0]) / (b[0] - a[0] || 1))); return [1, 2, 3].map((j) => a[j] + (b[j] - a[j]) * f); };
+  const T = 4; let playing = true, now = 0, last = performance.now();
+  btn.addEventListener('click', () => { playing = !playing; btn.textContent = playing ? 'Pause' : 'Play'; });
+  // Each layer: (time in s, scale, blue) -> [r, g, b, alpha] or null
+  function layers(s, blue) {
+    const maxD = 1.45 + s * 0.35;
+    const P = (delay, life, fn) => (ts) => { const age = ts - delay; if (age < 0 || age >= life) return null; return fn(age / life); };
+    const fireLife = 1.35 * (0.8 + 0.2 * s), k = 0.95 / Math.sqrt(Math.max(1, s * 0.9));
+    const fire = (t) => { const col = ramp(blue ? RAMPS.blueFireball : RAMPS.fireball, t); return [...col.map((v) => v * k), Math.min(1, t * 14) * Math.pow(1 - t, 0.85)]; };
+    const rows = [
+      ['Flash (white-hot)', P(0, 0.15, (t) => [...(blue ? [0.85, 0.95, 1] : [1, 0.93, 0.8]), (1 - t) * (1 - t)])],
+      ['Flash (tinted)', P(0.03, 0.3, (t) => [...(blue ? [0.18, 0.45, 0.8] : [0.7, 0.33, 0.1]), (1 - t) * (1 - t)])],
+      ['Point light', P(0, maxD, (t) => { const f = Math.max(0, 1 - t * 5.2); return f > 0 ? [...(blue ? [0.44, 0.9, 1] : [1, 0.67, 0.27]), f] : null; })],
+      ['Fireball puffs', P(0.035, fireLife, fire)],
+      ['Streak sparks', P(0.025, 0.62, (t) => [...ramp(blue ? RAMPS.blueSpark : RAMPS.spark, t), 1 - Math.pow(t, 1.6)])],
+      ['Shockwave ring', P(0, maxD, (t) => { const o = 0.6 * (1 - t * 1.8); return o > 0.002 ? [...(blue ? [0.47, 0.91, 1] : [1, 0.79, 0.54]), o / 0.6] : null; })],
+      ['Embers', P(0.125, 1.9, (t) => [...(blue ? [0.45, 0.85, 1] : [1, 0.55, 0.16]), Math.max(0, 1 - t * 1.15)])],
+      ['Debris shards', P(0, maxD, (t) => [0.42, 0.45, 0.5, t > 0.7 ? Math.max(0, (1 - t) / 0.3) : 1])],
+      ['Smoke', P(0.19, 2.8, (t) => [...ramp(RAMPS.smoke, t).map((v, j) => v * (blue ? [0.7, 0.9, 1.3][j] : 1)), Math.min(1, t * 5) * Math.pow(1 - t, 1.2) * 0.78])]
+    ];
+    if (s >= 1.4) {
+      const n = s >= 2 ? 3 : 2, subs = [];
+      for (let j = 0; j < n; j++) subs.push(P(0.14 + j * 0.13 + 0.05 + 0.035, 1.35 * (0.8 + 0.2 * s * 0.55), fire));
+      rows.push(['Secondary bursts ×' + n, (ts) => { let best = null; for (const f of subs) { const v = f(ts); if (v && (!best || v[3] > best[3])) best = v; } return best; }]);
+    }
+    return rows;
+  }
+  const toS = (v) => Math.round(255 * Math.pow(Math.max(0, Math.min(1, v)), 1 / 2.2));
+  function frame(ms) {
+    const dt = Math.min(0.05, (ms - last) / 1000); last = ms;
+    if (playing) now = (now + dt * 0.6) % T; // 0.6 = slow motion
+    const s = parseFloat(sIn.value); sOut.textContent = s.toFixed(1);
+    const rows = layers(s, blueIn.checked);
+    const LX = 140, BW = 450, RH = 24, TOP = 10;
+    ctx.clearRect(0, 0, c.width, c.height);
+    ctx.font = '12px system-ui, sans-serif';
+    rows.forEach(([name, fn], r) => {
+      const y = TOP + r * RH;
+      ctx.fillStyle = Academy.css('--text'); ctx.textAlign = 'right'; ctx.fillText(name, LX - 8, y + 15);
+      ctx.fillStyle = '#05070d'; ctx.fillRect(LX, y, BW, RH - 4);
+      for (let x = 0; x < BW; x += 2) {
+        const v = fn((x / BW) * T); if (!v) continue;
+        const a = Math.max(0, Math.min(1, v[3]));
+        ctx.fillStyle = `rgb(${toS(v[0] * a)},${toS(v[1] * a)},${toS(v[2] * a)})`; ctx.fillRect(LX + x, y, 2, RH - 4);
+      }
+    });
+    const axisY = TOP + rows.length * RH + 2;
+    ctx.fillStyle = Academy.css('--muted'); ctx.textAlign = 'center';
+    for (let t = 0; t <= T; t += 0.5) ctx.fillText(t + ' s', LX + (t / T) * BW, axisY + 12);
+    const px = LX + (now / T) * BW;
+    ctx.strokeStyle = Academy.css('--accent'); ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(px, TOP - 4); ctx.lineTo(px, axisY); ctx.stroke();
+    // preview: every layer at the playhead, blended additively over black
+    const PX = 700, PY = 130, k = 70 / (19 * s);
+    ctx.fillStyle = '#05070d'; ctx.fillRect(PX - 95, PY - 115, 190, 230);
+    ctx.save(); ctx.beginPath(); ctx.rect(PX - 95, PY - 115, 190, 230); ctx.clip();
+    ctx.globalCompositeOperation = 'lighter';
+    const sizeOf = [12 * s, 18 * s, 0, 7.75 * s, 0, 0, 0, 0, 9.5 * s, 7.75 * s * 0.55];
+    rows.forEach(([name, fn], r) => {
+      const v = fn(now); if (!v) return;
+      const a = Math.max(0, Math.min(1, v[3])); const col = `${toS(v[0])},${toS(v[1])},${toS(v[2])}`;
+      if (name === 'Shockwave ring') {
+        const maxD = 1.45 + s * 0.35, R = Math.max(1, Math.pow(now / maxD, 0.42) * 19 * s * k);
+        ctx.strokeStyle = `rgba(${col},${a * 0.8})`; ctx.lineWidth = 3; ctx.beginPath(); ctx.ellipse(PX, PY, R, R * 0.45, 0, 0, Math.PI * 2); ctx.stroke(); return;
+      }
+      if (name === 'Point light') { ctx.fillStyle = `rgba(${col},${a * 0.12})`; ctx.fillRect(PX - 95, PY - 115, 190, 230); return; }
+      if (name === 'Streak sparks' || name === 'Embers' || name === 'Debris shards') {
+        const n = name === 'Embers' ? 10 : 24, dist = (name === 'Streak sparks' ? 40 : name === 'Embers' ? 10 : 25) * s * k * Math.min(now, 2.5) * 2;
+        ctx.fillStyle = `rgba(${col},${a})`;
+        for (let j = 0; j < n; j++) { const ang = j * 2.399; ctx.fillRect(PX + Math.cos(ang) * dist * (0.6 + (j % 5) / 10), PY + Math.sin(ang) * dist * (0.6 + (j % 3) / 6), 3, 3); }
+        return;
+      }
+      const R = Math.max(2, sizeOf[r] * k * (name.startsWith('Flash') ? 1 : 1.6));
+      const g = ctx.createRadialGradient(PX, PY, 0, PX, PY, R);
+      g.addColorStop(0, `rgba(${col},${a})`); g.addColorStop(1, `rgba(${col},0)`);
+      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(PX, PY, R, 0, Math.PI * 2); ctx.fill();
+    });
+    ctx.restore();
+    ctx.fillStyle = Academy.css('--muted'); ctx.textAlign = 'center'; ctx.fillText('t = ' + now.toFixed(2) + ' s', PX, PY + 108);
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+})();</script>
+<p>Read it top to bottom. The flash and the light are over in about 0.3 s, the fireball and sparks own the first second, the shockwave ring is gone after about half the explosion's lifetime, and the smoke (drawn with occlusion 1, i.e. normal blending) takes over and lingers to about 3 s. That hand-off from bright to dark, fast to slow, is what makes it read as a real explosion. The blue variant is used when a TIE dies to the Jedi blast.</p>
+<p>The per-explosion bookkeeping (ring and light) is animated in <code>CombatVfx.update</code>:</p>
+{{code:src/fx.js|find=// Flash light & core decay in first ~18%|after=15}}
+<p>Each explosion's light fades to zero in the first ~19% of its life (<code>1 − t × 5.2</code>) and is then <em>released back to the pool</em> early, so another explosion can use it.</p>
+
+<h3>Debris: one InstancedMesh for all shrapnel</h3>
+<p>Hull shards are real 3D objects (flattened, skewed tetrahedra from <code>createShardGeometry</code>) that tumble and catch the light. <code>DebrisSystem</code> uses the same struct-of-arrays + swap-remove design, but renders through a Three.js <a class="term" href="glossary.html#instanced-mesh">InstancedMesh</a>, which takes a full 4 × 4 matrix per instance:</p>
+{{code:src/fx.js|find=const fade = t > 0.7 ? Math.max(0, (1 - t) / 0.3) : 1;|before=1|after=8|title=DebrisSystem.update: shrink in the last 30%, pack the matrix}}
+<p>Shards can't fade out (they're opaque, lit meshes), so they <b>shrink</b> to nothing over the last 30% of their life instead. <code>compose</code> packs position, rotation (Euler → quaternion) and scale into one matrix, and <code>toArray</code> writes it straight into the instance buffer.</p>
+
+<h2>LightPool: lights that never come and go</h2>
+<p>Three.js compiles the <em>number</em> of lights of each type into the shader of every lit material (<code>MeshStandardMaterial</code> and friends). Add a <code>PointLight</code> for an explosion and remove it a second later, and every lit material in the scene must be recompiled, twice. That is a guaranteed <a class="term" href="glossary.html#hitch">hitch</a> on every explosion. The original game did exactly that. The fix is a <a class="term" href="glossary.html#object-pool">pool</a> of lights created once:</p>
+{{code:src/fx.js|symbol=LightPool|hl=const light = new THREE.PointLight(0xffffff, 0, 100);best.userData.owner.light = null}}
+<ol class="annot">
+  <li>{{ln:src/fx.js|find=const light = new THREE.PointLight(0xffffff, 0, 100);}} <b>Created up front with intensity 0.</b> An "off" light is still a light as far as the shader is concerned, so the count never changes.</li>
+  <li>{{ln:src/fx.js|find=if (!l.userData.owner) {}} <b>Prefer a free light</b>…</li>
+  <li>{{ln:src/fx.js|find=if (best.intensity >= intensity) return null;}} …otherwise <b>steal the dimmest one</b>, but only if the new effect is brighter. The new explosion simply gets no light if every light is busy with something brighter.</li>
+  <li>{{ln:src/fx.js|find=best.userData.owner.light = null;}} <b>Tell the previous owner</b> it lost its light, so it stops writing to it.</li>
+</ol>
+<p>The pool size is a quality setting: 2 lights on HIGH, 1 on MEDIUM, 0 on LOW ({{ref:src/game.js|find=this.lightPool = new LightPool(this.scene, this.quality.explosionLights);}}). The Jedi light and the X-Wing's boost light follow the same "always there, intensity 0 when idle" rule. On tiers without them, <code>createNullLight()</code> returns a plain object with the same fields, so game code can write <code>light.intensity = 52</code> without checking.</p>
+
+<h2>The shield bubble: a fresnel shader with an array of hits</h2>
+<p>When a shot hits the X-Wing while shields are up, a bubble flares at the impact point, a ripple spreads across it, and the rim glows. <code>ShieldBubble</code> is an ellipsoid fitted to the ship's bounding box and parented to the ship, invisible until hit. Its shader can show up to four overlapping hits, stored in uniform <b>arrays</b>:</p>
+{{code:src/fx.js|find=for (int i = 0; i < MAX_HITS; i++) {|before=4|after=17|hl=float rim = pow(1.0 - facing, 2.2);float d = acos(clamp(dot(dir, uHitDir[i]), -1.0, 1.0))}}
+<ol class="annot">
+  <li>{{ln:src/fx.js|find=float rim = pow(1.0 - facing, 2.2);}} <b><a class="term" href="glossary.html#fresnel">Fresnel</a> rim.</b> <code>facing</code> is 1 where the surface faces the camera and 0 at the silhouette edge. <code>1 − facing</code> raised to a power is bright only at the edges, like a soap bubble that is clear in the middle and bright at the rim.</li>
+  <li>{{ln:src/fx.js|find=float d = acos(clamp(dot(dir, uHitDir[i]), -1.0, 1.0));}} <b>Angular distance to the impact.</b> The dot product of two unit directions is the cosine of the angle between them, and <code>acos</code> turns it back into an angle (0 at the hit point, π on the far side).</li>
+  <li>{{ln:src/fx.js|find=float ringR = 0.12 + t * 1.5;}} <b>The ripple</b> is a Gaussian band (<code>exp(−x²)</code>) around a radius that grows with the hit's age <code>t</code>.</li>
+  <li>{{ln:src/fx.js|find=float s = uHitStrength[i] * fade;}} <b>Four hits, summed.</b> Each slot has its own direction, age and strength. <code>hit()</code> writes into the next slot in a ring buffer (<code>this._next = (this._next + 1) % SHIELD_MAX_HITS</code>), overwriting the oldest.</li>
+</ol>
+<p><code>hit(worldPos)</code> converts the impact position into the bubble's local space and divides by the radii, so it becomes a direction on a unit sphere ({{ref:src/fx.js|find=this.ship.worldToLocal(_shieldLocal).sub(this.mesh.position).divide(this.radii);}}). In cockpit view the camera is <em>inside</em> the bubble, so the game disables it there and relies on a screen flash ({{ref:src/game.js|find=this.shieldFx.enabled = this.cameraMode !== 'cockpit';}}).</p>
+
+<h2>Bolts, torpedoes and trails</h2>
+<p><b>Laser bolts</b> are capsules with a custom shader: a white-hot core where the surface faces you, a coloured glow toward the edges, dimming toward the tail. The same material works on a normal mesh and on the enemy lasers' <code>InstancedMesh</code> (one draw call for every TIE bolt):</p>
+{{code:src/fx.js|find=float facing = abs(dot(normalize(vNormalV), normalize(vViewDir)));|before=6|after=6|title=createLaserBoltMaterial: fragment shader}}
+<p>{{ln:src/fx.js|find=#ifdef USE_INSTANCING}} Three.js defines <code>USE_INSTANCING</code> automatically when the material is drawn by an <code>InstancedMesh</code>, so the vertex shader multiplies in <code>instanceMatrix</code> only then.</p>
+<p><b>Proton torpedoes</b> (<code>createTorpedoRig</code>, {{ref:src/fx.js|symbol=createTorpedoRig}}) combine a white core sphere, two additive <code>Sprite</code>s (a pulsing halo and a rotating starburst corona whose texture is drawn on a canvas by <code>createStarburstTexture</code>) and a <b>ribbon trail</b>. The game builds four rigs up front and recycles them (<code>_torpedoRigs</code>), so firing never allocates.</p>
+<p>The <code>TrailRibbon</code> keeps the last 26 positions of the torpedo and rebuilds a strip of triangles between them every frame. To make a flat ribbon always face the camera, each point is widened along a vector perpendicular to <em>both</em> the trail direction and the direction to the camera, which is exactly what a cross product gives:</p>
+{{code:src/fx.js|find=_ribS.crossVectors(_ribT, _ribB);|before=4|after=4}}
+
+<h2>The Jedi blast rig</h2>
+<p>The Jedi Blast Wave is a growing, glowing front-hemisphere orb with shockwave rings and sparkling "Force dust". Like everything else here, it's <b>built once</b> at start-up and reused:</p>
+{{code:src/game.js|symbol=_buildJediRig|max=26|title=Two shells and two rings, sharing geometry}}
+<p>Every piece uses a custom additive <code>ShaderMaterial</code>. The orb's fragment shader discards the half of the sphere behind the ship (so no "rear wall" ever sweeps through the chase camera), then combines a strong fresnel glow, animated "mist" bands made of sines, and wave arcs:</p>
+{{code:src/game.js|find=float frontMask = smoothstep(0.04, -0.14, vLocalPos.z);|before=1|after=10}}
+<p>Each frame, <code>_updateJediBlasts</code> anchors the rig to the ship and grows it in two phases: a quick ease-out swell to a 16 m orb in the first 32% of the 2.35 s duration, then a racing expansion to 1250 m:</p>
+{{code:src/game.js|find=if (t < 0.32) {|before=1|after=8}}
+<p>The same function does gameplay too. Every TIE inside the radius gets an EMP malfunction, missiles inside it are destroyed, and small asteroids shatter. It's a nice example of one radius driving both visuals and rules, so they can never disagree.</p>
+
+<h2>Why it's done this way</h2>
+<aside class="callout why"><ul>
+<li><b>Fixed pools, typed arrays, no allocation during play:</b> creating meshes and materials per spark caused garbage-collection pauses, new draw calls and shader compiles mid-fight. Everything in <code>CombatVfx</code> exists from start-up, which is why particle counts are capped per quality tier.</li>
+<li><b>Instanced billboards</b> keep the cost at ~9 draw calls whether one TIE explodes or ten.</li>
+<li><b>Simulation on the CPU</b> keeps the logic in readable JavaScript (drag, ramps, delays) at the cost of uploading a few KB per frame, which is trivial at these counts.</li>
+<li><b>Glow + occlusion blending</b> exists because the atmospheric sectors made pure additive fire disappear.</li>
+</ul></aside>
+<aside class="callout alt"><p><b>Alternatives:</b></p>
+<ul>
+<li><b><code>THREE.Points</code></b>: even simpler (one vertex per particle), but points are always square, screen-aligned and size-limited (<code>gl_PointSize</code> caps vary per GPU), so no rotation and no stretched streaks.</li>
+<li><b><code>THREE.Sprite</code> per particle</b>: easiest to write, one draw call each. Fine for a handful (the torpedo halo uses two), terrible for hundreds.</li>
+<li><b>GPU particles</b>: store only spawn time, origin and velocity, and compute the position in the vertex shader from <code>uTime</code>. There's no per-frame upload at all, which scales to 100,000+ particles, but per-particle logic (drag, collisions) gets harder.</li>
+<li><b>Libraries</b> such as <code>three.quarks</code> provide editors and emitters. <b>Bloom post-processing</b> (<code>UnrealBloomPass</code>) would make all bright things glow, but costs several full-screen passes, too much for the low-end target.</li>
+</ul></aside>
+
+<h2>Pitfalls and weak spots</h2>
+<aside class="callout bug"><p><b>The streak bug</b> (fixed): a mirrored quad basis made every explosion spark a back face, so all were culled. See <a href="#the-streak-bug-a-lesson-in-winding-order">above</a>. If you ever change that shader, keep <code>side</code> and <code>d</code> a rotation.</p></aside>
+<aside class="callout bug"><p><b>EMP arcs still allocate.</b> The Jedi blast's malfunction effect creates a new <code>LineBasicMaterial</code>, a new <code>SpriteMaterial</code> per arc and new line geometries <em>for every affected TIE</em> ({{ref:src/game.js|find=const sparkMat = new THREE.SpriteMaterial({}}). They are disposed later in <code>_disposeEnemyEmp</code>, and the shaders were pre-compiled under the menu, so it works. But it's the one effect that ignores the "no allocation during play" rule, at the busiest moment (a Jedi blast hitting a full wave).</p></aside>
+<aside class="callout warn"><p><b>Full batches drop particles silently.</b> <code>spawn</code> returns <code>false</code> when a batch is full and nobody checks it. Because <code>_burst</code> spawns flashes, then fire, then smoke, then sparks, a chain of big explosions on LOW (160 puff slots) loses the later layers first, so smoke may simply not appear. That is acceptable degradation, but invisible: the <code>?perf</code> overlay shows the particle count, not the drops. The <code>flash</code> batch is also hard-coded to 160 regardless of tier.</p></aside>
+<aside class="callout warn"><p><b>No sorting inside a batch.</b> Particles in one batch are drawn in array order, not back to front. For additive particles that doesn't matter (addition is order-independent). For the smoke batch (occlusion 1 = normal blending), a far puff drawn after a near one can paint over it. The soft textures hide this most of the time. Sorting would cost CPU time every frame.</p></aside>
+<aside class="callout note"><p><b>Magic numbers by the dozen.</b> Explosion "feel" lives in literals like <code>rand(4, 15) * s</code>, <code>t * 5.2</code>, <code>Math.pow(t, 0.42) * 19</code>. That's normal for VFX tuning, but grouping them into a named preset object per effect (as <code>RAMPS</code> already does for colours) would make tweaking and adding variants much easier.</p></aside>
+
+<h2>Recap</h2>
+<ul>
+  <li>Particles are <b>instanced billboards</b>: one quad, per-instance attributes, one draw call per batch. The vertex shader spreads corners in camera space so quads face the camera.</li>
+  <li>Simulation uses <b>struct-of-arrays typed arrays</b>, <b>swap-remove</b> deletion, <b>delayed spawns</b> via negative age, and frame-rate-independent <b>drag</b> (<code>pow(drag, dt)</code>).</li>
+  <li><b>Kinds + colour ramps</b> give each layer its life story. An explosion is ~9 layers on a timeline, with secondary bursts for big ships.</li>
+  <li><b>Premultiplied glow + occlusion</b> blending (<code>One, OneMinusSrcAlpha</code>) lets fire glow on black space and still show on white clouds.</li>
+  <li>A mirrored streak basis flipped the <b>winding order</b>, and <b>back-face culling</b> hid every spark until it was fixed.</li>
+  <li><b>LightPool</b> keeps the light count constant, so lit shaders never recompile. Shield, bolts, torpedoes and the Jedi rig are all built once and reused.</li>
+</ul>
+
+<h2>Where to look next</h2>
+<ul>
+  <li><a href="07-weapons-and-collisions.html">Weapons &amp; Collisions</a>: when explosions, impact sparks and shield hits are triggered.</li>
+  <li><a href="14-performance.html">Performance</a>: quality tiers, draw-call budgets and shader pre-compilation.</li>
+  <li><a href="08-procedural-models.html">Procedural Models</a>: the other half of <code>fx.js</code>, <code>mergeStaticMeshes</code>.</li>
+  <li><a href="3d-math-primer.html">3D Math Primer</a>: dot and cross products, normals and matrices used throughout these shaders.</li>
+</ul>

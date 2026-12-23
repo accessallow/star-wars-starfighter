@@ -1,0 +1,877 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Environment &amp; Sky · Starfighter Academy</title>
+<meta name="color-scheme" content="light dark">
+<script>(function(){var r=document.documentElement;try{var t=localStorage.getItem('swsf-learn-theme');if(t)r.dataset.theme=t;}catch(e){}
+var ls=[];window.Academy={theme:function(){return r.dataset.theme||(window.matchMedia&&matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');},
+onTheme:function(cb){ls.push(cb);},_listeners:ls,css:function(n){return getComputedStyle(r).getPropertyValue(n).trim();}};})();</script>
+<style>:root {
+  --bg: #f6f7fb; --panel: #ffffff; --panel-2: #eef1f7; --text: #1b2230; --muted: #5b6577; --border: #d9dee8;
+  --accent: #c48a00; --accent-2: #0a7ea4; --link: #0a6c8f; --code-bg: #f3f5f9; --code-text: #1f2633;
+  --hl-bg: rgba(255, 200, 40, 0.22); --shadow: 0 1px 2px rgba(16, 24, 40, 0.06), 0 4px 16px rgba(16, 24, 40, 0.06);
+  --tk-k: #8a2fb8; --tk-s: #0b7a3e; --tk-n: #b15a00; --tk-c: #7a8494; --tk-f: #1c5fd6; --tk-t: #a3157a; --tk-p: #0f6f8a; --tk-lib: #c0392b;
+  --key: #0a7ea4; --warn: #c27c00; --try: #18864b; --why: #6b4fd6; --bug: #c43c3c; --analogy: #b35b9e; --alt: #4f6bd6; --note: #5b6577;
+  --radius: 10px; --sidebar-w: 270px; --font: system-ui, -apple-system, 'Segoe UI', Roboto, Ubuntu, sans-serif;
+  --mono: 'Cascadia Code', 'JetBrains Mono', Consolas, 'SF Mono', Menlo, monospace;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0b0f17; --panel: #121826; --panel-2: #182033; --text: #e3e8f2; --muted: #95a0b5; --border: #263049;
+    --accent: #ffcc33; --accent-2: #4fd1ff; --link: #6cc8ff; --code-bg: #0e1422; --code-text: #dde4f0;
+    --hl-bg: rgba(255, 204, 51, 0.16); --shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 6px 20px rgba(0, 0, 0, 0.35);
+    --tk-k: #c792ea; --tk-s: #a5e075; --tk-n: #f7a35c; --tk-c: #6b7790; --tk-f: #82aaff; --tk-t: #ffcb6b; --tk-p: #89ddff; --tk-lib: #ff7a7a;
+    --key: #4fc3f7; --warn: #ffb74d; --try: #66d18f; --why: #b39dff; --bug: #ff7b7b; --analogy: #f48fd6; --alt: #8fa8ff; --note: #95a0b5;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0b0f17; --panel: #121826; --panel-2: #182033; --text: #e3e8f2; --muted: #95a0b5; --border: #263049;
+  --accent: #ffcc33; --accent-2: #4fd1ff; --link: #6cc8ff; --code-bg: #0e1422; --code-text: #dde4f0;
+  --hl-bg: rgba(255, 204, 51, 0.16); --shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 6px 20px rgba(0, 0, 0, 0.35);
+  --tk-k: #c792ea; --tk-s: #a5e075; --tk-n: #f7a35c; --tk-c: #6b7790; --tk-f: #82aaff; --tk-t: #ffcb6b; --tk-p: #89ddff; --tk-lib: #ff7a7a;
+  --key: #4fc3f7; --warn: #ffb74d; --try: #66d18f; --why: #b39dff; --bug: #ff7b7b; --analogy: #f48fd6; --alt: #8fa8ff; --note: #95a0b5;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+html { scroll-padding-top: 72px; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.65 var(--font); -webkit-font-smoothing: antialiased; }
+a { color: var(--link); text-underline-offset: 2px; }
+a:hover { text-decoration-thickness: 2px; }
+.skip { position: absolute; left: -999px; top: 8px; background: var(--panel); padding: 6px 12px; z-index: 100; }
+.skip:focus { left: 8px; }
+:focus-visible { outline: 2px solid var(--accent-2); outline-offset: 2px; border-radius: 4px; }
+
+/* ---------- top bar ---------- */
+.topbar { position: sticky; top: 0; z-index: 30; display: flex; align-items: center; gap: 12px; height: 56px; padding: 0 16px;
+  background: color-mix(in srgb, var(--panel) 88%, transparent); backdrop-filter: blur(8px); border-bottom: 1px solid var(--border); }
+.brand { font-weight: 800; letter-spacing: 0.02em; color: var(--text); text-decoration: none; white-space: nowrap; }
+.brand .logo { color: var(--accent); }
+.crumb { color: var(--muted); font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.crumb::before { content: '/'; margin-right: 10px; opacity: 0.5; }
+.spacer { flex: 1; }
+.progress-pill { font-size: 13px; color: var(--muted); border: 1px solid var(--border); border-radius: 999px; padding: 2px 10px; white-space: nowrap; }
+.progress-pill .pp-n { color: var(--accent); font-weight: 700; }
+.theme-toggle, .sb-toggle { background: var(--panel-2); color: var(--text); border: 1px solid var(--border); border-radius: 8px; width: 36px; height: 34px; cursor: pointer; font-size: 16px; }
+.sb-toggle { display: none; }
+
+/* ---------- layout ---------- */
+.layout { display: grid; grid-template-columns: var(--sidebar-w) minmax(0, 1fr); }
+.sidebar { position: sticky; top: 56px; height: calc(100vh - 56px); overflow-y: auto; padding: 18px 12px 40px; border-right: 1px solid var(--border); background: var(--panel); }
+.sidebar ul { list-style: none; margin: 0 0 6px; padding: 0; }
+.sidebar a { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: 8px; color: var(--text); text-decoration: none; font-size: 14px; line-height: 1.35; }
+.sidebar a:hover { background: var(--panel-2); }
+.sidebar a[aria-current="page"] { background: color-mix(in srgb, var(--accent) 16%, transparent); font-weight: 650; }
+.sb-num { color: var(--muted); font: 12px var(--mono); min-width: 18px; }
+.sb-done { margin-left: auto; color: var(--try); font-weight: 800; opacity: 0; }
+.sidebar a.done .sb-done { opacity: 1; }
+.sb-group { margin: 16px 10px 6px; font-size: 11px; text-transform: uppercase; letter-spacing: 0.12em; color: var(--muted); font-weight: 700; }
+main { min-width: 0; }
+.page { max-width: 900px; margin: 0 auto; padding: 32px 28px 60px; }
+.page-head h1 { font-size: clamp(28px, 4vw, 40px); line-height: 1.15; margin: 4px 0 10px; letter-spacing: -0.01em; }
+.eyebrow { margin: 0; color: var(--accent); font-weight: 700; font-size: 13px; text-transform: uppercase; letter-spacing: 0.12em; }
+.lede { font-size: 19px; color: var(--muted); margin: 0 0 18px; }
+.content h2 { font-size: 26px; margin: 46px 0 12px; padding-top: 6px; border-top: 1px solid var(--border); letter-spacing: -0.01em; }
+.content h3 { font-size: 20px; margin: 30px 0 8px; }
+.content h4 { font-size: 16px; margin: 22px 0 6px; }
+.content p, .content li { max-width: 74ch; }
+.content img, .content svg { max-width: 100%; }
+.content table { border-collapse: collapse; width: 100%; margin: 14px 0 20px; font-size: 15px; }
+.content th, .content td { border: 1px solid var(--border); padding: 7px 10px; text-align: left; vertical-align: top; }
+.content th { background: var(--panel-2); }
+.content code { font: 0.88em var(--mono); background: var(--code-bg); border: 1px solid var(--border); border-radius: 5px; padding: 1px 5px; }
+kbd { font: 12px var(--mono); border: 1px solid var(--border); border-bottom-width: 2px; border-radius: 5px; padding: 1px 6px; background: var(--panel); }
+.small { font-size: 14px; font-weight: 400; }
+hr { border: 0; border-top: 1px solid var(--border); margin: 30px 0; }
+
+/* ---------- table of contents ---------- */
+.toc { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: 12px 18px; margin: 10px 0 24px; box-shadow: var(--shadow); }
+.toc-title { margin: 0 0 4px; font-weight: 700; font-size: 13px; text-transform: uppercase; letter-spacing: 0.1em; color: var(--muted); }
+.toc ol { margin: 0; padding-left: 20px; columns: 2; column-gap: 28px; font-size: 15px; }
+.toc li { break-inside: avoid; }
+
+/* ---------- code ---------- */
+.codeblock { margin: 16px 0 22px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--code-bg); overflow: hidden; box-shadow: var(--shadow); }
+.codeblock figcaption { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 7px 12px; font-size: 13px; border-bottom: 1px solid var(--border); background: var(--panel-2); }
+.codeblock .path { font: 600 13px var(--mono); color: var(--accent-2); }
+.codeblock .range { color: var(--muted); font: 12px var(--mono); }
+.codeblock .ctitle { font-weight: 600; }
+.codeblock .ext { font-size: 12px; color: var(--muted); text-decoration: none; border: 1px solid var(--border); border-radius: 6px; padding: 1px 7px; }
+.codeblock .ext:hover { color: var(--text); }
+.copy { font-size: 12px; background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 2px 9px; cursor: pointer; }
+.codeblock pre { margin: 0; padding: 10px 0; overflow-x: auto; max-height: 560px; }
+.content .codeblock code, .codeblock code { font: 13.5px/1.55 var(--mono); color: var(--code-text); display: block; min-width: max-content; border: 0; padding: 0; background: none; border-radius: 0; }
+.codeblock .line { display: block; padding: 0 14px 0 0; }
+.codeblock .line .ln { display: inline-block; width: 4.2em; padding-right: 1em; text-align: right; color: var(--tk-c); user-select: none; opacity: 0.8; }
+.codeblock.snippet .line { padding-left: 14px; }
+.codeblock .line.hl { background: var(--hl-bg); box-shadow: inset 3px 0 0 var(--accent); }
+.codeblock .line.flash { background: color-mix(in srgb, var(--accent-2) 22%, transparent); }
+.tk-k { color: var(--tk-k); } .tk-s { color: var(--tk-s); } .tk-n { color: var(--tk-n); } .tk-c { color: var(--tk-c); font-style: italic; }
+.tk-f { color: var(--tk-f); } .tk-t { color: var(--tk-t); } .tk-p { color: var(--tk-p); } .tk-lib { color: var(--tk-lib); font-weight: 600; }
+a.ref { text-decoration: none; }
+a.ref code { color: var(--accent-2); }
+.lnref { font: 600 12px var(--mono); color: var(--panel); background: var(--accent-2); border-radius: 5px; padding: 1px 6px; cursor: pointer; white-space: nowrap; }
+.annot { list-style: none; padding: 0; margin: 8px 0 22px; }
+.annot li { margin: 8px 0; padding-left: 4px; }
+.build-error { color: #fff; background: #c43c3c; padding: 4px 8px; border-radius: 6px; font: 13px var(--mono); }
+
+/* ---------- callouts ---------- */
+.callout { --c: var(--note); margin: 18px 0; padding: 12px 16px 12px 18px; border: 1px solid color-mix(in srgb, var(--c) 40%, var(--border)); border-left: 4px solid var(--c); border-radius: var(--radius); background: color-mix(in srgb, var(--c) 8%, var(--panel)); }
+.callout > .label { margin: 0 0 4px; font-weight: 800; font-size: 13px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--c); }
+.callout > :last-child { margin-bottom: 0; }
+.callout.key { --c: var(--key); } .callout.warn { --c: var(--warn); } .callout.try { --c: var(--try); } .callout.why { --c: var(--why); }
+.callout.bug { --c: var(--bug); } .callout.analogy { --c: var(--analogy); } .callout.alt { --c: var(--alt); }
+.callout.key .label::before { content: '💡 '; } .callout.warn .label::before { content: '⚠️ '; } .callout.try .label::before { content: '🧪 '; }
+.callout.why .label::before { content: '🤔 '; } .callout.bug .label::before { content: '🐞 '; } .callout.analogy .label::before { content: '🔭 '; }
+.callout.alt .label::before { content: '⚖️ '; }
+
+/* ---------- diagrams & figures ---------- */
+.diagram { margin: 18px 0 24px; padding: 14px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); box-shadow: var(--shadow); overflow-x: auto; }
+.diagram figcaption, .diagram .cap { font-size: 14px; color: var(--muted); margin-top: 8px; text-align: center; }
+pre.mermaid { background: transparent; border: 0; margin: 0; text-align: center; font-family: var(--font); }
+pre.mermaid:not([data-processed]) { color: var(--muted); font: 13px var(--mono); white-space: pre; text-align: left; }
+.viz { margin: 18px 0 24px; padding: 16px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); box-shadow: var(--shadow); }
+.viz canvas { width: 100%; display: block; border-radius: 8px; background: var(--code-bg); }
+.viz .controls { display: flex; flex-wrap: wrap; gap: 10px 20px; align-items: center; margin-top: 12px; font-size: 14px; }
+.viz label { display: inline-flex; align-items: center; gap: 8px; }
+.viz input[type=range] { width: 160px; accent-color: var(--accent); }
+.viz output, .viz .val { font: 13px var(--mono); color: var(--accent-2); min-width: 4ch; display: inline-block; }
+.viz button, .demo button, .quiz button.reset { font: 14px var(--font); background: var(--panel-2); color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 5px 12px; cursor: pointer; }
+.viz button:hover, .demo button:hover { border-color: var(--accent); }
+.viz .readout { font: 13px var(--mono); color: var(--muted); white-space: pre-wrap; margin-top: 8px; }
+
+/* ---------- live three.js demos ---------- */
+.demo { margin: 18px 0 26px; border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; background: var(--panel); box-shadow: var(--shadow); }
+.demo .demo-bar { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--border); background: var(--panel-2); font-size: 14px; flex-wrap: wrap; }
+.demo .demo-title { font-weight: 700; }
+.demo .demo-body { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); }
+.demo textarea { width: 100%; min-height: 300px; resize: vertical; border: 0; border-right: 1px solid var(--border); padding: 12px; font: 13px/1.5 var(--mono); background: var(--code-bg); color: var(--code-text); tab-size: 2; }
+.demo iframe { width: 100%; height: 100%; min-height: 300px; border: 0; background: #05070d; display: block; }
+.demo .demo-err { display: none; padding: 8px 12px; background: color-mix(in srgb, var(--bug) 15%, var(--panel)); color: var(--bug); font: 13px var(--mono); border-top: 1px solid var(--border); }
+.demo .demo-err.show { display: block; }
+.demo .demo-note { color: var(--muted); font-size: 13px; }
+
+/* ---------- details / exercises ---------- */
+details { margin: 10px 0; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); }
+details > summary { cursor: pointer; padding: 9px 14px; font-weight: 600; list-style: none; }
+details > summary::before { content: '▸ '; color: var(--accent); }
+details[open] > summary::before { content: '▾ '; }
+details > :not(summary) { margin-left: 14px; margin-right: 14px; }
+details[open] { padding-bottom: 6px; }
+details.solution > summary { color: var(--try); }
+.exercise { border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); padding: 4px 18px 14px; margin: 18px 0; box-shadow: var(--shadow); }
+.exercise h3 { margin-top: 14px; }
+.exercise .tag { font-size: 12px; font-weight: 600; text-decoration: none; border: 1px solid var(--border); border-radius: 999px; padding: 2px 8px; margin-right: 6px; vertical-align: middle; }
+.lvl { font-size: 14px; border-radius: 999px; padding: 3px 12px; vertical-align: middle; color: #fff; }
+.lvl-easy { background: #2e9e5b; } .lvl-medium { background: #c98a00; } .lvl-hard { background: #c84141; }
+.ex-level h2 small { font-size: 15px; color: var(--muted); font-weight: 400; margin-left: 8px; }
+
+/* ---------- quizzes ---------- */
+.quiz { margin: 10px 0 30px; }
+.quiz-q { border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); padding: 12px 16px; margin: 14px 0; box-shadow: var(--shadow); }
+.quiz-q .prompt { font-weight: 650; margin: 0 0 8px; }
+.quiz-q .choices { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; }
+.quiz-q .choices button { width: 100%; text-align: left; font: 15px/1.45 var(--font); color: var(--text); background: var(--panel-2); border: 1px solid var(--border); border-radius: 8px; padding: 8px 12px; cursor: pointer; }
+.quiz-q .choices button:hover:not(:disabled) { border-color: var(--accent); }
+.quiz-q .choices button.correct { border-color: var(--try); background: color-mix(in srgb, var(--try) 16%, var(--panel)); }
+.quiz-q .choices button.wrong { border-color: var(--bug); background: color-mix(in srgb, var(--bug) 14%, var(--panel)); }
+.quiz-q .explain { display: none; margin-top: 10px; padding: 8px 12px; border-left: 3px solid var(--accent-2); background: var(--panel-2); border-radius: 6px; font-size: 15px; }
+.quiz-q.answered .explain { display: block; }
+.quiz-score { font-weight: 700; color: var(--accent); min-height: 1.2em; }
+
+/* ---------- index ---------- */
+.lesson-grid { list-style: none; padding: 0; margin: 10px 0 24px; display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 12px; }
+.lesson-card { position: relative; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); box-shadow: var(--shadow); }
+.lesson-card a { display: grid; grid-template-columns: auto 1fr; grid-template-areas: 'num t' 'num sub' 'num mins'; column-gap: 12px; padding: 14px 40px 14px 14px; text-decoration: none; color: var(--text); height: 100%; }
+.lesson-card .num { grid-area: num; font: 700 20px var(--mono); color: var(--accent); }
+.lesson-card .t { grid-area: t; font-weight: 700; line-height: 1.3; }
+.lesson-card .sub { grid-area: sub; color: var(--muted); font-size: 14px; line-height: 1.4; margin-top: 3px; }
+.lesson-card .mins { grid-area: mins; color: var(--muted); font-size: 12px; margin-top: 6px; }
+.lesson-card .check { position: absolute; top: 12px; right: 12px; z-index: 2; }
+.lesson-card input { width: 18px; height: 18px; accent-color: var(--try); cursor: pointer; }
+.lesson-card.done { border-color: color-mix(in srgb, var(--try) 50%, var(--border)); }
+h3.group { margin-top: 28px; }
+.path-steps { counter-reset: step; list-style: none; padding: 0; }
+.path-steps li { counter-increment: step; position: relative; padding: 4px 0 10px 44px; }
+.path-steps li::before { content: counter(step); position: absolute; left: 0; top: 2px; width: 30px; height: 30px; border-radius: 50%; background: var(--accent); color: #111; font-weight: 800; display: grid; place-items: center; }
+.hero { border: 1px solid var(--border); border-radius: 14px; padding: 18px 20px; background: linear-gradient(135deg, color-mix(in srgb, var(--accent) 12%, var(--panel)), color-mix(in srgb, var(--accent-2) 10%, var(--panel))); box-shadow: var(--shadow); }
+
+/* ---------- glossary ---------- */
+.az { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 14px; position: sticky; top: 60px; background: var(--bg); padding: 6px 0; z-index: 5; }
+.az a { font: 700 14px var(--mono); text-decoration: none; border: 1px solid var(--border); border-radius: 6px; padding: 2px 8px; background: var(--panel); }
+.glossary-filter input { width: 100%; max-width: 420px; padding: 8px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--panel); color: var(--text); font: 15px var(--font); }
+dl.glossary { margin: 0; }
+.letter { color: var(--accent); }
+.gentry { border-bottom: 1px solid var(--border); padding: 10px 0; }
+.gentry:target { background: var(--hl-bg); border-radius: 8px; padding-left: 8px; }
+.gentry dt { font-weight: 750; }
+.gentry dd { margin: 2px 0 0; }
+.gentry .seen { font-size: 13px; color: var(--muted); margin-top: 4px; }
+a.term { color: inherit; text-decoration: underline dotted var(--accent-2); text-underline-offset: 3px; }
+
+/* ---------- footer, pager ---------- */
+.complete-row { margin: 40px 0 10px; text-align: center; }
+.mark-complete { font: 600 15px var(--font); padding: 10px 20px; border-radius: 999px; border: 1px solid var(--try); background: transparent; color: var(--try); cursor: pointer; }
+.mark-complete.done { background: var(--try); color: #fff; }
+.pager { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 24px; }
+.pager a { display: block; padding: 12px 16px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); text-decoration: none; color: var(--text); font-weight: 650; }
+.pager a small { display: block; color: var(--muted); font-weight: 400; font-size: 12px; text-transform: uppercase; letter-spacing: 0.1em; }
+.pager .next { text-align: right; }
+.pager a:hover { border-color: var(--accent); }
+.foot { margin-top: 40px; color: var(--muted); font-size: 13px; text-align: center; }
+
+/* ---------- small screens ---------- */
+@media (max-width: 960px) {
+  .layout { grid-template-columns: 1fr; }
+  .sb-toggle { display: inline-block; }
+  .sidebar { position: fixed; left: 0; top: 56px; width: min(86vw, 320px); z-index: 25; transform: translateX(-105%); transition: transform 0.2s; box-shadow: var(--shadow); }
+  body.sb-open .sidebar { transform: none; }
+  .crumb { display: none; }
+  .demo .demo-body { grid-template-columns: 1fr; }
+  .demo textarea { border-right: 0; border-bottom: 1px solid var(--border); }
+  .toc ol { columns: 1; }
+  .page { padding: 22px 16px 50px; }
+}
+@media print {
+  .topbar, .sidebar, .pager, .complete-row, .toc { display: none; }
+  .layout { display: block; }
+}
+
+.small-btn { font-size: 12px; background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 2px 9px; cursor: pointer; margin-left: 6px; }
+</style>
+</head>
+<body data-slug="09-environment-and-sky">
+<a class="skip" href="#main">Skip to content</a>
+<header class="topbar">
+  <button class="sb-toggle" type="button" aria-label="Toggle course menu" aria-expanded="false">☰</button>
+  <a class="brand" href="index.html"><span class="logo" aria-hidden="true">✦</span> Starfighter Academy</a>
+  <span class="crumb">Environment &amp; Sky</span>
+  <span class="spacer"></span>
+  <span class="progress-pill" title="Pages marked complete"><span class="pp-n">0</span>/21</span>
+  <button class="theme-toggle" type="button" aria-label="Switch light/dark mode">◐</button>
+</header>
+<div class="layout">
+<aside class="sidebar" aria-label="Course navigation"><ul><li><a href="index.html" data-slug="index"><span class="sb-num"></span>Course Home<span class="sb-done" aria-hidden="true">✓</span></a></li></ul><p class="sb-group">Foundations</p><ul><li><a href="00-big-picture.html" data-slug="00-big-picture"><span class="sb-num">00</span>The Big Picture<span class="sb-done" aria-hidden="true">✓</span></a></li><li><a href="01-web-and-js-foundations.html" data-slug="01-web-and-js-foundations"><span class="sb-num">01</span>Web &amp; JavaScript Foundations<span class="sb-done" aria-hidden="true">✓</span></a></li><li><a href="02-threejs-fundamentals.html" data-slug="02-threejs-fundamentals"><span class="sb-num">02</span>Three.js Fundamentals<span class="sb-done" aria-hidden="true">✓</span></a></li><li><a href="3d-math-primer.html" data-slug="3d-math-primer"><span class="sb-num"></span>3D Math Primer<span class="sb-done" aria-hidden="true">✓</span></a></li><li><a href="03-game-loop.html" data-slug="03-game-loop"><span class="sb-num">03</span>The Game Loop<span class="sb-done" aria-hidden="true">✓</span></a></li></ul><p class="sb-group">Systems</p><ul><li><a href="04-player-flight-and-camera.html" data-slug="04-player-flight-and-camera"><span class="sb-num">04</span>Player Flight &amp; Camera<span class="sb-done" aria-hidden="true">✓</span></a></li><li><a href="05-input-and-controls.html" data-slug="05-input-and-controls"><span class="sb-num">05</span>Input &amp; Controls<span class="sb-done" aria-hidden="true">✓</span></a></li><li><a href="06-enemies-and-ai.html" data-slug="06-enemies-and-ai"><span class="sb-num">06</span>Enemies &amp; AI<span class="sb-done" aria-hidden="true">✓</span></a></li><li><a href="07-weapons-and-collisions.html" data-slug="07-weapons-and-collisions"><span class="sb-num">07</span>Weapons &amp; Collisions<span class="sb-done" aria-hidden="true">✓</span></a></li><li><a href="08-procedural-models.html" data-slug="08-procedural-models"><span class="sb-num">08</span>Procedural Models<span class="sb-done" aria-hidden="true">✓</span></a></li><li><a href="09-environment-and-sky.html" aria-current="page" data-slug="09-environment-and-sky"><span class="sb-num">09</span>Environment &amp; Sky<span class="sb-done" aria-hidden="true">✓</span></a></li><li><a href="10-visual-effects.html" data-slug="10-visual-effects"><span class="sb-num">10</span>Visual Effects<span class="sb-done" aria-hidden="true">✓</span></a></li><li><a href="11-hud-and-cockpit.html" data-slug="11-hud-and-cockpit"><span class="sb-num">11</span>HUD &amp; Cockpit<span class="sb-done" aria-hidden="true">✓</span></a></li><li><a href="12-audio.html" data-slug="12-audio"><span class="sb-num">12</span>Audio<span class="sb-done" aria-hidden="true">✓</span></a></li><li><a href="13-game-flow-and-levels.html" data-slug="13-game-flow-and-levels"><span class="sb-num">13</span>Game Flow &amp; Levels<span class="sb-done" aria-hidden="true">✓</span></a></li><li><a href="14-performance.html" data-slug="14-performance"><span class="sb-num">14</span>Performance &amp; Quality<span class="sb-done" aria-hidden="true">✓</span></a></li><li><a href="15-world-simulator.html" data-slug="15-world-simulator"><span class="sb-num">15</span>World Simulator &amp; Builder<span class="sb-done" aria-hidden="true">✓</span></a></li></ul><p class="sb-group">Practice</p><ul><li><a href="exercises.html" data-slug="exercises"><span class="sb-num"></span>Exercises<span class="sb-done" aria-hidden="true">✓</span></a></li><li><a href="quizzes.html" data-slug="quizzes"><span class="sb-num"></span>Quizzes<span class="sb-done" aria-hidden="true">✓</span></a></li></ul><p class="sb-group">Reference</p><ul><li><a href="glossary.html" data-slug="glossary"><span class="sb-num"></span>Glossary<span class="sb-done" aria-hidden="true">✓</span></a></li><li><a href="next-steps.html" data-slug="next-steps"><span class="sb-num"></span>Next Steps<span class="sb-done" aria-hidden="true">✓</span></a></li></ul></aside>
+<main id="main">
+<article class="page">
+<header class="page-head">
+  <p class="eyebrow">Lesson 09 · 45 min</p>
+  <h1>Environment &amp; Sky</h1>
+  <p class="lede">How 18 painted sectors, a starfield, a nebula and 42 asteroids surround the player, and how the sky stays "infinitely far away" without wasting memory.</p>
+</header>
+<nav class="toc" aria-label="On this page"><p class="toc-title">On this page</p><ol><li><a href="#what-this-system-does">What this system does</a></li><li><a href="#how-it-connects">How it connects</a></li><li><a href="#the-layers-of-the-sky">The layers of the sky</a></li><li><a href="#sector-themes-the-world-as-data">Sector themes: the world as data</a></li><li><a href="#stars-as-one-points-object">Stars as one Points object</a></li><li><a href="#why-the-sky-follows-the-camera">Why the sky follows the camera</a></li><li><a href="#equirectangular-mapping-direction-texture-coordinate">Equirectangular mapping: direction → texture coordinate</a></li><li><a href="#inside-the-backdrop-dome-shader">Inside the backdrop dome shader</a></li><li><a href="#pre-baked-noise-3-45-s-1-11-s-at-start-up">Pre-baked noise: 3.45 s → 1.11 s at start-up</a></li><li><a href="#backdrop-images-streaming-and-gpu-memory">Backdrop images: streaming and GPU memory</a></li><li><a href="#applytheme-switching-sectors-and-a-race-condition-guard">applyTheme: switching sectors (and a race-condition guard)</a></li><li><a href="#asteroids-42-rocks-4-draw-calls">Asteroids: 42 rocks, 4 draw calls</a></li><li><a href="#the-simulator-s-live-controls">The simulator's live controls</a></li><li><a href="#why-it-s-done-this-way">Why it's done this way</a></li><li><a href="#pitfalls-and-weak-spots">Pitfalls and weak spots</a></li><li><a href="#recap">Recap</a></li><li><a href="#where-to-look-next">Where to look next</a></li></ol></nav>
+<div class="content">
+
+<h2 id="what-this-system-does">What this system does</h2>
+<p>Everything that isn't a ship, a bolt or an explosion is "environment": the colour of space, the painted planet vista in front of you, the stars, the faint nebula clouds, the spiral galaxies, the asteroids, and the lights that make the ships look lit by a sun. All of it is set up by one function, <code>buildSpaceEnvironment</code> in <code>src/environment.js</code>. The two big sky shaders it uses live at the end of <code>src/models.js</code>.</p>
+<p>The environment also changes over a game. After every wave you jump through hyperspace into a new <b>sector</b>, one of 18 themes (13 in open space, 5 inside a planet's atmosphere). Each theme has its own painting, colours, lighting and fog.</p>
+
+<aside class="callout analogy"><p class="label">Analogy</p><p>Picture a <b>planetarium</b> on wheels. You sit in the middle, and the projector paints stars, nebulae and a planet on a huge dome around you. Whenever your chair rolls forward, the dome rolls with it, so you can never get closer to the stars. Only the asteroids (real props on the floor) get closer as you move. Between shows (hyperspace jumps), the crew swaps the slide in the projector, and to save shelf space they keep only the current slide and the next one ready.</p></aside>
+
+<h2 id="how-it-connects">How it connects</h2>
+<figure class="diagram"><pre class="mermaid">
+flowchart LR
+  G["game.js constructor"] -->|"buildSpaceEnvironment(scene, renderer, opts)"| E["environment.js"]
+  E --> M["models.js: createBackdropDome, createNebulaDome, createSpiralGalaxy"]
+  E -->|returns env API| API["env.stars, env.deepSpaceGroup, env.asteroids, setSector, setWarpFade…"]
+  A["_animate (every frame)"] -->|"copy camera position"| API
+  W["wave flow / hyperspace"] -->|"setSector, prepareQueuedBackdrop, setWarpFade"| API
+  S["simulator.js"] -->|"applyLiveOverrides, setSectorByIndex"| API
+  ENEM["enemies / weapons"] -->|"read env.asteroids"| API
+  T["tools/bake-sky-noise.html"] -.->|"made assets/sky/*.png"| E
+</pre><figcaption>The environment is built once, returns an object of handles and functions, and is then driven by the game loop, the wave flow and the simulator.</figcaption></figure>
+<p>Note the pattern: <code>buildSpaceEnvironment</code> is not a class. It's a <b>factory function</b> that keeps its state in local variables (a closure) and returns an object of functions that can reach that state. <code>game.js</code> keeps the result in <code>this.env</code>.</p>
+
+<h2 id="the-layers-of-the-sky">The layers of the sky</h2>
+<p>From farthest to nearest, this is what you see:</p>
+<table>
+  <thead><tr><th>Layer</th><th>What it is</th><th>Moves with camera?</th><th>Draw order</th></tr></thead>
+  <tbody>
+    <tr><td><code>scene.background</code></td><td>A flat colour behind everything (only visible when the dome is hidden, e.g. mid-warp)</td><td>—</td><td>first</td></tr>
+    <tr><td><b>Backdrop dome</b></td><td>A huge inside-out sphere (radius 9000) with a shader that draws the painting, the atmospheric sky gradient <em>and</em> the nebula</td><td>yes (position only)</td><td><code>renderOrder = -20</code></td></tr>
+    <tr><td>Spiral galaxies</td><td>Flat planes with a canvas-painted galaxy, additive</td><td>yes (same group)</td><td><code>-10</code></td></tr>
+    <tr><td>Stars</td><td>4,200 points (fewer on lower quality tiers) in a shell 1850–3950 units away</td><td>yes</td><td><code>-5</code></td></tr>
+    <tr><td>Asteroids</td><td>42 real rocks you can collide with and shoot</td><td>no: real world objects</td><td>normal</td></tr>
+    <tr><td>Lights + fog</td><td>Ambient, a "sun" and a rim light; exponential fog</td><td>—</td><td>—</td></tr>
+  </tbody>
+</table>
+<p>A <code>renderOrder</code> forces a draw order: lower numbers draw first. The sky layers also use <code>depthWrite: false</code>, so they never hide anything drawn after them.</p>
+
+<h2 id="sector-themes-the-world-as-data">Sector themes: the world as data</h2>
+<p>Each sector is a plain object in the <code>SECTOR_THEMES</code> array. A space sector needs only a few fields:</p>
+<figure class="codeblock" data-lang="js"><figcaption><span class="path">src/environment.js</span><span class="range">lines 22–34</span><span class="ctitle">A space sector</span><span class="spacer"></span><a class="ext" href="vscode://file/C:/Code/star-wars-starfighter/src/environment.js:22" title="Open this line in VS Code">VS Code</a><a class="ext" href="https://github.com/accessallow/star-wars-starfighter/blob/ea323e534766815bc2049c1e3c563c58619fc650/src/environment.js#L22-L34" target="_blank" rel="noopener" title="View on GitHub at the course commit">GitHub</a><button class="copy" type="button">Copy</button></figcaption><pre><code><span class="line" data-file="src/environment.js" data-n="22"><span class="ln">22</span><span class="src">{</span></span><span class="line" data-file="src/environment.js" data-n="23"><span class="ln">23</span><span class="src">  id: <span class="tk-s">'kessel_maelstrom'</span>,</span></span><span class="line" data-file="src/environment.js" data-n="24"><span class="ln">24</span><span class="src">  name: <span class="tk-s">'KESSEL MAELSTROM'</span>,</span></span><span class="line" data-file="src/environment.js" data-n="25"><span class="ln">25</span><span class="src">  image: <span class="tk-s">'./assets/backgrounds/kessel_maelstrom.jpg'</span>,</span></span><span class="line" data-file="src/environment.js" data-n="26"><span class="ln">26</span><span class="src">  bg: <span class="tk-n">0x050202</span>,</span></span><span class="line" data-file="src/environment.js" data-n="27"><span class="ln">27</span><span class="src">  sunColor: <span class="tk-n">0xffcf94</span>,</span></span><span class="line" data-file="src/environment.js" data-n="28"><span class="ln">28</span><span class="src">  rimColor: <span class="tk-n">0xff6a2b</span>,</span></span><span class="line" data-file="src/environment.js" data-n="29"><span class="ln">29</span><span class="src">  asteroidColor: <span class="tk-n">0x694c3f</span>,</span></span><span class="line" data-file="src/environment.js" data-n="30"><span class="ln">30</span><span class="src">  nebulaA: <span class="tk-n">0x5c1d0c</span>,</span></span><span class="line" data-file="src/environment.js" data-n="31"><span class="ln">31</span><span class="src">  nebulaB: <span class="tk-n">0x8f3f16</span>,</span></span><span class="line" data-file="src/environment.js" data-n="32"><span class="ln">32</span><span class="src">  nebulaC: <span class="tk-n">0x241226</span>,</span></span><span class="line" data-file="src/environment.js" data-n="33"><span class="ln">33</span><span class="src">  brightness: <span class="tk-n">0.84</span></span></span><span class="line" data-file="src/environment.js" data-n="34"><span class="ln">34</span><span class="src">},</span></span></code></pre></figure>
+<p>An atmospheric sector adds a whole sky palette:</p>
+<figure class="codeblock" data-lang="js"><figcaption><span class="path">src/environment.js</span><span class="range">lines 260–284</span><span class="ctitle">An atmospheric sector (Hoth) with aurora</span><span class="spacer"></span><a class="ext" href="vscode://file/C:/Code/star-wars-starfighter/src/environment.js:260" title="Open this line in VS Code">VS Code</a><a class="ext" href="https://github.com/accessallow/star-wars-starfighter/blob/ea323e534766815bc2049c1e3c563c58619fc650/src/environment.js#L260-L284" target="_blank" rel="noopener" title="View on GitHub at the course commit">GitHub</a><button class="copy" type="button">Copy</button></figcaption><pre><code><span class="line" data-file="src/environment.js" data-n="260"><span class="ln">260</span><span class="src">{</span></span><span class="line" data-file="src/environment.js" data-n="261"><span class="ln">261</span><span class="src">  id: <span class="tk-s">'hoth_aurora_twilight_sky'</span>,</span></span><span class="line" data-file="src/environment.js" data-n="262"><span class="ln">262</span><span class="src">  name: <span class="tk-s">'HOTH — POLAR AURORA SKY'</span>,</span></span><span class="line" data-file="src/environment.js" data-n="263"><span class="ln">263</span><span class="src">  image: <span class="tk-s">'./assets/backgrounds/hoth_aurora_twilight_sky.jpg'</span>,</span></span><span class="line hl" data-file="src/environment.js" data-n="264"><span class="ln">264</span><span class="src">  atmosphere: <span class="tk-k">true</span>,</span></span><span class="line" data-file="src/environment.js" data-n="265"><span class="ln">265</span><span class="src">  bg: <span class="tk-n">0x263a52</span>,</span></span><span class="line" data-file="src/environment.js" data-n="266"><span class="ln">266</span><span class="src">  sunColor: <span class="tk-n">0xdcf2ff</span>,</span></span><span class="line" data-file="src/environment.js" data-n="267"><span class="ln">267</span><span class="src">  rimColor: <span class="tk-n">0x44d8b0</span>,</span></span><span class="line" data-file="src/environment.js" data-n="268"><span class="ln">268</span><span class="src">  asteroidColor: <span class="tk-n">0x6f8ca6</span>,</span></span><span class="line" data-file="src/environment.js" data-n="269"><span class="ln">269</span><span class="src">  nebulaA: <span class="tk-n">0x0c1b36</span>,</span></span><span class="line" data-file="src/environment.js" data-n="270"><span class="ln">270</span><span class="src">  nebulaB: <span class="tk-n">0x2a546e</span>,</span></span><span class="line" data-file="src/environment.js" data-n="271"><span class="ln">271</span><span class="src">  nebulaC: <span class="tk-n">0x1b4852</span>,</span></span><span class="line" data-file="src/environment.js" data-n="272"><span class="ln">272</span><span class="src">  atmoTop: <span class="tk-n">0x112133</span>,</span></span><span class="line" data-file="src/environment.js" data-n="273"><span class="ln">273</span><span class="src">  atmoMid: <span class="tk-n">0x294460</span>,</span></span><span class="line" data-file="src/environment.js" data-n="274"><span class="ln">274</span><span class="src">  leftHoriz: <span class="tk-n">0x697c8e</span>,</span></span><span class="line" data-file="src/environment.js" data-n="275"><span class="ln">275</span><span class="src">  rightHoriz: <span class="tk-n">0x344e6a</span>,</span></span><span class="line" data-file="src/environment.js" data-n="276"><span class="ln">276</span><span class="src">  atmoGround: <span class="tk-n">0x6f8194</span>,</span></span><span class="line" data-file="src/environment.js" data-n="277"><span class="ln">277</span><span class="src">  cloudLight: <span class="tk-n">0xb8cde0</span>,</span></span><span class="line" data-file="src/environment.js" data-n="278"><span class="ln">278</span><span class="src">  cloudDark: <span class="tk-n">0x2d435e</span>,</span></span><span class="line" data-file="src/environment.js" data-n="279"><span class="ln">279</span><span class="src">  cloudDensity: <span class="tk-n">0.28</span>,</span></span><span class="line" data-file="src/environment.js" data-n="280"><span class="ln">280</span><span class="src">  auroraTint: <span class="tk-n">0x38cfa0</span>,</span></span><span class="line hl" data-file="src/environment.js" data-n="281"><span class="ln">281</span><span class="src">  auroraStrength: <span class="tk-n">0.36</span>,</span></span><span class="line" data-file="src/environment.js" data-n="282"><span class="ln">282</span><span class="src">  starOpacity: <span class="tk-n">0.22</span>,</span></span><span class="line" data-file="src/environment.js" data-n="283"><span class="ln">283</span><span class="src">  brightness: <span class="tk-n">0.88</span></span></span><span class="line" data-file="src/environment.js" data-n="284"><span class="ln">284</span><span class="src">},</span></span></code></pre></figure>
+<ul>
+  <li><code>image</code>: the painted 16:9 backdrop (1344 × 756 JPEG).</li>
+  <li><code>bg</code>: background, fog and "outside the painting" colour.</li>
+  <li><code>sunColor</code>, <code>rimColor</code>: tint the two directional lights, so ships look lit by that sector's star.</li>
+  <li><code>nebulaA/B/C</code>: three colours blended into the nebula.</li>
+  <li><code>atmo*</code>, <code>cloud*</code>, <code>aurora*</code>: the sky gradient for in-atmosphere fights, read by the dome shader.</li>
+  <li><code>starOpacity</code>, <code>starTint</code>, <code>showAtmoGalaxies</code>: per-sector special cases (Mustafar shows red stars and galaxies through its smoky sky).</li>
+</ul>
+<aside class="callout why"><p class="label">Why it's done this way</p><p><b>Data-driven design.</b> Adding a new sector means adding one object and one image, with no new code. Every theme passes through the same function, <code>applyTheme</code>, which copies these numbers into lights, fog and shader <a class="term" href="glossary.html#uniform">uniforms</a>. This is the most beginner-friendly part of the codebase to modify. Try the "new sector" exercise at the end.</p></aside>
+
+<h2 id="stars-as-one-points-object">Stars as one Points object</h2>
+<p>4,200 stars as 4,200 meshes would mean 4,200 <a class="term" href="glossary.html#draw-call">draw calls</a>. Instead, every star is one vertex of a single <code>THREE.Points</code> object, which the GPU draws as a small square per vertex, all in <b>one</b> draw call.</p>
+<figure class="codeblock" data-lang="js"><figcaption><span class="path">src/environment.js</span><span class="range">lines 382–402</span><span class="ctitle">Placing stars on a thick spherical shell</span><span class="spacer"></span><a class="ext" href="vscode://file/C:/Code/star-wars-starfighter/src/environment.js:382" title="Open this line in VS Code">VS Code</a><a class="ext" href="https://github.com/accessallow/star-wars-starfighter/blob/ea323e534766815bc2049c1e3c563c58619fc650/src/environment.js#L382-L402" target="_blank" rel="noopener" title="View on GitHub at the course commit">GitHub</a><button class="copy" type="button">Copy</button></figcaption><pre><code><span class="line" data-file="src/environment.js" data-n="382"><span class="ln">382</span><span class="src"><span class="tk-k">for</span> (<span class="tk-k">let</span> i = <span class="tk-n">0</span>; i &lt; starCount; i++) {</span></span><span class="line" data-file="src/environment.js" data-n="383"><span class="ln">383</span><span class="src">  <span class="tk-k">const</span> r = <span class="tk-n">1850</span> + <span class="tk-t">Math</span>.<span class="tk-p">random</span>() * <span class="tk-n">2100</span>;</span></span><span class="line" data-file="src/environment.js" data-n="384"><span class="ln">384</span><span class="src">  <span class="tk-k">const</span> theta = <span class="tk-t">Math</span>.<span class="tk-p">random</span>() * <span class="tk-t">Math</span>.<span class="tk-p">PI</span> * <span class="tk-n">2</span>;</span></span><span class="line" data-file="src/environment.js" data-n="385"><span class="ln">385</span><span class="src">  <span class="tk-k">let</span> phi;</span></span><span class="line" data-file="src/environment.js" data-n="386"><span class="ln">386</span><span class="src">  <span class="tk-k">if</span> (i &lt; bandCount) {</span></span><span class="line" data-file="src/environment.js" data-n="387"><span class="ln">387</span><span class="src">    <span class="tk-c">// Concentrated galactic plane band tilted across the sky</span></span></span><span class="line" data-file="src/environment.js" data-n="388"><span class="ln">388</span><span class="src">    <span class="tk-k">const</span> bandTilt = (<span class="tk-t">Math</span>.<span class="tk-p">random</span>() - <span class="tk-n">0.5</span>) * <span class="tk-n">0.28</span>;</span></span><span class="line" data-file="src/environment.js" data-n="389"><span class="ln">389</span><span class="src">    phi = <span class="tk-t">Math</span>.<span class="tk-p">PI</span> / <span class="tk-n">2</span> + bandTilt + <span class="tk-t">Math</span>.<span class="tk-p">sin</span>(theta) * <span class="tk-n">0.42</span>;</span></span><span class="line" data-file="src/environment.js" data-n="390"><span class="ln">390</span><span class="src">  } <span class="tk-k">else</span> {</span></span><span class="line hl" data-file="src/environment.js" data-n="391"><span class="ln">391</span><span class="src">    phi = <span class="tk-t">Math</span>.<span class="tk-p">acos</span>(<span class="tk-n">2</span> * <span class="tk-t">Math</span>.<span class="tk-p">random</span>() - <span class="tk-n">1</span>);</span></span><span class="line" data-file="src/environment.js" data-n="392"><span class="ln">392</span><span class="src">  }</span></span><span class="line" data-file="src/environment.js" data-n="393"><span class="ln">393</span><span class="src"> </span></span><span class="line" data-file="src/environment.js" data-n="394"><span class="ln">394</span><span class="src">  positions[i * <span class="tk-n">3</span>] = r * <span class="tk-t">Math</span>.<span class="tk-p">sin</span>(phi) * <span class="tk-t">Math</span>.<span class="tk-p">cos</span>(theta);</span></span><span class="line" data-file="src/environment.js" data-n="395"><span class="ln">395</span><span class="src">  positions[i * <span class="tk-n">3</span> + <span class="tk-n">1</span>] = r * <span class="tk-t">Math</span>.<span class="tk-p">sin</span>(phi) * <span class="tk-t">Math</span>.<span class="tk-p">sin</span>(theta);</span></span><span class="line" data-file="src/environment.js" data-n="396"><span class="ln">396</span><span class="src">  positions[i * <span class="tk-n">3</span> + <span class="tk-n">2</span>] = r * <span class="tk-t">Math</span>.<span class="tk-p">cos</span>(phi);</span></span><span class="line" data-file="src/environment.js" data-n="397"><span class="ln">397</span><span class="src"> </span></span><span class="line" data-file="src/environment.js" data-n="398"><span class="ln">398</span><span class="src">  <span class="tk-k">const</span> c = palette[<span class="tk-t">Math</span>.<span class="tk-p">floor</span>(<span class="tk-t">Math</span>.<span class="tk-p">random</span>() * palette.<span class="tk-p">length</span>)];</span></span><span class="line" data-file="src/environment.js" data-n="399"><span class="ln">399</span><span class="src">  colors[i * <span class="tk-n">3</span>] = c.<span class="tk-p">r</span>;</span></span><span class="line" data-file="src/environment.js" data-n="400"><span class="ln">400</span><span class="src">  colors[i * <span class="tk-n">3</span> + <span class="tk-n">1</span>] = c.<span class="tk-p">g</span>;</span></span><span class="line" data-file="src/environment.js" data-n="401"><span class="ln">401</span><span class="src">  colors[i * <span class="tk-n">3</span> + <span class="tk-n">2</span>] = c.<span class="tk-p">b</span>;</span></span><span class="line" data-file="src/environment.js" data-n="402"><span class="ln">402</span><span class="src">}</span></span></code></pre></figure>
+<ol class="annot">
+  <li><span class="lnref" data-file="src/environment.js" data-n="383" title="src/environment.js line 383">L383</span> <b>Distance</b> 1850–3950 from the centre: a thick shell, so stars at different depths drift past each other slightly as you turn.</li>
+  <li><span class="lnref" data-file="src/environment.js" data-n="386" title="src/environment.js line 386">L386</span> <b>The "Milky Way" band.</b> The first ~31% of stars (<code>1300 / 4200</code>) get a <code>phi</code> (angle from the Z axis) near 90°, wobbled by <code>sin(theta)</code>, so they cluster in a tilted band across the sky.</li>
+  <li><span class="lnref" data-file="src/environment.js" data-n="391" title="src/environment.js line 391">L391</span> <b>Even spread for the rest.</b> Picking <code>phi</code> uniformly would bunch stars at the poles. <code>acos(2u − 1)</code> is the standard trick for points spread evenly over a sphere.</li>
+  <li><span class="lnref" data-file="src/environment.js" data-n="394" title="src/environment.js line 394">L394</span> <b>Spherical → Cartesian</b> coordinates, written straight into a <code>Float32Array</code> that becomes the geometry's <code>position</code> attribute.</li>
+  <li><span class="lnref" data-file="src/environment.js" data-n="398" title="src/environment.js line 398">L398</span> <b>Colour per star</b> from a palette of white, blue-white and warm tones, stored in a <code>color</code> attribute (<code>vertexColors: true</code>).</li>
+</ol>
+
+<h2 id="why-the-sky-follows-the-camera">Why the sky follows the camera</h2>
+<p>Stand on a train and look out of the window. Nearby fences rush past, distant hills crawl, and the moon doesn't move at all. That difference is <a class="term" href="glossary.html#parallax">parallax</a>: things shift on screen in proportion to how close they are. To feel infinitely far away, the sky must show <em>zero</em> parallax. Two ways to get it:</p>
+<ol>
+  <li>Make it truly enormous, which runs into the camera's far clipping plane and precision problems.</li>
+  <li>Make it big enough and <b>move it with the camera</b>, so you can never get any closer. This <a class="term" href="glossary.html#sky-dome">sky dome</a> approach is what the game does at the end of every frame:</li>
+</ol>
+<figure class="codeblock" data-lang="js"><figcaption><span class="path">src/game.js</span><span class="range">lines 1368–1372</span><span class="spacer"></span><a class="ext" href="vscode://file/C:/Code/star-wars-starfighter/src/game.js:1368" title="Open this line in VS Code">VS Code</a><a class="ext" href="https://github.com/accessallow/star-wars-starfighter/blob/ea323e534766815bc2049c1e3c563c58619fc650/src/game.js#L1368-L1372" target="_blank" rel="noopener" title="View on GitHub at the course commit">GitHub</a><button class="copy" type="button">Copy</button></figcaption><pre><code><span class="line" data-file="src/game.js" data-n="1368"><span class="ln">1368</span><span class="src"><span class="tk-c">// Keep skybox (stars, galaxies, nebulae, distant suns) centered on camera</span></span></span><span class="line" data-file="src/game.js" data-n="1369"><span class="ln">1369</span><span class="src"><span class="tk-k">this</span>.<span class="tk-p">env</span>.<span class="tk-p">stars</span>.<span class="tk-p">position</span>.<span class="tk-p">copy</span>(<span class="tk-k">this</span>.<span class="tk-p">camera</span>.<span class="tk-p">position</span>);</span></span><span class="line" data-file="src/game.js" data-n="1370"><span class="ln">1370</span><span class="src"><span class="tk-k">this</span>.<span class="tk-p">env</span>.<span class="tk-p">deepSpaceGroup</span>.<span class="tk-p">position</span>.<span class="tk-p">copy</span>(<span class="tk-k">this</span>.<span class="tk-p">camera</span>.<span class="tk-p">position</span>);</span></span><span class="line" data-file="src/game.js" data-n="1371"><span class="ln">1371</span><span class="src"> </span></span><span class="line" data-file="src/game.js" data-n="1372"><span class="ln">1372</span><span class="src"><span class="tk-k">this</span>.<span class="tk-p">renderer</span>.<span class="tk-p">render</span>(<span class="tk-k">this</span>.<span class="tk-p">scene</span>, <span class="tk-k">this</span>.<span class="tk-p">camera</span>);</span></span></code></pre></figure>
+<p><code>deepSpaceGroup</code> holds the backdrop dome and the galaxies. The stars are a separate object, so they get their own line. Only the <em>position</em> is copied, never the rotation. If the sky turned with the camera, turning your ship would leave the stars glued to the screen and you'd lose all sense of rotation.</p>
+<aside class="callout key"><p class="label">Key idea</p><p>The dome's radius (9000) must be smaller than the camera's far plane (16000, set in <a class="ref" href="vscode://file/C:/Code/star-wars-starfighter/src/game.js:110" data-file="src/game.js" data-n="110" title="Open src/game.js at line 110 in VS Code (GitHub link: hover menu)" data-gh="https://github.com/accessallow/star-wars-starfighter/blob/ea323e534766815bc2049c1e3c563c58619fc650/src/game.js#L110"><code>src/game.js:110</code></a>). Anything beyond the far plane is clipped away, and you'd see a black hole in the sky.</p></aside>
+<p>Try it yourself. The demo below builds a small dome (radius 60 instead of 9000, so the effect is easy to see) with a procedural gradient and an <a class="term" href="glossary.html#equirectangular">equirectangular</a> grid, computed exactly like the game's shader. Drag to orbit, scroll to zoom. Then set <code>FOLLOW = false</code> and run again.</p>
+<div class="demo" data-title="A sky dome that follows the camera" data-height="360"><textarea class="demo-code" spellcheck="false">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setSize(innerWidth, innerHeight);
+document.body.appendChild(renderer.domElement);
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(68, innerWidth / innerHeight, 0.2, 16000);
+camera.position.set(0, 4, 16);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+controls.maxDistance = 45;
+
+const FOLLOW = true; // false: the dome stays put and you can fly "up to the sky"
+const RADIUS = 60;   // the game uses 9000
+const dome = new THREE.Mesh(new THREE.SphereGeometry(RADIUS, 64, 48), new THREE.ShaderMaterial({
+  uniforms: { uTop: { value: new THREE.Color(0x121d46) }, uHoriz: { value: new THREE.Color(0xa66448) },
+    uGround: { value: new THREE.Color(0x3e2444) } },
+  vertexShader: `
+    varying vec3 vDir;
+    void main() {
+      vDir = position; // local position = direction from the dome's centre
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    }`,
+  fragmentShader: `
+    uniform vec3 uTop, uHoriz, uGround;
+    varying vec3 vDir;
+    void main() {
+      vec3 dir = normalize(vDir);
+      float az = atan(dir.x, -dir.z);              // azimuth: 0 = looking down -Z
+      float el = asin(clamp(dir.y, -1.0, 1.0));    // elevation: +90 deg = straight up
+      vec2 uv = vec2(fract(0.5 + az / 6.28318530718), 0.5 + el / 3.14159265359);
+      vec3 col = mix(uHoriz, uGround, smoothstep(0.02, -0.58, dir.y));
+      col = mix(col, uTop, smoothstep(0.05, 0.78, dir.y));
+      vec2 cells = uv * vec2(24.0, 12.0);          // a grid line every 15 degrees
+      vec2 g = abs(fract(cells + 0.5) - 0.5) / fwidth(cells);
+      col = mix(col, vec3(0.55, 0.85, 1.0), (1.0 - min(min(g.x, g.y), 1.0)) * 0.5);
+      if (abs(az) &lt; 0.01) col = vec3(1.0, 0.8, 0.2); // u = 0.5: "straight ahead"
+      gl_FragColor = vec4(col, 1.0);
+    }`,
+  side: THREE.BackSide, // we are INSIDE the sphere
+  depthWrite: false
+}));
+dome.renderOrder = -20;
+scene.add(dome);
+
+// Real objects (like the asteroids): these DO show parallax
+const rockMat = new THREE.MeshStandardMaterial({ color: 0x8a8076, flatShading: true });
+for (let i = 0; i &lt; 14; i++) {
+  const rock = new THREE.Mesh(new THREE.IcosahedronGeometry(0.6 + Math.random(), 1), rockMat);
+  rock.position.set((Math.random() - 0.5) * 30, (Math.random() - 0.5) * 10, (Math.random() - 0.5) * 30);
+  scene.add(rock);
+}
+scene.add(new THREE.AmbientLight(0x5577aa, 0.95), new THREE.DirectionalLight(0xfff5e0, 2.4));
+
+renderer.setAnimationLoop(() => {
+  controls.update();
+  if (FOLLOW) dome.position.copy(camera.position); // what game.js does every frame
+  renderer.render(scene, camera);
+});
+</textarea></div>
+<aside class="callout try"><p class="label">Try it</p><p>With <code>FOLLOW = false</code>, zoom out and orbit. The grid cells near you stretch and shift: the dome has become an ordinary ball. Also look behind the yellow "forward" line for a bright vertical seam. That is where <code>u</code> wraps from 1 back to 0, which confuses the <code>fwidth</code> anti-aliasing. The game's shader has the same wrap, but it samples a texture that tiles horizontally (<code>RepeatWrapping</code>), so no seam shows.</p></aside>
+
+<h2 id="equirectangular-mapping-direction-texture-coordinate">Equirectangular mapping: direction → texture coordinate</h2>
+<p>A texture is a flat rectangle, but the sky is a sphere. To draw a picture on a sphere you need a rule that turns each <em>direction</em> you can look in into a <em>(u, v)</em> position on the image (<a class="term" href="glossary.html#uv-mapping">UV mapping</a>). The game uses the oldest map projection there is: <b>equirectangular</b>, where longitude becomes x and latitude becomes y, like a classic world map.</p>
+<figure class="codeblock" data-lang="js"><figcaption><span class="path">src/models.js</span><span class="range">lines 1067–1071</span><span class="ctitle">The shared GLSL helper</span><span class="spacer"></span><a class="ext" href="vscode://file/C:/Code/star-wars-starfighter/src/models.js:1067" title="Open this line in VS Code">VS Code</a><a class="ext" href="https://github.com/accessallow/star-wars-starfighter/blob/ea323e534766815bc2049c1e3c563c58619fc650/src/models.js#L1067-L1071" target="_blank" rel="noopener" title="View on GitHub at the course commit">GitHub</a><button class="copy" type="button">Copy</button></figcaption><pre><code><span class="line" data-file="src/models.js" data-n="1067"><span class="ln">1067</span><span class="src"><span class="tk-k">const</span> <span class="tk-t">EQUIRECT_UV_GLSL</span> = <span class="tk-s">`</span></span></span><span class="line" data-file="src/models.js" data-n="1068"><span class="ln">1068</span><span class="src"><span class="tk-s">  vec2 equirectUv(float az, float el) {</span></span></span><span class="line" data-file="src/models.js" data-n="1069"><span class="ln">1069</span><span class="src"><span class="tk-s">    return vec2(fract(0.5 + az / 6.28318530718), clamp(0.5 + el / 3.14159265359, 0.002, 0.998));</span></span></span><span class="line" data-file="src/models.js" data-n="1070"><span class="ln">1070</span><span class="src"><span class="tk-s">  }</span></span></span><span class="line" data-file="src/models.js" data-n="1071"><span class="ln">1071</span><span class="src"><span class="tk-s">`</span>;</span></span></code></pre></figure>
+<p>The two angles come from the normalised direction <code>dir</code>:</p>
+<ul>
+  <li><b>Azimuth</b> <code>az = atan(dir.x, -dir.z)</code>: the compass heading, from −π to +π. Note the <code>-dir.z</code>: azimuth 0 means "looking down −Z", the game's forward direction, so it lands in the middle of the image (<code>u = 0.5</code>).</li>
+  <li><b>Elevation</b> <code>el = asin(dir.y)</code>: how far up or down, from −π/2 (straight down) to +π/2 (straight up).</li>
+  <li><code>u = fract(0.5 + az / 2π)</code> wraps around once; <code>v = 0.5 + el / π</code> runs from bottom to top. The <code>clamp(…, 0.002, 0.998)</code> keeps texture filtering from bleeding across the poles.</li>
+</ul>
+<p>The painted backdrop is <em>not</em> a full 360° panorama. It's a 16:9 picture covering about 105° × 59° straight ahead (<code>uSpanAz = 1.84</code> radians wide). The shader stretches the angles to fit that window and fades the edges with <code>smoothstep</code>. Play with the mapping here: drag the sliders or click on the map.</p>
+
+<div class="viz" id="sky-uv-viz">
+  <canvas width="800" height="300"></canvas>
+  <div class="controls">
+    <label>Azimuth <input type="range" data-k="az" min="-180" max="180" step="1" value="25"><output>25°</output></label>
+    <label>Elevation <input type="range" data-k="el" min="-90" max="90" step="1" value="12"><output>12°</output></label>
+    <label>uSpanAz <input type="range" data-k="span" min="0.5" max="3.2" step="0.01" value="1.84"><output>1.84</output></label>
+    <label>Edge <input type="range" data-k="edge" min="0.02" max="0.3" step="0.01" value="0.06"><output>0.06</output></label>
+    <button type="button">Sweep</button>
+  </div>
+</div>
+<script>(function(){
+  const root = document.getElementById('sky-uv-viz');
+  const c = root.querySelector('canvas'); const ctx = c.getContext('2d');
+  const col = (v) => Academy.css(v);
+  const st = { az: 25, el: 12, span: 1.84, edge: 0.06 };
+  let sweeping = false;
+  root.querySelectorAll('input').forEach((inp) => inp.addEventListener('input', () => {
+    st[inp.dataset.k] = parseFloat(inp.value); sweeping = false; sync();
+  }));
+  function sync() {
+    root.querySelectorAll('input').forEach((inp) => {
+      const k = inp.dataset.k, v = st[k];
+      inp.value = v;
+      inp.nextElementSibling.textContent = (k === 'az' || k === 'el') ? Math.round(v) + '°' : v.toFixed(2);
+    });
+  }
+  root.querySelector('button').addEventListener('click', () => { sweeping = !sweeping; });
+  const MX = 285, MY = 22, MW = 500, MH = 250; // equirect map rectangle (2:1)
+  c.addEventListener('click', (e) => {
+    const r = c.getBoundingClientRect();
+    const x = (e.clientX - r.left) * c.width / r.width, y = (e.clientY - r.top) * c.height / r.height;
+    if (x < MX || x > MX + MW || y < MY || y > MY + MH) return;
+    st.az = Math.round(((x - MX) / MW - 0.5) * 360); st.el = Math.round((0.5 - (y - MY) / MH) * 180);
+    sweeping = false; sync();
+  });
+  const sstep = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+  const maskAt = (a, b, e) => sstep(0, e, a) * (1 - sstep(1 - e, 1, a)) * sstep(0, e, b) * (1 - sstep(1 - e, 1, b));
+  function frame() {
+    if (sweeping) { st.az += 0.6; if (st.az > 180) st.az -= 360; sync(); }
+    const text = col('--text'), muted = col('--muted'), border = col('--border'), acc = col('--accent'), acc2 = col('--accent-2'), panel = col('--panel-2');
+    ctx.clearRect(0, 0, c.width, c.height);
+    ctx.font = '12px system-ui, sans-serif';
+    const az = st.az * Math.PI / 180, el = st.el * Math.PI / 180;
+    // left: top-down compass (azimuth)
+    const cx = 130, cy = 96, R = 66;
+    ctx.strokeStyle = border; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(cx, cy, R, 0, Math.PI * 2); ctx.stroke();
+    ctx.fillStyle = muted; ctx.textAlign = 'center';
+    ctx.fillText('forward (−Z)', cx, cy - R - 6); ctx.fillText('behind (+Z)', cx, cy + R + 14);
+    ctx.fillText('+X', cx + R + 14, cy + 4); ctx.fillText('−X', cx - R - 14, cy + 4);
+    ctx.fillStyle = acc2; ctx.globalAlpha = 0.18; ctx.beginPath(); ctx.moveTo(cx, cy);
+    ctx.arc(cx, cy, R, -Math.PI / 2 - st.span / 2, -Math.PI / 2 + st.span / 2); ctx.closePath(); ctx.fill(); ctx.globalAlpha = 1;
+    const len = R * Math.max(0.15, Math.cos(el));
+    ctx.strokeStyle = acc; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(cx, cy);
+    ctx.lineTo(cx + Math.sin(az) * len, cy - Math.cos(az) * len); ctx.stroke();
+    // readout (same maths as the shader)
+    const dir = [Math.cos(el) * Math.sin(az), Math.sin(el), -Math.cos(el) * Math.cos(az)];
+    const u = ((0.5 + az / (2 * Math.PI)) % 1 + 1) % 1, v = Math.min(0.998, Math.max(0.002, 0.5 + el / Math.PI));
+    const spanEl = st.span * 9 / 16;
+    const bu = 0.5 + az / st.span, bv = 0.5 + el / spanEl;
+    const mask = maskAt(bu, bv, st.edge);
+    ctx.textAlign = 'left'; ctx.fillStyle = text;
+    ['dir = (' + dir.map((n) => n.toFixed(2)).join(', ') + ')', 'equirect u = ' + u.toFixed(3) + ', v = ' + v.toFixed(3),
+      'backdrop uv = (' + bu.toFixed(2) + ', ' + bv.toFixed(2) + ')', 'painting mask = ' + mask.toFixed(2)]
+      .forEach((l, i) => ctx.fillText(l, 12, 210 + i * 18));
+    // right: equirect map
+    ctx.fillStyle = panel; ctx.fillRect(MX, MY, MW, MH);
+    ctx.strokeStyle = border; ctx.lineWidth = 1;
+    for (let k = 0; k <= 12; k++) { const x = MX + k * MW / 12; ctx.beginPath(); ctx.moveTo(x, MY); ctx.lineTo(x, MY + MH); ctx.stroke(); }
+    for (let k = 0; k <= 6; k++) { const y = MY + k * MH / 6; ctx.beginPath(); ctx.moveTo(MX, y); ctx.lineTo(MX + MW, y); ctx.stroke(); }
+    const ww = Math.min(MW, st.span / (2 * Math.PI) * MW), wh = Math.min(MH, spanEl / Math.PI * MH);
+    const wx = MX + MW / 2 - ww / 2, wy = MY + MH / 2 - wh / 2;
+    const N = 40;
+    ctx.fillStyle = acc2;
+    for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) {
+      ctx.globalAlpha = 0.45 * maskAt((i + 0.5) / N, (j + 0.5) / N, st.edge);
+      ctx.fillRect(wx + i * ww / N, wy + (N - 1 - j) * wh / N, ww / N + 0.5, wh / N + 0.5);
+    }
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = muted; ctx.textAlign = 'center';
+    ctx.fillText('u = 0 (behind)', MX + 45, MY + MH + 16); ctx.fillText('u = 0.5 (forward)', MX + MW / 2, MY + MH + 16); ctx.fillText('u = 1 (behind)', MX + MW - 45, MY + MH + 16);
+    ctx.fillText('v = 1 (straight up)', MX + MW / 2, MY - 6);
+    ctx.fillStyle = text; ctx.fillText('16:9 painting', MX + MW / 2, wy + wh / 2 + 4);
+    const px = MX + u * MW, py = MY + (1 - v) * MH;
+    ctx.fillStyle = acc; ctx.beginPath(); ctx.arc(px, py, 6, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = text; ctx.lineWidth = 1.5; ctx.stroke();
+    requestAnimationFrame(frame);
+  }
+  sync(); frame();
+})();</script>
+<p>The readout shows the same numbers the shader computes. The <b>equirect u, v</b> are used for the nebula and cloud noise, which cover the whole sphere. The <b>backdrop uv</b> is only meaningful inside the painted window, and the <b>painting mask</b> says how much of the painting shows there (0 outside, fading to 1 inside).</p>
+
+<h2 id="inside-the-backdrop-dome-shader">Inside the backdrop dome shader</h2>
+<p><code>createBackdropDome</code> (<a class="ref" href="vscode://file/C:/Code/star-wars-starfighter/src/models.js:1135" data-file="src/models.js" data-n="1135" title="Open src/models.js at line 1135 in VS Code (GitHub link: hover menu)" data-gh="https://github.com/accessallow/star-wars-starfighter/blob/ea323e534766815bc2049c1e3c563c58619fc650/src/models.js#L1135"><code>src/models.js:1135</code></a>) builds a 64 × 48 segment sphere with a <code>ShaderMaterial</code>, a material whose GPU code is written by hand in GLSL. It has 29 uniforms and three jobs: the painting, the atmospheric sky, and the nebula.</p>
+<figure class="codeblock" data-lang="js"><figcaption><span class="path">src/models.js</span><span class="range">lines 1232–1265</span><span class="ctitle">Part 1: where is the painting, and how much of it shows?</span><span class="spacer"></span><a class="ext" href="vscode://file/C:/Code/star-wars-starfighter/src/models.js:1232" title="Open this line in VS Code">VS Code</a><a class="ext" href="https://github.com/accessallow/star-wars-starfighter/blob/ea323e534766815bc2049c1e3c563c58619fc650/src/models.js#L1232-L1265" target="_blank" rel="noopener" title="View on GitHub at the course commit">GitHub</a><button class="copy" type="button">Copy</button></figcaption><pre><code><span class="line" data-file="src/models.js" data-n="1232"><span class="ln">1232</span><span class="src"><span class="tk-k">void</span> <span class="tk-f">main</span>() {</span></span><span class="line" data-file="src/models.js" data-n="1233"><span class="ln">1233</span><span class="src">  vec3 dir = <span class="tk-f">normalize</span>(vLocalDir);</span></span><span class="line" data-file="src/models.js" data-n="1234"><span class="ln">1234</span><span class="src">  float az = <span class="tk-f">atan</span>(dir.<span class="tk-p">x</span>, -dir.<span class="tk-p">z</span>);</span></span><span class="line" data-file="src/models.js" data-n="1235"><span class="ln">1235</span><span class="src">  float el = <span class="tk-f">asin</span>(<span class="tk-f">clamp</span>(dir.<span class="tk-p">y</span>, -<span class="tk-n">1.0</span>, <span class="tk-n">1.0</span>));</span></span><span class="line" data-file="src/models.js" data-n="1236"><span class="ln">1236</span><span class="src"> </span></span><span class="line" data-file="src/models.js" data-n="1237"><span class="ln">1237</span><span class="src">  <span class="tk-c">// Mode 0: 16:9 Feathered backdrop | Mode 1: 360 Cylindrical Panorama Wrap | Mode 2: Pure Procedural Sky</span></span></span><span class="line" data-file="src/models.js" data-n="1238"><span class="ln">1238</span><span class="src">  float spanAz = <span class="tk-f">max</span>(<span class="tk-n">0.5</span>, uSpanAz);</span></span><span class="line" data-file="src/models.js" data-n="1239"><span class="ln">1239</span><span class="src">  float spanEl = spanAz * (<span class="tk-n">9.0</span> / <span class="tk-n">16.0</span>);</span></span><span class="line hl" data-file="src/models.js" data-n="1240"><span class="ln">1240</span><span class="src">  vec2 uv = <span class="tk-f">vec2</span>(<span class="tk-n">0.5</span> + az / spanAz, <span class="tk-n">0.5</span> + el / spanEl);</span></span><span class="line" data-file="src/models.js" data-n="1241"><span class="ln">1241</span><span class="src"> </span></span><span class="line" data-file="src/models.js" data-n="1242"><span class="ln">1242</span><span class="src">  float edgeW = uEdgeW &gt;= <span class="tk-n">0.0</span> ? uEdgeW : <span class="tk-f">mix</span>(<span class="tk-n">0.06</span>, <span class="tk-n">0.17</span>, uAtmosphere);</span></span><span class="line" data-file="src/models.js" data-n="1243"><span class="ln">1243</span><span class="src">  float mask = <span class="tk-n">0.0</span>;</span></span><span class="line" data-file="src/models.js" data-n="1244"><span class="ln">1244</span><span class="src">  vec3 texCol = <span class="tk-f">vec3</span>(<span class="tk-n">0.0</span>);</span></span><span class="line" data-file="src/models.js" data-n="1245"><span class="ln">1245</span><span class="src"> </span></span><span class="line" data-file="src/models.js" data-n="1246"><span class="ln">1246</span><span class="src">  <span class="tk-k">if</span> (uRenderMode &gt; <span class="tk-n">1.5</span>) {</span></span><span class="line" data-file="src/models.js" data-n="1247"><span class="ln">1247</span><span class="src">    mask = <span class="tk-n">0.0</span>;</span></span><span class="line" data-file="src/models.js" data-n="1248"><span class="ln">1248</span><span class="src">  } <span class="tk-k">else</span> <span class="tk-k">if</span> (uRenderMode &gt; <span class="tk-n">0.5</span>) {</span></span><span class="line" data-file="src/models.js" data-n="1249"><span class="ln">1249</span><span class="src">    <span class="tk-c">// 360-degree seamless cylindrical wrap with soft zenith/nadir cap fade</span></span></span><span class="line" data-file="src/models.js" data-n="1250"><span class="ln">1250</span><span class="src">    float panoU = <span class="tk-f">fract</span>(<span class="tk-n">0.5</span> + az / <span class="tk-n">6.28318530718</span>);</span></span><span class="line" data-file="src/models.js" data-n="1251"><span class="ln">1251</span><span class="src">    float panoV = <span class="tk-f">clamp</span>(<span class="tk-n">0.5</span> + el / <span class="tk-n">1.57079632679</span>, <span class="tk-n">0.002</span>, <span class="tk-n">0.998</span>);</span></span><span class="line" data-file="src/models.js" data-n="1252"><span class="ln">1252</span><span class="src">    float vCap = <span class="tk-f">smoothstep</span>(<span class="tk-n">0.0</span>, <span class="tk-f">max</span>(<span class="tk-n">0.02</span>, edgeW * <span class="tk-n">0.55</span>), panoV) * (<span class="tk-n">1.0</span> - <span class="tk-f">smoothstep</span>(<span class="tk-n">1.0</span> - <span class="tk-f">max</span>(<span class="tk-n">0.02</span>, edgeW * <span class="tk-n">0.55</span>), <span class="tk-n">1.0</span>, panoV));</span></span><span class="line" data-file="src/models.js" data-n="1253"><span class="ln">1253</span><span class="src">    mask = vCap;</span></span><span class="line" data-file="src/models.js" data-n="1254"><span class="ln">1254</span><span class="src">    <span class="tk-k">if</span> (uHasMap &gt; <span class="tk-n">0.5</span> &amp;&amp; mask &gt; <span class="tk-n">0.001</span>) {</span></span><span class="line" data-file="src/models.js" data-n="1255"><span class="ln">1255</span><span class="src">      texCol = <span class="tk-f">texture2D</span>(uMap, <span class="tk-f">vec2</span>(panoU, panoV)).<span class="tk-p">rgb</span> * uBrightness;</span></span><span class="line" data-file="src/models.js" data-n="1256"><span class="ln">1256</span><span class="src">    }</span></span><span class="line" data-file="src/models.js" data-n="1257"><span class="ln">1257</span><span class="src">  } <span class="tk-k">else</span> {</span></span><span class="line" data-file="src/models.js" data-n="1258"><span class="ln">1258</span><span class="src">    float maskU = <span class="tk-f">smoothstep</span>(<span class="tk-n">0.0</span>, edgeW, uv.<span class="tk-p">x</span>) * (<span class="tk-n">1.0</span> - <span class="tk-f">smoothstep</span>(<span class="tk-n">1.0</span> - edgeW, <span class="tk-n">1.0</span>, uv.<span class="tk-p">x</span>));</span></span><span class="line" data-file="src/models.js" data-n="1259"><span class="ln">1259</span><span class="src">    float maskV = <span class="tk-f">smoothstep</span>(<span class="tk-n">0.0</span>, edgeW, uv.<span class="tk-p">y</span>) * (<span class="tk-n">1.0</span> - <span class="tk-f">smoothstep</span>(<span class="tk-n">1.0</span> - edgeW, <span class="tk-n">1.0</span>, uv.<span class="tk-p">y</span>));</span></span><span class="line hl" data-file="src/models.js" data-n="1260"><span class="ln">1260</span><span class="src">    mask = maskU * maskV;</span></span><span class="line" data-file="src/models.js" data-n="1261"><span class="ln">1261</span><span class="src">    <span class="tk-k">if</span> (uHasMap &gt; <span class="tk-n">0.5</span> &amp;&amp; mask &gt; <span class="tk-n">0.001</span>) {</span></span><span class="line" data-file="src/models.js" data-n="1262"><span class="ln">1262</span><span class="src">      vec2 safeUv = <span class="tk-f">clamp</span>(uv, <span class="tk-n">0.002</span>, <span class="tk-n">0.998</span>);</span></span><span class="line" data-file="src/models.js" data-n="1263"><span class="ln">1263</span><span class="src">      texCol = <span class="tk-f">texture2D</span>(uMap, safeUv).<span class="tk-p">rgb</span> * uBrightness;</span></span><span class="line" data-file="src/models.js" data-n="1264"><span class="ln">1264</span><span class="src">    }</span></span><span class="line" data-file="src/models.js" data-n="1265"><span class="ln">1265</span><span class="src">  }</span></span></code></pre></figure>
+<ol class="annot">
+  <li><span class="lnref" data-file="src/models.js" data-n="1234" title="src/models.js line 1234">L1234</span> <b>Direction → angles</b>, exactly as in the visualisation.</li>
+  <li><span class="lnref" data-file="src/models.js" data-n="1239" title="src/models.js line 1239">L1239</span> <b>A 16:9 window.</b> Vertical span = horizontal span × 9/16, matching the 1344 × 756 images.</li>
+  <li><span class="lnref" data-file="src/models.js" data-n="1240" title="src/models.js line 1240">L1240</span> <b>Angles → painting UV.</b> The centre of the picture sits at azimuth 0 of the dome. <code>applyTheme</code> rotates the dome to the ship's heading (<code>backdropDome.rotation.set(0, shipYaw, 0)</code>), so every new sector's painting appears dead ahead.</li>
+  <li><span class="lnref" data-file="src/models.js" data-n="1246" title="src/models.js line 1246">L1246</span> <b>Three render modes</b> (used by the World Simulator): 0 = feathered 16:9 painting (the game), 1 = wrap the image all the way round as a cylinder, 2 = no painting, pure procedural sky.</li>
+  <li><span class="lnref" data-file="src/models.js" data-n="1258" title="src/models.js line 1258">L1258</span> <b>Feathering.</b> <code>smoothstep</code> ramps from 0 to 1 across the outer <code>edgeW</code> of the picture on each side, so its border dissolves into the sky instead of showing a hard rectangle.</li>
+  <li><span class="lnref" data-file="src/models.js" data-n="1261" title="src/models.js line 1261">L1261</span> <b>Skip the texture read</b> where the painting is invisible, or while the image is still downloading (<code>uHasMap = 0</code>).</li>
+</ol>
+<figure class="codeblock" data-lang="js"><figcaption><span class="path">src/models.js</span><span class="range">lines 1267–1295</span><span class="ctitle">Part 2: blend with space or sky, tone-map, then add the nebula</span><span class="spacer"></span><a class="ext" href="vscode://file/C:/Code/star-wars-starfighter/src/models.js:1267" title="Open this line in VS Code">VS Code</a><a class="ext" href="https://github.com/accessallow/star-wars-starfighter/blob/ea323e534766815bc2049c1e3c563c58619fc650/src/models.js#L1267-L1295" target="_blank" rel="noopener" title="View on GitHub at the course commit">GitHub</a><button class="copy" type="button">Copy</button></figcaption><pre><code><span class="line" data-file="src/models.js" data-n="1267"><span class="ln">1267</span><span class="src">vec3 finalCol;</span></span><span class="line" data-file="src/models.js" data-n="1268"><span class="ln">1268</span><span class="src"><span class="tk-k">if</span> (uAtmosphere &gt; <span class="tk-n">0.5</span>) {</span></span><span class="line" data-file="src/models.js" data-n="1269"><span class="ln">1269</span><span class="src">  vec3 spaceVoid = <span class="tk-f">vec3</span>(<span class="tk-n">0.006</span>, <span class="tk-n">0.012</span>, <span class="tk-n">0.028</span>);</span></span><span class="line" data-file="src/models.js" data-n="1270"><span class="ln">1270</span><span class="src">  <span class="tk-k">if</span> (uFade &lt;= <span class="tk-n">0.001</span>) {</span></span><span class="line" data-file="src/models.js" data-n="1271"><span class="ln">1271</span><span class="src">    finalCol = spaceVoid;</span></span><span class="line" data-file="src/models.js" data-n="1272"><span class="ln">1272</span><span class="src">  } <span class="tk-k">else</span> <span class="tk-k">if</span> (mask &gt;= <span class="tk-n">0.999</span>) {</span></span><span class="line" data-file="src/models.js" data-n="1273"><span class="ln">1273</span><span class="src">    finalCol = <span class="tk-f">mix</span>(spaceVoid, texCol, uFade);</span></span><span class="line" data-file="src/models.js" data-n="1274"><span class="ln">1274</span><span class="src">  } <span class="tk-k">else</span> {</span></span><span class="line" data-file="src/models.js" data-n="1275"><span class="ln">1275</span><span class="src">    vec3 skyCol = <span class="tk-f">atmoSky</span>(dir, az, el) * uBrightness;</span></span><span class="line" data-file="src/models.js" data-n="1276"><span class="ln">1276</span><span class="src">    vec3 blendedSky = <span class="tk-f">mix</span>(skyCol, texCol, mask);</span></span><span class="line" data-file="src/models.js" data-n="1277"><span class="ln">1277</span><span class="src">    finalCol = <span class="tk-f">mix</span>(spaceVoid, blendedSky, uFade);</span></span><span class="line" data-file="src/models.js" data-n="1278"><span class="ln">1278</span><span class="src">  }</span></span><span class="line" data-file="src/models.js" data-n="1279"><span class="ln">1279</span><span class="src">} <span class="tk-k">else</span> {</span></span><span class="line" data-file="src/models.js" data-n="1280"><span class="ln">1280</span><span class="src">  finalCol = <span class="tk-f">mix</span>(uBgColor, <span class="tk-f">max</span>(uBgColor, texCol), mask * uFade);</span></span><span class="line" data-file="src/models.js" data-n="1281"><span class="ln">1281</span><span class="src">}</span></span><span class="line" data-file="src/models.js" data-n="1282"><span class="ln">1282</span><span class="src"> </span></span><span class="line" data-file="src/models.js" data-n="1283"><span class="ln">1283</span><span class="src">gl_FragColor = <span class="tk-f">vec4</span>(finalCol, <span class="tk-n">1.0</span>);</span></span><span class="line" data-file="src/models.js" data-n="1284"><span class="ln">1284</span><span class="src">#include &lt;tonemapping_fragment&gt;</span></span><span class="line" data-file="src/models.js" data-n="1285"><span class="ln">1285</span><span class="src">#include &lt;colorspace_fragment&gt;</span></span><span class="line" data-file="src/models.js" data-n="1286"><span class="ln">1286</span><span class="src"> </span></span><span class="line" data-file="src/models.js" data-n="1287"><span class="ln">1287</span><span class="src"><span class="tk-c">// Nebula, added in output space exactly as its own additive pass (SrcAlpha, One) did.</span></span></span><span class="line" data-file="src/models.js" data-n="1288"><span class="ln">1288</span><span class="src"><span class="tk-k">if</span> (uNebIntensity &gt; <span class="tk-n">0.001</span>) {</span></span><span class="line" data-file="src/models.js" data-n="1289"><span class="ln">1289</span><span class="src">  vec2 nebUv = <span class="tk-f">equirectUv</span>(az, el);</span></span><span class="line" data-file="src/models.js" data-n="1290"><span class="ln">1290</span><span class="src">  nebUv.<span class="tk-p">x</span> = <span class="tk-f">fract</span>(nebUv.<span class="tk-p">x</span> + uNebUOffset);</span></span><span class="line" data-file="src/models.js" data-n="1291"><span class="ln">1291</span><span class="src">  vec3 w = <span class="tk-f">texture2D</span>(uNebNoise, nebUv).<span class="tk-p">rgb</span>; <span class="tk-c">// R: A-&gt;B blend, G: colour C weight, B: cloud opacity</span></span></span><span class="line" data-file="src/models.js" data-n="1292"><span class="ln">1292</span><span class="src">  vec3 nebCol = <span class="tk-f">mix</span>(<span class="tk-f">mix</span>(uNebColorA, uNebColorB, w.<span class="tk-p">r</span>), uNebColorC, w.<span class="tk-p">g</span> * <span class="tk-n">0.65</span>);</span></span><span class="line" data-file="src/models.js" data-n="1293"><span class="ln">1293</span><span class="src">  float a = w.<span class="tk-p">b</span> * uNebIntensity * uHasNebNoise;</span></span><span class="line" data-file="src/models.js" data-n="1294"><span class="ln">1294</span><span class="src">  gl_FragColor.<span class="tk-p">rgb</span> += nebCol * (a * a);</span></span><span class="line" data-file="src/models.js" data-n="1295"><span class="ln">1295</span><span class="src">}</span></span></code></pre></figure>
+<ol class="annot">
+  <li><span class="lnref" data-file="src/models.js" data-n="1268" title="src/models.js line 1268">L1268</span> <b>Atmospheric sectors</b> blend the painting into the procedural sky gradient from <code>atmoSky()</code> (<a class="ref" href="vscode://file/C:/Code/star-wars-starfighter/src/models.js:1213" data-file="src/models.js" data-n="1213" title="Open src/models.js at line 1213 in VS Code (GitHub link: hover menu)" data-gh="https://github.com/accessallow/star-wars-starfighter/blob/ea323e534766815bc2049c1e3c563c58619fc650/src/models.js#L1213"><code>src/models.js:1213</code></a>). <b>Space sectors</b> blend it into the flat <code>uBgColor</code>. In both cases <code>uFade</code> (driven by hyperspace) fades everything towards the void.</li>
+  <li><span class="lnref" data-file="src/models.js" data-n="1284" title="src/models.js line 1284">L1284</span> <b>Three.js shader chunks.</b> <code>#include</code> pastes in Three's own code for tone mapping (ACES, set on the renderer) and colour-space conversion, so the dome's colours match the rest of the scene.</li>
+  <li><span class="lnref" data-file="src/models.js" data-n="1288" title="src/models.js line 1288">L1288</span> <b>The nebula</b> is read from a texture at the equirectangular UV and <em>added</em> on top, after tone mapping, because that's what its old separate additive pass looked like.</li>
+</ol>
+
+<h3 id="one-pass-instead-of-two-shared-uniforms">One pass instead of two: shared uniforms</h3>
+<p>The nebula used to be its own sphere (<code>createNebulaDome</code>), drawn additively over the backdrop. Two full-screen spheres mean every pixel of the screen gets shaded twice. On a weak integrated GPU, that is real work. Now the backdrop shader draws the nebula itself. The trick that keeps the old code working is <b>sharing uniform objects</b>:</p>
+<figure class="codeblock" data-lang="js"><figcaption><span class="path">src/models.js</span><span class="range">lines 1137–1150</span><span class="ctitle">The backdrop&#x27;s nebula uniforms ARE the nebula dome&#x27;s uniforms</span><span class="spacer"></span><a class="ext" href="vscode://file/C:/Code/star-wars-starfighter/src/models.js:1137" title="Open this line in VS Code">VS Code</a><a class="ext" href="https://github.com/accessallow/star-wars-starfighter/blob/ea323e534766815bc2049c1e3c563c58619fc650/src/models.js#L1137-L1150" target="_blank" rel="noopener" title="View on GitHub at the course commit">GitHub</a><button class="copy" type="button">Copy</button></figcaption><pre><code><span class="line" data-file="src/models.js" data-n="1137"><span class="ln">1137</span><span class="src"><span class="tk-k">const</span> neb = nebulaDome</span></span><span class="line" data-file="src/models.js" data-n="1138"><span class="ln">1138</span><span class="src">  ? nebulaDome.<span class="tk-p">material</span>.<span class="tk-p">uniforms</span></span></span><span class="line" data-file="src/models.js" data-n="1139"><span class="ln">1139</span><span class="src">  : { uColorA: { value: <span class="tk-k">new</span> <span class="tk-lib">THREE</span>.<span class="tk-p">Color</span>() }, uColorB: { value: <span class="tk-k">new</span> <span class="tk-lib">THREE</span>.<span class="tk-p">Color</span>() }, uColorC: { value: <span class="tk-k">new</span> <span class="tk-lib">THREE</span>.<span class="tk-p">Color</span>() }, uIntensity: { value: <span class="tk-n">0</span> }, uNoise: { value: <span class="tk-k">null</span> }, uHasNoise: { value: <span class="tk-n">0</span> } };</span></span><span class="line" data-file="src/models.js" data-n="1140"><span class="ln">1140</span><span class="src"><span class="tk-k">const</span> mat = <span class="tk-k">new</span> <span class="tk-lib">THREE</span>.<span class="tk-p">ShaderMaterial</span>({</span></span><span class="line" data-file="src/models.js" data-n="1141"><span class="ln">1141</span><span class="src">  uniforms: {</span></span><span class="line" data-file="src/models.js" data-n="1142"><span class="ln">1142</span><span class="src">    <span class="tk-c">// Nebula, shared with nebulaDome's material</span></span></span><span class="line hl" data-file="src/models.js" data-n="1143"><span class="ln">1143</span><span class="src">    uNebColorA: neb.<span class="tk-p">uColorA</span>,</span></span><span class="line" data-file="src/models.js" data-n="1144"><span class="ln">1144</span><span class="src">    uNebColorB: neb.<span class="tk-p">uColorB</span>,</span></span><span class="line" data-file="src/models.js" data-n="1145"><span class="ln">1145</span><span class="src">    uNebColorC: neb.<span class="tk-p">uColorC</span>,</span></span><span class="line" data-file="src/models.js" data-n="1146"><span class="ln">1146</span><span class="src">    uNebIntensity: neb.<span class="tk-p">uIntensity</span>,</span></span><span class="line" data-file="src/models.js" data-n="1147"><span class="ln">1147</span><span class="src">    uNebNoise: neb.<span class="tk-p">uNoise</span>,</span></span><span class="line" data-file="src/models.js" data-n="1148"><span class="ln">1148</span><span class="src">    uHasNebNoise: neb.<span class="tk-p">uHasNoise</span>,</span></span><span class="line" data-file="src/models.js" data-n="1149"><span class="ln">1149</span><span class="src">    uNebUOffset: { value: <span class="tk-n">0.5</span> },</span></span><span class="line" data-file="src/models.js" data-n="1150"><span class="ln">1150</span><span class="src">    uMap: { value: <span class="tk-k">null</span> },</span></span></code></pre></figure>
+<p>A uniform in Three.js is a little object <code>{ value: … }</code>. By putting the <em>same object</em> in both materials, any code that writes <code>nebulaDome.material.uniforms.uColorA.value</code> (such as <code>applyTheme</code>) automatically changes the backdrop's <code>uNebColorA</code>. The nebula dome is created but never added to the scene (<a class="ref" href="vscode://file/C:/Code/star-wars-starfighter/src/environment.js:424" data-file="src/environment.js" data-n="424" title="Open src/environment.js at line 424 in VS Code (GitHub link: hover menu)" data-gh="https://github.com/accessallow/star-wars-starfighter/blob/ea323e534766815bc2049c1e3c563c58619fc650/src/environment.js#L424"><code>src/environment.js:424</code></a>). It survives only as a handle for its uniforms and its rotation. The rotation is passed on in <code>onBeforeRender</code>, a hook Three.js calls just before drawing a mesh:</p>
+<figure class="codeblock" data-lang="js"><figcaption><span class="path">src/models.js</span><span class="range">lines 1304–1311</span><span class="spacer"></span><a class="ext" href="vscode://file/C:/Code/star-wars-starfighter/src/models.js:1304" title="Open this line in VS Code">VS Code</a><a class="ext" href="https://github.com/accessallow/star-wars-starfighter/blob/ea323e534766815bc2049c1e3c563c58619fc650/src/models.js#L1304-L1311" target="_blank" rel="noopener" title="View on GitHub at the course commit">GitHub</a><button class="copy" type="button">Copy</button></figcaption><pre><code><span class="line" data-file="src/models.js" data-n="1304"><span class="ln">1304</span><span class="src">mesh.<span class="tk-p">renderOrder</span> = -<span class="tk-n">20</span>;</span></span><span class="line" data-file="src/models.js" data-n="1305"><span class="ln">1305</span><span class="src"><span class="tk-k">if</span> (nebulaDome) {</span></span><span class="line" data-file="src/models.js" data-n="1306"><span class="ln">1306</span><span class="src">  <span class="tk-c">// The nebula keeps its own rotation (normally half a turn from the backdrop): azimuth offset in turns.</span></span></span><span class="line" data-file="src/models.js" data-n="1307"><span class="ln">1307</span><span class="src">  mesh.<span class="tk-p">onBeforeRender</span> = () =&gt; {</span></span><span class="line" data-file="src/models.js" data-n="1308"><span class="ln">1308</span><span class="src">    mat.<span class="tk-p">uniforms</span>.<span class="tk-p">uNebUOffset</span>.<span class="tk-p">value</span> = (nebulaDome.<span class="tk-p">rotation</span>.<span class="tk-p">y</span> - mesh.<span class="tk-p">rotation</span>.<span class="tk-p">y</span>) / <span class="tk-n">6.28318530718</span>;</span></span><span class="line" data-file="src/models.js" data-n="1309"><span class="ln">1309</span><span class="src">  };</span></span><span class="line" data-file="src/models.js" data-n="1310"><span class="ln">1310</span><span class="src">}</span></span><span class="line" data-file="src/models.js" data-n="1311"><span class="ln">1311</span><span class="src"><span class="tk-k">return</span> mesh;</span></span></code></pre></figure>
+
+<h2 id="pre-baked-noise-3-45-s-1-11-s-at-start-up">Pre-baked noise: 3.45 s → 1.11 s at start-up</h2>
+<p>Nebula clouds and horizon wisps need <b>noise</b>: smooth, natural-looking randomness. The classic GPU recipe is "fractal Brownian motion" (FBM): several layers of simplex noise added together, plus a "domain warp" (feeding noise into noise) for swirls. Originally the dome shaders computed this live for every pixel, every frame.</p>
+<p>The performance pass measured the cost: compiling those big noise shaders at start-up took <b>3.45 s</b> on an Intel Iris Xe laptop. But the noise only depends on <em>direction</em>, not on time, so it never changes. It can be computed once, offline, and saved as an image.</p>
+<ul>
+  <li><code>tools/bake-sky-noise.html</code> holds the original noise GLSL. Open it in a browser and it renders the noise into two equirectangular PNGs: <code>assets/sky/nebula-noise.png</code> (512 × 256; R = blend between colours A and B, G = weight of colour C, B = cloud opacity) and <code>assets/sky/atmo-noise.png</code> (1024 × 512; R = horizon wisps, G = aurora rays).</li>
+  <li>At run time the dome just reads them with <code>texture2D</code>. Start-up shader compile dropped to <b>1.11 s</b>, and the output matches the old renders within 2/255 per channel (from the commit message).</li>
+</ul>
+<figure class="codeblock" data-lang="js"><figcaption><span class="path">src/environment.js</span><span class="range">lines 316–344</span><span class="ctitle">Loading data textures carefully</span><span class="spacer"></span><a class="ext" href="vscode://file/C:/Code/star-wars-starfighter/src/environment.js:316" title="Open this line in VS Code">VS Code</a><a class="ext" href="https://github.com/accessallow/star-wars-starfighter/blob/ea323e534766815bc2049c1e3c563c58619fc650/src/environment.js#L316-L344" target="_blank" rel="noopener" title="View on GitHub at the course commit">GitHub</a><button class="copy" type="button">Copy</button></figcaption><pre><code><span class="line" data-file="src/environment.js" data-n="316"><span class="ln">316</span><span class="src"><span class="tk-k">function</span> <span class="tk-f">loadSkyNoiseTexture</span>(path) {</span></span><span class="line" data-file="src/environment.js" data-n="317"><span class="ln">317</span><span class="src">  <span class="tk-k">const</span> configure = (tex) =&gt; {</span></span><span class="line" data-file="src/environment.js" data-n="318"><span class="ln">318</span><span class="src">    tex.<span class="tk-p">colorSpace</span> = <span class="tk-lib">THREE</span>.<span class="tk-p">NoColorSpace</span>;</span></span><span class="line" data-file="src/environment.js" data-n="319"><span class="ln">319</span><span class="src">    tex.<span class="tk-p">wrapS</span> = <span class="tk-lib">THREE</span>.<span class="tk-p">RepeatWrapping</span>;</span></span><span class="line" data-file="src/environment.js" data-n="320"><span class="ln">320</span><span class="src">    tex.<span class="tk-p">wrapT</span> = <span class="tk-lib">THREE</span>.<span class="tk-p">ClampToEdgeWrapping</span>;</span></span><span class="line" data-file="src/environment.js" data-n="321"><span class="ln">321</span><span class="src">    tex.<span class="tk-p">minFilter</span> = <span class="tk-lib">THREE</span>.<span class="tk-p">LinearFilter</span>;</span></span><span class="line" data-file="src/environment.js" data-n="322"><span class="ln">322</span><span class="src">    tex.<span class="tk-p">magFilter</span> = <span class="tk-lib">THREE</span>.<span class="tk-p">LinearFilter</span>;</span></span><span class="line" data-file="src/environment.js" data-n="323"><span class="ln">323</span><span class="src">    tex.<span class="tk-p">generateMipmaps</span> = <span class="tk-k">false</span>;</span></span><span class="line" data-file="src/environment.js" data-n="324"><span class="ln">324</span><span class="src">    tex.<span class="tk-p">needsUpdate</span> = <span class="tk-k">true</span>;</span></span><span class="line" data-file="src/environment.js" data-n="325"><span class="ln">325</span><span class="src">    <span class="tk-k">return</span> tex;</span></span><span class="line" data-file="src/environment.js" data-n="326"><span class="ln">326</span><span class="src">  };</span></span><span class="line" data-file="src/environment.js" data-n="327"><span class="ln">327</span><span class="src">  <span class="tk-k">const</span> viaImage = () =&gt;</span></span><span class="line" data-file="src/environment.js" data-n="328"><span class="ln">328</span><span class="src">    <span class="tk-k">new</span> <span class="tk-t">Promise</span>((resolve) =&gt; {</span></span><span class="line" data-file="src/environment.js" data-n="329"><span class="ln">329</span><span class="src">      <span class="tk-k">new</span> <span class="tk-lib">THREE</span>.<span class="tk-p">TextureLoader</span>().<span class="tk-p">load</span>(path, (tex) =&gt; <span class="tk-f">resolve</span>(<span class="tk-f">configure</span>(tex)), <span class="tk-k">undefined</span>, () =&gt; <span class="tk-f">resolve</span>(<span class="tk-k">null</span>));</span></span><span class="line" data-file="src/environment.js" data-n="330"><span class="ln">330</span><span class="src">    });</span></span><span class="line" data-file="src/environment.js" data-n="331"><span class="ln">331</span><span class="src">  <span class="tk-k">if</span> (<span class="tk-k">typeof</span> createImageBitmap !== <span class="tk-s">'function'</span>) <span class="tk-k">return</span> <span class="tk-f">viaImage</span>();</span></span><span class="line" data-file="src/environment.js" data-n="332"><span class="ln">332</span><span class="src">  <span class="tk-k">return</span> <span class="tk-f">fetch</span>(path)</span></span><span class="line" data-file="src/environment.js" data-n="333"><span class="ln">333</span><span class="src">    .<span class="tk-p">then</span>((res) =&gt; {</span></span><span class="line" data-file="src/environment.js" data-n="334"><span class="ln">334</span><span class="src">      <span class="tk-k">if</span> (!res.<span class="tk-p">ok</span>) <span class="tk-k">throw</span> <span class="tk-k">new</span> <span class="tk-t">Error</span>(<span class="tk-s">`HTTP ${res.status}`</span>);</span></span><span class="line" data-file="src/environment.js" data-n="335"><span class="ln">335</span><span class="src">      <span class="tk-k">return</span> res.<span class="tk-p">blob</span>();</span></span><span class="line" data-file="src/environment.js" data-n="336"><span class="ln">336</span><span class="src">    })</span></span><span class="line" data-file="src/environment.js" data-n="337"><span class="ln">337</span><span class="src">    .<span class="tk-p">then</span>((blob) =&gt; <span class="tk-f">createImageBitmap</span>(blob, { imageOrientation: <span class="tk-s">'flipY'</span>, colorSpaceConversion: <span class="tk-s">'none'</span>, premultiplyAlpha: <span class="tk-s">'none'</span> }))</span></span><span class="line" data-file="src/environment.js" data-n="338"><span class="ln">338</span><span class="src">    .<span class="tk-p">then</span>((bitmap) =&gt; {</span></span><span class="line" data-file="src/environment.js" data-n="339"><span class="ln">339</span><span class="src">      <span class="tk-k">const</span> tex = <span class="tk-k">new</span> <span class="tk-lib">THREE</span>.<span class="tk-p">Texture</span>(bitmap);</span></span><span class="line" data-file="src/environment.js" data-n="340"><span class="ln">340</span><span class="src">      tex.<span class="tk-p">flipY</span> = <span class="tk-k">false</span>; <span class="tk-c">// already flipped by createImageBitmap</span></span></span><span class="line" data-file="src/environment.js" data-n="341"><span class="ln">341</span><span class="src">      <span class="tk-k">return</span> <span class="tk-f">configure</span>(tex);</span></span><span class="line" data-file="src/environment.js" data-n="342"><span class="ln">342</span><span class="src">    })</span></span><span class="line" data-file="src/environment.js" data-n="343"><span class="ln">343</span><span class="src">    .<span class="tk-k">catch</span>(viaImage);</span></span><span class="line" data-file="src/environment.js" data-n="344"><span class="ln">344</span><span class="src">}</span></span></code></pre></figure>
+<ol class="annot">
+  <li><span class="lnref" data-file="src/environment.js" data-n="318" title="src/environment.js line 318">L318</span> <b>"This is data, not colour."</b> Normal images are sRGB and get converted to linear light when sampled. That would bend the noise values, so it's switched off.</li>
+  <li><span class="lnref" data-file="src/environment.js" data-n="319" title="src/environment.js line 319">L319</span> <b>Wrap horizontally</b> (azimuth goes all the way round) but clamp vertically (the poles).</li>
+  <li><span class="lnref" data-file="src/environment.js" data-n="323" title="src/environment.js line 323">L323</span> <b>No <a class="term" href="glossary.html#mipmaps">mipmaps</a>.</b> The sky is never seen tiny and far away, so the smaller copies would just waste memory.</li>
+  <li><span class="lnref" data-file="src/environment.js" data-n="337" title="src/environment.js line 337">L337</span> <b>Decode off the main thread</b> with <code>createImageBitmap</code>, flipped vertically (WebGL textures start at the bottom row), with no colour or alpha tampering. The <code>TextureLoader</code> fallback covers browsers without it.</li>
+</ol>
+<aside class="callout key"><p class="label">Key idea</p><p>Until the PNGs arrive, <code>uHasNoise</code> / <code>uHasAtmoNoise</code> are 0, so the nebula is simply hidden and the atmospheric sky shows its plain gradient. The game never waits for decoration to load.</p></aside>
+
+<h2 id="backdrop-images-streaming-and-gpu-memory">Backdrop images: streaming and GPU memory</h2>
+<p>Each painted backdrop is a 1344 × 756 JPEG, small on disk. But GPUs don't store JPEGs. Once uploaded, a texture is raw pixels:</p>
+<figure class="codeblock snippet" data-lang="js"><figcaption><span class="ctitle">Texture memory, back-of-the-envelope</span><span class="spacer"></span><button class="copy" type="button">Copy</button></figcaption><pre><code><span class="line"><span class="src"><span class="tk-n">1344</span> × <span class="tk-n">756</span> pixels × <span class="tk-n">4</span> bytes (<span class="tk-t">RGBA</span>)   ≈ <span class="tk-n">4.06</span> <span class="tk-t">MB</span></span></span><span class="line"><span class="src">+ mipmaps (smaller copies: +<span class="tk-n">1</span>/<span class="tk-n">3</span>)     ≈ <span class="tk-n">5.4</span> <span class="tk-t">MB</span> per backdrop on the <span class="tk-t">GPU</span></span></span><span class="line"><span class="src">× <span class="tk-n">18</span> sectors                         ≈ <span class="tk-n">97</span> <span class="tk-t">MB</span> <span class="tk-k">if</span> every backdrop stayed resident</span></span></code></pre></figure>
+<p>97 MB of video memory for pictures you mostly aren't looking at is a lot on a laptop that shares memory with the CPU. So the code keeps only two backdrops resident on the GPU, the current one and the queued next one, and a small RAM cache of decoded images. This is called managing <a class="term" href="glossary.html#texture-residency">texture residency</a>.</p>
+<figure class="codeblock" data-lang="js"><figcaption><span class="path">src/environment.js</span><span class="range">lines 582–588</span><span class="ctitle">The budget</span><span class="spacer"></span><a class="ext" href="vscode://file/C:/Code/star-wars-starfighter/src/environment.js:582" title="Open this line in VS Code">VS Code</a><a class="ext" href="https://github.com/accessallow/star-wars-starfighter/blob/ea323e534766815bc2049c1e3c563c58619fc650/src/environment.js#L582-L588" target="_blank" rel="noopener" title="View on GitHub at the course commit">GitHub</a><button class="copy" type="button">Copy</button></figcaption><pre><code><span class="line" data-file="src/environment.js" data-n="582"><span class="ln">582</span><span class="src"><span class="tk-c">// Textures that currently hold GPU memory. Only the active backdrop and the queued next one</span></span></span><span class="line" data-file="src/environment.js" data-n="583"><span class="ln">583</span><span class="src"><span class="tk-c">// are kept resident (~5.4 MB each); everything else is released (~97 MB when all 18 were resident).</span></span></span><span class="line" data-file="src/environment.js" data-n="584"><span class="ln">584</span><span class="src"><span class="tk-k">const</span> gpuResident = <span class="tk-k">new</span> <span class="tk-t">Set</span>();</span></span><span class="line" data-file="src/environment.js" data-n="585"><span class="ln">585</span><span class="src"><span class="tk-c">// Decoded backdrops kept in RAM (~4 MB each as ImageBitmaps), least recently used evicted first.</span></span></span><span class="line" data-file="src/environment.js" data-n="586"><span class="ln">586</span><span class="src"><span class="tk-c">// Current + queued + two recent ones, so flipping between sectors in the simulator stays instant.</span></span></span><span class="line" data-file="src/environment.js" data-n="587"><span class="ln">587</span><span class="src"><span class="tk-k">const</span> <span class="tk-t">MAX_DECODED_BACKDROPS</span> = <span class="tk-n">4</span>;</span></span><span class="line" data-file="src/environment.js" data-n="588"><span class="ln">588</span><span class="src"> </span></span></code></pre></figure>
+<figure class="codeblock" data-lang="js"><figcaption><span class="path">src/environment.js</span><span class="range">lines 678–700</span><span class="spacer"></span><a class="ext" href="vscode://file/C:/Code/star-wars-starfighter/src/environment.js:678" title="Open this line in VS Code">VS Code</a><a class="ext" href="https://github.com/accessallow/star-wars-starfighter/blob/ea323e534766815bc2049c1e3c563c58619fc650/src/environment.js#L678-L700" target="_blank" rel="noopener" title="View on GitHub at the course commit">GitHub</a><button class="copy" type="button">Copy</button></figcaption><pre><code><span class="line" data-file="src/environment.js" data-n="678"><span class="ln">678</span><span class="src"><span class="tk-k">function</span> <span class="tk-f">trimBackdropGpu</span>() {</span></span><span class="line" data-file="src/environment.js" data-n="679"><span class="ln">679</span><span class="src">  <span class="tk-k">const</span> current = backdropDome.<span class="tk-p">material</span>.<span class="tk-p">uniforms</span>.<span class="tk-p">uMap</span>.<span class="tk-p">value</span>;</span></span><span class="line" data-file="src/environment.js" data-n="680"><span class="ln">680</span><span class="src">  <span class="tk-k">const</span> queuedPath = queuedThemeIdx &gt;= <span class="tk-n">0</span> ? <span class="tk-t">SECTOR_THEMES</span>[queuedThemeIdx].<span class="tk-p">image</span> : <span class="tk-k">null</span>;</span></span><span class="line" data-file="src/environment.js" data-n="681"><span class="ln">681</span><span class="src">  <span class="tk-k">for</span> (<span class="tk-k">const</span> [path, tex] <span class="tk-k">of</span> resolvedTextures) {</span></span><span class="line" data-file="src/environment.js" data-n="682"><span class="ln">682</span><span class="src">    <span class="tk-k">if</span> (tex === current || path === queuedPath) <span class="tk-k">continue</span>;</span></span><span class="line" data-file="src/environment.js" data-n="683"><span class="ln">683</span><span class="src">    <span class="tk-k">if</span> (gpuResident.<span class="tk-p">has</span>(tex)) {</span></span><span class="line" data-file="src/environment.js" data-n="684"><span class="ln">684</span><span class="src">      tex.<span class="tk-p">dispose</span>(); <span class="tk-c">// GPU memory only; the decoded image stays cached for a later re-upload</span></span></span><span class="line" data-file="src/environment.js" data-n="685"><span class="ln">685</span><span class="src">      gpuResident.<span class="tk-k">delete</span>(tex);</span></span><span class="line" data-file="src/environment.js" data-n="686"><span class="ln">686</span><span class="src">    }</span></span><span class="line" data-file="src/environment.js" data-n="687"><span class="ln">687</span><span class="src">  }</span></span><span class="line" data-file="src/environment.js" data-n="688"><span class="ln">688</span><span class="src">  <span class="tk-k">if</span> (current) gpuResident.<span class="tk-p">add</span>(current);</span></span><span class="line" data-file="src/environment.js" data-n="689"><span class="ln">689</span><span class="src"> </span></span><span class="line hl" data-file="src/environment.js" data-n="690"><span class="ln">690</span><span class="src">  <span class="tk-k">let</span> excess = resolvedTextures.<span class="tk-p">size</span> - <span class="tk-t">MAX_DECODED_BACKDROPS</span>;</span></span><span class="line" data-file="src/environment.js" data-n="691"><span class="ln">691</span><span class="src">  <span class="tk-k">for</span> (<span class="tk-k">const</span> [path, tex] <span class="tk-k">of</span> resolvedTextures) {</span></span><span class="line" data-file="src/environment.js" data-n="692"><span class="ln">692</span><span class="src">    <span class="tk-k">if</span> (excess &lt;= <span class="tk-n">0</span>) <span class="tk-k">break</span>;</span></span><span class="line" data-file="src/environment.js" data-n="693"><span class="ln">693</span><span class="src">    <span class="tk-k">if</span> (tex === current || path === queuedPath) <span class="tk-k">continue</span>;</span></span><span class="line" data-file="src/environment.js" data-n="694"><span class="ln">694</span><span class="src">    tex.<span class="tk-p">dispose</span>();</span></span><span class="line" data-file="src/environment.js" data-n="695"><span class="ln">695</span><span class="src">    <span class="tk-k">if</span> (tex.<span class="tk-p">image</span> &amp;&amp; <span class="tk-k">typeof</span> tex.<span class="tk-p">image</span>.<span class="tk-p">close</span> === <span class="tk-s">'function'</span>) tex.<span class="tk-p">image</span>.<span class="tk-p">close</span>();</span></span><span class="line" data-file="src/environment.js" data-n="696"><span class="ln">696</span><span class="src">    resolvedTextures.<span class="tk-k">delete</span>(path);</span></span><span class="line" data-file="src/environment.js" data-n="697"><span class="ln">697</span><span class="src">    texCache.<span class="tk-k">delete</span>(path);</span></span><span class="line" data-file="src/environment.js" data-n="698"><span class="ln">698</span><span class="src">    excess -= <span class="tk-n">1</span>;</span></span><span class="line" data-file="src/environment.js" data-n="699"><span class="ln">699</span><span class="src">  }</span></span><span class="line" data-file="src/environment.js" data-n="700"><span class="ln">700</span><span class="src">}</span></span></code></pre></figure>
+<ol class="annot">
+  <li><span class="lnref" data-file="src/environment.js" data-n="681" title="src/environment.js line 681">L681</span> <b>First loop: free GPU copies</b> of every backdrop that is neither on screen nor queued. <code>tex.dispose()</code> frees only the GPU side. The decoded image stays in RAM, so re-uploading later is quick.</li>
+  <li><span class="lnref" data-file="src/environment.js" data-n="690" title="src/environment.js line 690">L690</span> <b>Second loop: an <a class="term" href="glossary.html#lru-cache">LRU cache</a>.</b> Keep at most 4 decoded images in RAM. Evict the <em>least recently used</em> first and <code>close()</code> the <code>ImageBitmap</code> to release its memory. An evicted sector is simply re-fetched (from the browser's HTTP cache) if it comes up again.</li>
+</ol>
+<p>How does a <code>Map</code> know what was "least recently used"? A JavaScript <code>Map</code> remembers insertion order, and <code>touchBackdrop</code> moves an entry to the end by deleting and re-inserting it (<a class="ref" href="vscode://file/C:/Code/star-wars-starfighter/src/environment.js:703" data-file="src/environment.js" data-n="703" title="Open src/environment.js at line 703 in VS Code (GitHub link: hover menu)" data-gh="https://github.com/accessallow/star-wars-starfighter/blob/ea323e534766815bc2049c1e3c563c58619fc650/src/environment.js#L703"><code>src/environment.js:703</code></a>). Iterating from the front therefore visits the oldest entries first: a full LRU cache in five lines.</p>
+<p>Uploading a 5 MB texture can itself cause a <a class="term" href="glossary.html#hitch">hitch</a>, so it's done at a calm moment. When the post-wave hyperspace sequence starts (no combat), the game uploads the next sector's image ahead of time:</p>
+<figure class="codeblock" data-lang="js"><figcaption><span class="path">src/environment.js</span><span class="range">lines 716–724</span><span class="spacer"></span><a class="ext" href="vscode://file/C:/Code/star-wars-starfighter/src/environment.js:716" title="Open this line in VS Code">VS Code</a><a class="ext" href="https://github.com/accessallow/star-wars-starfighter/blob/ea323e534766815bc2049c1e3c563c58619fc650/src/environment.js#L716-L724" target="_blank" rel="noopener" title="View on GitHub at the course commit">GitHub</a><button class="copy" type="button">Copy</button></figcaption><pre><code><span class="line" data-file="src/environment.js" data-n="716"><span class="ln">716</span><span class="src"><span class="tk-k">function</span> <span class="tk-f">prepareQueuedBackdrop</span>() {</span></span><span class="line" data-file="src/environment.js" data-n="717"><span class="ln">717</span><span class="src">  <span class="tk-k">if</span> (queuedThemeIdx &lt; <span class="tk-n">0</span>) <span class="tk-k">return</span>;</span></span><span class="line" data-file="src/environment.js" data-n="718"><span class="ln">718</span><span class="src">  <span class="tk-k">const</span> path = <span class="tk-t">SECTOR_THEMES</span>[queuedThemeIdx].<span class="tk-p">image</span>;</span></span><span class="line" data-file="src/environment.js" data-n="719"><span class="ln">719</span><span class="src">  <span class="tk-k">const</span> tex = resolvedTextures.<span class="tk-k">get</span>(path);</span></span><span class="line" data-file="src/environment.js" data-n="720"><span class="ln">720</span><span class="src">  <span class="tk-k">if</span> (tex &amp;&amp; renderer &amp;&amp; <span class="tk-k">typeof</span> renderer.<span class="tk-p">initTexture</span> === <span class="tk-s">'function'</span> &amp;&amp; !gpuResident.<span class="tk-p">has</span>(tex)) {</span></span><span class="line" data-file="src/environment.js" data-n="721"><span class="ln">721</span><span class="src">    renderer.<span class="tk-p">initTexture</span>(tex);</span></span><span class="line" data-file="src/environment.js" data-n="722"><span class="ln">722</span><span class="src">    gpuResident.<span class="tk-p">add</span>(tex);</span></span><span class="line" data-file="src/environment.js" data-n="723"><span class="ln">723</span><span class="src">  }</span></span><span class="line" data-file="src/environment.js" data-n="724"><span class="ln">724</span><span class="src">}</span></span></code></pre></figure>
+<figure class="codeblock" data-lang="js"><figcaption><span class="path">src/game.js</span><span class="range">lines 1476–1477</span><span class="spacer"></span><a class="ext" href="vscode://file/C:/Code/star-wars-starfighter/src/game.js:1476" title="Open this line in VS Code">VS Code</a><a class="ext" href="https://github.com/accessallow/star-wars-starfighter/blob/ea323e534766815bc2049c1e3c563c58619fc650/src/game.js#L1476-L1477" target="_blank" rel="noopener" title="View on GitHub at the course commit">GitHub</a><button class="copy" type="button">Copy</button></figcaption><pre><code><span class="line" data-file="src/game.js" data-n="1476"><span class="ln">1476</span><span class="src"><span class="tk-c">// Upload the next sector's backdrop now (no combat) so the mid-warp sector swap never stalls</span></span></span><span class="line" data-file="src/game.js" data-n="1477"><span class="ln">1477</span><span class="src"><span class="tk-k">if</span> (<span class="tk-k">this</span>.<span class="tk-p">env</span>.<span class="tk-p">prepareQueuedBackdrop</span>) <span class="tk-k">this</span>.<span class="tk-p">env</span>.<span class="tk-p">prepareQueuedBackdrop</span>();</span></span></code></pre></figure>
+<p><code>renderer.initTexture(tex)</code> asks Three.js to upload a texture <em>now</em> instead of on the first frame it's drawn. The images themselves are decoded with <code>fetch</code> + <code>createImageBitmap(…, { imageOrientation: 'flipY' })</code> (<a class="ref" href="vscode://file/C:/Code/star-wars-starfighter/src/environment.js:602" data-file="src/environment.js" data-n="602" title="Open src/environment.js at line 602 in VS Code (GitHub link: hover menu)" data-gh="https://github.com/accessallow/star-wars-starfighter/blob/ea323e534766815bc2049c1e3c563c58619fc650/src/environment.js#L602"><code>src/environment.js:602</code></a>). As the code comment explains, letting Three.js flip an <code>&lt;img&gt;</code> during upload made Chrome redo the decode synchronously, ~30 ms on the Iris Xe, right on the first frame of play.</p>
+
+<h3 id="which-sector-comes-next-a-shuffle-bag">Which sector comes next: a shuffle bag</h3>
+<p>Picking a random sector each time with <code>Math.random()</code> would give repeats ("Kamino again?!") and leave some sectors unseen for ages. Instead the game uses a <a class="term" href="glossary.html#shuffle-bag">shuffle bag</a>: shuffle all 18 indices, deal them out one by one, reshuffle when empty.</p>
+<figure class="codeblock" data-lang="js"><figcaption><span class="path">src/environment.js</span><span class="range">lines 648–660</span><span class="spacer"></span><a class="ext" href="vscode://file/C:/Code/star-wars-starfighter/src/environment.js:648" title="Open this line in VS Code">VS Code</a><a class="ext" href="https://github.com/accessallow/star-wars-starfighter/blob/ea323e534766815bc2049c1e3c563c58619fc650/src/environment.js#L648-L660" target="_blank" rel="noopener" title="View on GitHub at the course commit">GitHub</a><button class="copy" type="button">Copy</button></figcaption><pre><code><span class="line" data-file="src/environment.js" data-n="648"><span class="ln">648</span><span class="src"><span class="tk-k">function</span> <span class="tk-f">refillPool</span>() {</span></span><span class="line" data-file="src/environment.js" data-n="649"><span class="ln">649</span><span class="src">  remainingPool = <span class="tk-t">SECTOR_THEMES</span>.<span class="tk-p">map</span>((_, idx) =&gt; idx);</span></span><span class="line" data-file="src/environment.js" data-n="650"><span class="ln">650</span><span class="src">  <span class="tk-k">for</span> (<span class="tk-k">let</span> i = remainingPool.<span class="tk-p">length</span> - <span class="tk-n">1</span>; i &gt; <span class="tk-n">0</span>; i--) {</span></span><span class="line" data-file="src/environment.js" data-n="651"><span class="ln">651</span><span class="src">    <span class="tk-k">const</span> j = <span class="tk-t">Math</span>.<span class="tk-p">floor</span>(<span class="tk-t">Math</span>.<span class="tk-p">random</span>() * (i + <span class="tk-n">1</span>));</span></span><span class="line" data-file="src/environment.js" data-n="652"><span class="ln">652</span><span class="src">    [remainingPool[i], remainingPool[j]] = [remainingPool[j], remainingPool[i]];</span></span><span class="line" data-file="src/environment.js" data-n="653"><span class="ln">653</span><span class="src">  }</span></span><span class="line" data-file="src/environment.js" data-n="654"><span class="ln">654</span><span class="src">  <span class="tk-c">// Never repeat the exact same sector back-to-back across reshuffles</span></span></span><span class="line" data-file="src/environment.js" data-n="655"><span class="ln">655</span><span class="src">  <span class="tk-k">if</span> (remainingPool.<span class="tk-p">length</span> &gt; <span class="tk-n">1</span> &amp;&amp; remainingPool[remainingPool.<span class="tk-p">length</span> - <span class="tk-n">1</span>] === lastThemeIdx) {</span></span><span class="line" data-file="src/environment.js" data-n="656"><span class="ln">656</span><span class="src">    <span class="tk-k">const</span> swapIdx = <span class="tk-t">Math</span>.<span class="tk-p">floor</span>(<span class="tk-t">Math</span>.<span class="tk-p">random</span>() * (remainingPool.<span class="tk-p">length</span> - <span class="tk-n">1</span>));</span></span><span class="line" data-file="src/environment.js" data-n="657"><span class="ln">657</span><span class="src">    <span class="tk-k">const</span> lastPos = remainingPool.<span class="tk-p">length</span> - <span class="tk-n">1</span>;</span></span><span class="line" data-file="src/environment.js" data-n="658"><span class="ln">658</span><span class="src">    [remainingPool[lastPos], remainingPool[swapIdx]] = [remainingPool[swapIdx], remainingPool[lastPos]];</span></span><span class="line" data-file="src/environment.js" data-n="659"><span class="ln">659</span><span class="src">  }</span></span><span class="line" data-file="src/environment.js" data-n="660"><span class="ln">660</span><span class="src">}</span></span></code></pre></figure>
+<ol class="annot">
+  <li><span class="lnref" data-file="src/environment.js" data-n="650" title="src/environment.js line 650">L650</span> <b>Fisher–Yates shuffle</b>: walk backwards and swap each element with a random earlier one (or itself). Every ordering is equally likely.</li>
+  <li><span class="lnref" data-file="src/environment.js" data-n="655" title="src/environment.js line 655">L655</span> <b>No back-to-back repeat across bags.</b> <code>drawRandomThemeIdx</code> takes from the <em>end</em> with <code>pop()</code>. If the first sector of the new bag equals the last one played, swap it with another.</li>
+</ol>
+<p>Because the bag is drawn one sector <em>ahead</em> (<code>queuedThemeIdx</code>), the next backdrop is already downloading while you fight in the current one. See <a class="ref" href="vscode://file/C:/Code/star-wars-starfighter/src/environment.js:841" data-file="src/environment.js" data-n="841" title="Open src/environment.js at line 841 in VS Code (GitHub link: hover menu)" data-gh="https://github.com/accessallow/star-wars-starfighter/blob/ea323e534766815bc2049c1e3c563c58619fc650/src/environment.js#L841"><code>src/environment.js:841</code></a>.</p>
+
+<h2 id="applytheme-switching-sectors-and-a-race-condition-guard">applyTheme: switching sectors (and a race-condition guard)</h2>
+<p><code>applyTheme</code> (<a class="ref" href="vscode://file/C:/Code/star-wars-starfighter/src/environment.js:726" data-file="src/environment.js" data-n="726" title="Open src/environment.js at line 726 in VS Code (GitHub link: hover menu)" data-gh="https://github.com/accessallow/star-wars-starfighter/blob/ea323e534766815bc2049c1e3c563c58619fc650/src/environment.js#L726"><code>src/environment.js:726</code></a>) copies a theme into the scene: background and fog colour, the sun and rim light colours, ~15 dome uniforms, the nebula colours, star opacity, galaxy visibility. Then it scatters the asteroids <em>outside</em> the forward corridor so you don't spawn facing a rock. The most instructive part is how it installs the backdrop texture:</p>
+<figure class="codeblock" data-lang="js"><figcaption><span class="path">src/environment.js</span><span class="range">lines 778–791</span><span class="ctitle">Ignoring stale downloads</span><span class="spacer"></span><a class="ext" href="vscode://file/C:/Code/star-wars-starfighter/src/environment.js:778" title="Open this line in VS Code">VS Code</a><a class="ext" href="https://github.com/accessallow/star-wars-starfighter/blob/ea323e534766815bc2049c1e3c563c58619fc650/src/environment.js#L778-L791" target="_blank" rel="noopener" title="View on GitHub at the course commit">GitHub</a><button class="copy" type="button">Copy</button></figcaption><pre><code><span class="line" data-file="src/environment.js" data-n="778"><span class="ln">778</span><span class="src"><span class="tk-k">const</span> token = ++activeLoadToken;</span></span><span class="line" data-file="src/environment.js" data-n="779"><span class="ln">779</span><span class="src"><span class="tk-k">if</span> (resolvedTextures.<span class="tk-p">has</span>(theme.<span class="tk-p">image</span>)) {</span></span><span class="line" data-file="src/environment.js" data-n="780"><span class="ln">780</span><span class="src">  bdUniforms.<span class="tk-p">uMap</span>.<span class="tk-p">value</span> = <span class="tk-f">touchBackdrop</span>(theme.<span class="tk-p">image</span>);</span></span><span class="line" data-file="src/environment.js" data-n="781"><span class="ln">781</span><span class="src">  bdUniforms.<span class="tk-p">uHasMap</span>.<span class="tk-p">value</span> = <span class="tk-n">1.0</span>;</span></span><span class="line" data-file="src/environment.js" data-n="782"><span class="ln">782</span><span class="src">  <span class="tk-f">trimBackdropGpu</span>();</span></span><span class="line" data-file="src/environment.js" data-n="783"><span class="ln">783</span><span class="src">} <span class="tk-k">else</span> {</span></span><span class="line" data-file="src/environment.js" data-n="784"><span class="ln">784</span><span class="src">  bdUniforms.<span class="tk-p">uHasMap</span>.<span class="tk-p">value</span> = <span class="tk-n">0.0</span>;</span></span><span class="line" data-file="src/environment.js" data-n="785"><span class="ln">785</span><span class="src">  <span class="tk-f">loadBackdropTexture</span>(theme.<span class="tk-p">image</span>).<span class="tk-p">then</span>((tex) =&gt; {</span></span><span class="line hl" data-file="src/environment.js" data-n="786"><span class="ln">786</span><span class="src">    <span class="tk-k">if</span> (token !== activeLoadToken || !tex) <span class="tk-k">return</span>;</span></span><span class="line" data-file="src/environment.js" data-n="787"><span class="ln">787</span><span class="src">    bdUniforms.<span class="tk-p">uMap</span>.<span class="tk-p">value</span> = tex;</span></span><span class="line" data-file="src/environment.js" data-n="788"><span class="ln">788</span><span class="src">    bdUniforms.<span class="tk-p">uHasMap</span>.<span class="tk-p">value</span> = <span class="tk-n">1.0</span>;</span></span><span class="line" data-file="src/environment.js" data-n="789"><span class="ln">789</span><span class="src">    <span class="tk-f">trimBackdropGpu</span>();</span></span><span class="line" data-file="src/environment.js" data-n="790"><span class="ln">790</span><span class="src">  });</span></span><span class="line" data-file="src/environment.js" data-n="791"><span class="ln">791</span><span class="src">}</span></span></code></pre></figure>
+<p>If the image is already decoded, it's used immediately. Otherwise a download starts. But what if the player (or the simulator) switches sector <em>again</em> before that download finishes? The old download would then arrive late and overwrite the new sector's picture. The <b>token</b> prevents this: every call takes a new number, and a download only applies its result if its number is still the latest. This "latest request wins" pattern is worth copying whenever async results can arrive out of order.</p>
+<p>During hyperspace, <code>setWarpFade(alpha)</code> (<a class="ref" href="vscode://file/C:/Code/star-wars-starfighter/src/environment.js:853" data-file="src/environment.js" data-n="853" title="Open src/environment.js at line 853 in VS Code (GitHub link: hover menu)" data-gh="https://github.com/accessallow/star-wars-starfighter/blob/ea323e534766815bc2049c1e3c563c58619fc650/src/environment.js#L853"><code>src/environment.js:853</code></a>) fades the dome (<code>uFade</code>), the nebula and Mustafar's galaxies toward black, and for atmospheric sectors lerps the fog from the sky colour to the space colour, so you visibly "leave the atmosphere".</p>
+
+<h2 id="asteroids-42-rocks-4-draw-calls">Asteroids: 42 rocks, 4 draw calls</h2>
+<p>The asteroids are real objects: enemies avoid them, lasers hit them, the Jedi blast shatters the small ones. Plenty of game code reads <code>ast.mesh.position</code> and sets <code>ast.mesh.visible</code>. Originally each rock was its own mesh with its own material: 42 draw calls. The performance pass switched to <a class="term" href="glossary.html#instancing">instancing</a> without touching any of that game code:</p>
+<ul>
+  <li>Rocks come in 4 shapes (<code>ASTEROID_SHAPE_RADII</code>), each a unit-size jagged icosahedron (<a class="ref" href="vscode://file/C:/Code/star-wars-starfighter/src/environment.js:7" data-file="src/environment.js" data-n="7" title="Open src/environment.js at line 7 in VS Code (GitHub link: hover menu)" data-gh="https://github.com/accessallow/star-wars-starfighter/blob/ea323e534766815bc2049c1e3c563c58619fc650/src/environment.js#L7"><code>src/environment.js:7</code></a>).</li>
+  <li>Each rock's <code>mesh</code> is now a lightweight <b>proxy</b>: a plain <code>Object3D</code> with a position, rotation, scale and visibility, but nothing to draw.</li>
+  <li>One <a class="term" href="glossary.html#instanced-mesh">InstancedMesh</a> per shape draws all rocks of that shape in a single call, using one 4 × 4 matrix per instance.</li>
+</ul>
+<figure class="codeblock" data-lang="js"><figcaption><span class="path">src/environment.js</span><span class="range">lines 535–567</span><span class="spacer"></span><a class="ext" href="vscode://file/C:/Code/star-wars-starfighter/src/environment.js:535" title="Open this line in VS Code">VS Code</a><a class="ext" href="https://github.com/accessallow/star-wars-starfighter/blob/ea323e534766815bc2049c1e3c563c58619fc650/src/environment.js#L535-L567" target="_blank" rel="noopener" title="View on GitHub at the course commit">GitHub</a><button class="copy" type="button">Copy</button></figcaption><pre><code><span class="line" data-file="src/environment.js" data-n="535"><span class="ln">535</span><span class="src"><span class="tk-k">const</span> asteroidInstances = shapeBuckets.<span class="tk-p">map</span>((bucket) =&gt; {</span></span><span class="line" data-file="src/environment.js" data-n="536"><span class="ln">536</span><span class="src">  <span class="tk-k">const</span> inst = <span class="tk-k">new</span> <span class="tk-lib">THREE</span>.<span class="tk-p">InstancedMesh</span>(bucket.<span class="tk-p">geo</span>, asteroidMaterial, <span class="tk-t">Math</span>.<span class="tk-p">max</span>(<span class="tk-n">1</span>, bucket.<span class="tk-p">members</span>.<span class="tk-p">length</span>));</span></span><span class="line" data-file="src/environment.js" data-n="537"><span class="ln">537</span><span class="src">  inst.<span class="tk-p">instanceMatrix</span>.<span class="tk-p">setUsage</span>(<span class="tk-lib">THREE</span>.<span class="tk-p">DynamicDrawUsage</span>);</span></span><span class="line" data-file="src/environment.js" data-n="538"><span class="ln">538</span><span class="src">  inst.<span class="tk-p">count</span> = bucket.<span class="tk-p">members</span>.<span class="tk-p">length</span>;</span></span><span class="line" data-file="src/environment.js" data-n="539"><span class="ln">539</span><span class="src">  inst.<span class="tk-p">frustumCulled</span> = <span class="tk-k">false</span>;</span></span><span class="line" data-file="src/environment.js" data-n="540"><span class="ln">540</span><span class="src">  scene.<span class="tk-p">add</span>(inst);</span></span><span class="line" data-file="src/environment.js" data-n="541"><span class="ln">541</span><span class="src">  <span class="tk-k">return</span> { inst, members: bucket.<span class="tk-p">members</span> };</span></span><span class="line" data-file="src/environment.js" data-n="542"><span class="ln">542</span><span class="src">});</span></span><span class="line" data-file="src/environment.js" data-n="543"><span class="ln">543</span><span class="src"><span class="tk-k">const</span> _astScale = <span class="tk-k">new</span> <span class="tk-lib">THREE</span>.<span class="tk-p">Vector3</span>();</span></span><span class="line" data-file="src/environment.js" data-n="544"><span class="ln">544</span><span class="src"><span class="tk-k">const</span> _astMatrix = <span class="tk-k">new</span> <span class="tk-lib">THREE</span>.<span class="tk-p">Matrix4</span>();</span></span><span class="line" data-file="src/environment.js" data-n="545"><span class="ln">545</span><span class="src"><span class="tk-k">const</span> _zeroMatrix = <span class="tk-k">new</span> <span class="tk-lib">THREE</span>.<span class="tk-p">Matrix4</span>().<span class="tk-p">makeScale</span>(<span class="tk-n">0</span>, <span class="tk-n">0</span>, <span class="tk-n">0</span>);</span></span><span class="line hl" data-file="src/environment.js" data-n="546"><span class="ln">546</span><span class="src"><span class="tk-k">function</span> <span class="tk-f">syncAsteroids</span>() {</span></span><span class="line" data-file="src/environment.js" data-n="547"><span class="ln">547</span><span class="src">  <span class="tk-k">for</span> (<span class="tk-k">const</span> { inst, members } <span class="tk-k">of</span> asteroidInstances) {</span></span><span class="line" data-file="src/environment.js" data-n="548"><span class="ln">548</span><span class="src">    <span class="tk-k">for</span> (<span class="tk-k">let</span> k = <span class="tk-n">0</span>; k &lt; members.<span class="tk-p">length</span>; k++) {</span></span><span class="line" data-file="src/environment.js" data-n="549"><span class="ln">549</span><span class="src">      <span class="tk-k">const</span> proxy = members[k];</span></span><span class="line" data-file="src/environment.js" data-n="550"><span class="ln">550</span><span class="src">      <span class="tk-k">if</span> (proxy.<span class="tk-p">visible</span>) {</span></span><span class="line" data-file="src/environment.js" data-n="551"><span class="ln">551</span><span class="src">        _astScale.<span class="tk-p">copy</span>(proxy.<span class="tk-p">scale</span>).<span class="tk-p">multiplyScalar</span>(proxy.<span class="tk-p">userData</span>.<span class="tk-p">baseRadius</span>);</span></span><span class="line hl" data-file="src/environment.js" data-n="552"><span class="ln">552</span><span class="src">        _astMatrix.<span class="tk-p">compose</span>(proxy.<span class="tk-p">position</span>, proxy.<span class="tk-p">quaternion</span>, _astScale);</span></span><span class="line" data-file="src/environment.js" data-n="553"><span class="ln">553</span><span class="src">        inst.<span class="tk-p">setMatrixAt</span>(k, _astMatrix);</span></span><span class="line" data-file="src/environment.js" data-n="554"><span class="ln">554</span><span class="src">      } <span class="tk-k">else</span> {</span></span><span class="line hl" data-file="src/environment.js" data-n="555"><span class="ln">555</span><span class="src">        inst.<span class="tk-p">setMatrixAt</span>(k, _zeroMatrix);</span></span><span class="line" data-file="src/environment.js" data-n="556"><span class="ln">556</span><span class="src">      }</span></span><span class="line" data-file="src/environment.js" data-n="557"><span class="ln">557</span><span class="src">    }</span></span><span class="line" data-file="src/environment.js" data-n="558"><span class="ln">558</span><span class="src">    inst.<span class="tk-p">instanceMatrix</span>.<span class="tk-p">needsUpdate</span> = <span class="tk-k">true</span>;</span></span><span class="line" data-file="src/environment.js" data-n="559"><span class="ln">559</span><span class="src">  }</span></span><span class="line" data-file="src/environment.js" data-n="560"><span class="ln">560</span><span class="src">}</span></span><span class="line" data-file="src/environment.js" data-n="561"><span class="ln">561</span><span class="src"><span class="tk-c">// Copy proxy transforms into the instance buffers right before every render of this scene</span></span></span><span class="line" data-file="src/environment.js" data-n="562"><span class="ln">562</span><span class="src"><span class="tk-c">// (runs before the renderer uploads geometry, so there is no frame of latency).</span></span></span><span class="line" data-file="src/environment.js" data-n="563"><span class="ln">563</span><span class="src"><span class="tk-k">const</span> prevSceneBeforeRender = scene.<span class="tk-p">onBeforeRender</span>;</span></span><span class="line" data-file="src/environment.js" data-n="564"><span class="ln">564</span><span class="src">scene.<span class="tk-p">onBeforeRender</span> = <span class="tk-k">function</span> (...<span class="tk-p">args</span>) {</span></span><span class="line hl" data-file="src/environment.js" data-n="565"><span class="ln">565</span><span class="src">  <span class="tk-f">syncAsteroids</span>();</span></span><span class="line" data-file="src/environment.js" data-n="566"><span class="ln">566</span><span class="src">  <span class="tk-k">return</span> prevSceneBeforeRender.<span class="tk-p">apply</span>(<span class="tk-k">this</span>, args);</span></span><span class="line" data-file="src/environment.js" data-n="567"><span class="ln">567</span><span class="src">};</span></span></code></pre></figure>
+<ol class="annot">
+  <li><span class="lnref" data-file="src/environment.js" data-n="536" title="src/environment.js line 536">L536</span> <b>One InstancedMesh per shape</b>, all sharing <code>asteroidMaterial</code> (whose colour <code>applyTheme</code> sets per sector).</li>
+  <li><span class="lnref" data-file="src/environment.js" data-n="552" title="src/environment.js line 552">L552</span> <b>Proxy → matrix.</b> <code>compose</code> packs position, rotation and scale into one matrix. The unit geometry is scaled up by the rock's <code>baseRadius</code>.</li>
+  <li><span class="lnref" data-file="src/environment.js" data-n="555" title="src/environment.js line 555">L555</span> <b>Hiding an instance.</b> Instances have no <code>visible</code> flag, so a destroyed rock gets a matrix that scales it to zero size: it's still "drawn", but as nothing.</li>
+  <li><span class="lnref" data-file="src/environment.js" data-n="564" title="src/environment.js line 564">L564</span> <b>Sync at the last moment.</b> The scene's <code>onBeforeRender</code> hook runs inside <code>renderer.render</code> before anything is drawn, so whatever the game did to the proxies this frame is copied in with no frame of lag. The previous hook is kept and called too (<em>chaining</em>).</li>
+</ol>
+
+<h2 id="the-simulator-s-live-controls">The simulator's live controls</h2>
+<p>The World Simulator (<code>simulator.html</code>) has sliders for nearly every sky parameter. They all go through <code>applyLiveOverrides(o)</code> (<a class="ref" href="vscode://file/C:/Code/star-wars-starfighter/src/environment.js:902" data-file="src/environment.js" data-n="902" title="Open src/environment.js at line 902 in VS Code (GitHub link: hover menu)" data-gh="https://github.com/accessallow/star-wars-starfighter/blob/ea323e534766815bc2049c1e3c563c58619fc650/src/environment.js#L902"><code>src/environment.js:902</code></a>), which checks each optional field and writes it to the matching uniform, light or material, e.g. <a class="ref" href="vscode://file/C:/Code/star-wars-starfighter/src/simulator.js:685" data-file="src/simulator.js" data-n="685" title="Open src/simulator.js at line 685 in VS Code (GitHub link: hover menu)" data-gh="https://github.com/accessallow/star-wars-starfighter/blob/ea323e534766815bc2049c1e3c563c58619fc650/src/simulator.js#L685"><code>src/simulator.js:685</code></a>. One detail: changing the render mode switches the backdrop texture between clamped and repeating wrap, and it only sets <code>needsUpdate</code> (a 5 MB re-upload) when the wrap mode actually changes.</p>
+
+<h2 id="why-it-s-done-this-way">Why it's done this way</h2>
+<aside class="callout why"><p class="label">Why it's done this way</p><ul>
+<li><b>A painted 16:9 vista + procedural surroundings</b> lets one painting look like a whole sky: the picture covers where you look most (straight ahead at the start of a sector), and the gradient, nebula and stars fill the other 300°.</li>
+<li><b>Sky in a shader on a dome</b>, not a cube texture, because the colours change per sector and during warp. With uniforms, a sector change is a few numbers, not a new 6-image texture.</li>
+<li><b>Pre-baked noise, one combined pass, two resident textures, uploads at calm moments:</b> every one of these came from measuring start-up time, fill cost and memory on a low-end laptop.</li>
+</ul></aside>
+<aside class="callout alt"><p class="label">Alternatives & trade-offs</p><p><b>Other ways to draw a sky in Three.js:</b></p>
+<ul>
+<li><b>Cube-map <a class="term" href="glossary.html#skybox">skybox</a>:</b> <code>scene.background = new THREE.CubeTextureLoader().load([six images])</code>. Simple and sharp, but static, and 6 images per sector.</li>
+<li><b>Equirectangular background:</b> load one 2:1 panorama, set <code>texture.mapping = THREE.EquirectangularReflectionMapping</code> and assign it to <code>scene.background</code>. Three.js draws it at infinity for you, with no dome to move. But it needs full 360° art and can't blend into a procedural sky.</li>
+<li><b>The <code>Sky</code> addon</b> (<code>three/addons/objects/Sky.js</code>): a physically based daytime atmosphere. Good for Earth-like skies, not for space.</li>
+<li><b>Live noise in the shader</b> (what the game used to do): animatable and resolution-independent, but costs compile time and per-pixel work every frame.</li>
+</ul></aside>
+
+<h2 id="pitfalls-and-weak-spots">Pitfalls and weak spots</h2>
+<aside class="callout bug"><p class="label">Weak spot / possible bug</p><p><b>A failed backdrop download can trap you in hyperspace.</b> During the jump, the game holds the warp at 70% until the arriving sector's image is ready (<a class="ref" href="vscode://file/C:/Code/star-wars-starfighter/src/game.js:1620" data-file="src/game.js" data-n="1620" title="Open src/game.js at line 1620 in VS Code (GitHub link: hover menu)" data-gh="https://github.com/accessallow/star-wars-starfighter/blob/ea323e534766815bc2049c1e3c563c58619fc650/src/game.js#L1620"><code>src/game.js:1620</code></a>). If that fetch fails (flaky network on the published page, a missing file), <code>loadBackdropTexture</code> resolves to <code>null</code>, nothing retries, and <code>isCurrentBackdropReady()</code> stays false forever: you cruise through the tunnel indefinitely. A timeout ("give up after 3 s and show the procedural sky") would make this robust.</p></aside>
+<aside class="callout bug"><p class="label">Weak spot / possible bug</p><p><b>Stale comments.</b> The doc comment of <code>buildSpaceEnvironment</code> promises "13 painted panoramic sectors" and the shuffle-bag comment says "all 13 backgrounds", but <code>SECTOR_THEMES</code> has 18 entries (5 atmospheric skies were added later). Comments in AI-generated code drift easily, so trust the code.</p></aside>
+<aside class="callout warn"><p class="label">Watch out</p><p><b>Two copies of "follow the camera".</b> The menu branch of <code>_animate</code> and the end of the in-game render both copy the camera position into <code>env.stars</code> and <code>env.deepSpaceGroup</code>. Add a new sky layer and forget one of them, and that layer slowly drifts away. Putting the stars inside <code>deepSpaceGroup</code> (or a single <code>env.followCamera(camera)</code> function) would remove the duplication.</p></aside>
+<aside class="callout warn"><p class="label">Watch out</p><p><b>Monkey-patching <code>scene.onBeforeRender</code></b> works because the code chains the previous handler. But any later code that assigns <code>scene.onBeforeRender = …</code> without chaining would silently freeze the asteroids on screen while their collision proxies keep moving. <code>syncAsteroids</code> also rewrites all 42 matrices every frame, even when nothing moved. That's cheap at 42, but worth knowing before you scale to thousands.</p></aside>
+<aside class="callout note"><p class="label">Note</p><p><b>Smaller quirks:</b> <code>setCustomBackdropUrl</code> (simulator) installs a texture without calling <code>trimBackdropGpu</code>, so custom images bypass the memory budget. The 16:9 ratio is hard-coded in the shader (<code>9.0 / 16.0</code>), so a differently shaped painting would be stretched. Mustafar's galaxies are a special-case group (<code>mustafarGalaxyGroup</code>) rather than a theme feature any sector could use.</p></aside>
+
+<h2 id="recap">Recap</h2>
+<ul>
+  <li><code>buildSpaceEnvironment</code> is a factory that builds lights, fog, a starfield (<code>Points</code>, one draw call), a backdrop dome, galaxies and instanced asteroids, and returns an API object.</li>
+  <li>Sectors are <b>data</b> (<code>SECTOR_THEMES</code>), applied by <code>applyTheme</code> to lights, fog and uniforms.</li>
+  <li>The sky is a <b>dome that follows the camera's position</b> (not rotation), so it never shows parallax. It must fit inside the far plane.</li>
+  <li>The dome shader maps directions to <b>equirectangular</b> UVs (<code>atan</code>, <code>asin</code>), feathers a 16:9 painting into a procedural sky, and adds the nebula in the same pass through <b>shared uniform objects</b>.</li>
+  <li>Noise is <b>pre-baked</b> into PNGs (3.45 s → 1.11 s shader compile). Backdrops are <b>streamed</b>, uploaded at calm moments, and kept to 2 on the GPU and 4 in RAM (LRU).</li>
+  <li>Asteroids use <b>proxies + 4 InstancedMeshes</b>, synced in <code>scene.onBeforeRender</code>.</li>
+</ul>
+
+<h2 id="where-to-look-next">Where to look next</h2>
+<ul>
+  <li><a href="13-game-flow-and-levels.html">Game Flow &amp; Levels</a>: when <code>setSector</code> is called and how the hyperspace sequence drives <code>setWarpFade</code>.</li>
+  <li><a href="10-visual-effects.html">Visual Effects</a>: more shaders, instancing and blending, this time for explosions.</li>
+  <li><a href="3d-math-primer.html">3D Math Primer</a>: vectors, angles and matrices behind <code>atan</code>, <code>asin</code> and <code>compose</code>.</li>
+  <li><a href="15-world-simulator.html">World Simulator</a>: the tool that drives <code>applyLiveOverrides</code>.</li>
+</ul>
+
+</div>
+<div class="complete-row"><button type="button" class="mark-complete" data-slug="09-environment-and-sky">Mark this page complete</button></div>
+<nav class="pager"><a class="prev" href="08-procedural-models.html"><small>Previous</small>Procedural Models</a><a class="next" href="10-visual-effects.html"><small>Next</small>Visual Effects</a></nav>
+<footer class="foot">Built for the <em>star-wars-starfighter</em> codebase at commit <code>ea323e5</code>. Line numbers refer to that commit.</footer>
+</article>
+</main>
+</div>
+<script>(function () {
+  'use strict';
+  var PROGRESS_KEY = 'swsf-learn-progress-v1';
+  var THEME_KEY = 'swsf-learn-theme';
+  var root = document.documentElement;
+  // window.Academy (theme(), onTheme(), css()) is defined in <head> so inline page scripts can use it immediately
+  var themeListeners = window.Academy._listeners;
+
+  // ---------- theme ----------
+  function currentTheme() {
+    if (root.dataset.theme) return root.dataset.theme;
+    return window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  }
+  function setTheme(t) {
+    root.dataset.theme = t;
+    try { localStorage.setItem(THEME_KEY, t); } catch (e) {}
+    themeListeners.forEach(function (cb) { try { cb(t); } catch (e) {} });
+  }
+  document.querySelector('.theme-toggle').addEventListener('click', function () {
+    setTheme(currentTheme() === 'dark' ? 'light' : 'dark');
+  });
+  if (window.matchMedia) {
+    matchMedia('(prefers-color-scheme: dark)').addEventListener('change', function () {
+      if (!root.dataset.theme) themeListeners.forEach(function (cb) { cb(currentTheme()); });
+    });
+  }
+
+  // ---------- sidebar (small screens) ----------
+  var sbBtn = document.querySelector('.sb-toggle');
+  sbBtn.addEventListener('click', function () {
+    var open = document.body.classList.toggle('sb-open');
+    sbBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+  });
+  document.querySelector('.sidebar').addEventListener('click', function (e) {
+    if (e.target.closest('a')) document.body.classList.remove('sb-open');
+  });
+
+  // ---------- progress ----------
+  function loadProgress() {
+    try { return JSON.parse(localStorage.getItem(PROGRESS_KEY)) || {}; } catch (e) { return {}; }
+  }
+  function saveProgress(p) {
+    try { localStorage.setItem(PROGRESS_KEY, JSON.stringify(p)); } catch (e) {}
+    renderProgress();
+  }
+  function renderProgress() {
+    var p = loadProgress();
+    var n = 0;
+    Object.keys(p).forEach(function (k) { if (p[k]) n++; });
+    var pill = document.querySelector('.pp-n');
+    if (pill) pill.textContent = n;
+    document.querySelectorAll('.sidebar a[data-slug]').forEach(function (a) {
+      a.classList.toggle('done', !!p[a.dataset.slug]);
+    });
+    document.querySelectorAll('input[data-progress]').forEach(function (cb) {
+      cb.checked = !!p[cb.dataset.progress];
+      var card = cb.closest('.lesson-card');
+      if (card) card.classList.toggle('done', cb.checked);
+    });
+    document.querySelectorAll('.mark-complete').forEach(function (b) {
+      var done = !!p[b.dataset.slug];
+      b.classList.toggle('done', done);
+      b.textContent = done ? '✓ Completed (click to undo)' : 'Mark this page complete';
+    });
+  }
+  document.addEventListener('change', function (e) {
+    var cb = e.target.closest('input[data-progress]');
+    if (!cb) return;
+    var p = loadProgress();
+    p[cb.dataset.progress] = cb.checked;
+    saveProgress(p);
+  });
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest('.mark-complete');
+    if (!b) return;
+    var p = loadProgress();
+    p[b.dataset.slug] = !p[b.dataset.slug];
+    saveProgress(p);
+  });
+  var resetBtn = document.getElementById('reset-progress');
+  if (resetBtn) resetBtn.addEventListener('click', function () {
+    if (confirm('Clear all progress ticks?')) saveProgress({});
+  });
+  renderProgress();
+
+  // ---------- copy buttons ----------
+  document.addEventListener('click', function (e) {
+    var btn = e.target.closest('.copy');
+    if (!btn) return;
+    var fig = btn.closest('.codeblock');
+    var text = Array.prototype.map.call(fig.querySelectorAll('.line:not(.more) .src'), function (s) { return s.textContent; }).join('\n');
+    var done = function () { btn.textContent = 'Copied'; setTimeout(function () { btn.textContent = 'Copy'; }, 1200); };
+    if (navigator.clipboard) navigator.clipboard.writeText(text).then(done, function () {});
+    else { var ta = document.createElement('textarea'); ta.value = text; document.body.appendChild(ta); ta.select(); document.execCommand('copy'); ta.remove(); done(); }
+  });
+
+  // ---------- line badges: hover/click highlights the referenced line ----------
+  function linesFor(el) {
+    return document.querySelectorAll('.codeblock .line[data-file="' + el.dataset.file + '"][data-n="' + el.dataset.n + '"]');
+  }
+  document.addEventListener('mouseover', function (e) {
+    var b = e.target.closest('.lnref, a.ref');
+    if (b) linesFor(b).forEach(function (l) { l.classList.add('flash'); });
+  });
+  document.addEventListener('mouseout', function (e) {
+    var b = e.target.closest('.lnref, a.ref');
+    if (b) linesFor(b).forEach(function (l) { l.classList.remove('flash'); });
+  });
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest('.lnref');
+    if (!b) return;
+    var l = linesFor(b)[0];
+    if (l) l.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  });
+
+  // ---------- quizzes ----------
+  document.querySelectorAll('.quiz-q').forEach(function (q, qi) {
+    var correct = parseInt(q.dataset.correct, 10);
+    var items = q.querySelectorAll('.choices > li');
+    items.forEach(function (li, i) {
+      var btn = document.createElement('button');
+      btn.type = 'button';
+      btn.innerHTML = '<b>' + String.fromCharCode(65 + i) + '.</b> ' + li.innerHTML;
+      li.innerHTML = '';
+      li.appendChild(btn);
+      btn.addEventListener('click', function () {
+        if (q.classList.contains('answered')) return;
+        q.classList.add('answered');
+        q.dataset.result = i === correct ? 'right' : 'wrong';
+        btn.classList.add(i === correct ? 'correct' : 'wrong');
+        items[correct].querySelector('button').classList.add('correct');
+        q.querySelectorAll('.choices button').forEach(function (b) { b.disabled = true; });
+        updateScore(q.closest('.quiz'));
+      });
+    });
+  });
+  function updateScore(section) {
+    if (!section) return;
+    var qs = section.querySelectorAll('.quiz-q');
+    var answered = section.querySelectorAll('.quiz-q.answered');
+    var right = section.querySelectorAll('.quiz-q[data-result="right"]');
+    var out = section.querySelector('.quiz-score');
+    if (out) out.textContent = answered.length ? 'Score: ' + right.length + ' / ' + qs.length + (answered.length < qs.length ? ' (' + (qs.length - answered.length) + ' to go)' : '') : '';
+    if (answered.length === qs.length && out && !section.querySelector('.reset')) {
+      var r = document.createElement('button');
+      r.className = 'reset';
+      r.type = 'button';
+      r.textContent = 'Try again';
+      r.addEventListener('click', function () {
+        section.querySelectorAll('.quiz-q').forEach(function (q) {
+          q.classList.remove('answered');
+          delete q.dataset.result;
+          q.querySelectorAll('.choices button').forEach(function (b) { b.disabled = false; b.classList.remove('correct', 'wrong'); });
+        });
+        r.remove();
+        out.textContent = '';
+      });
+      out.after(r);
+    }
+  }
+
+  // ---------- live three.js demos ----------
+  var THREE_URL = 'https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js';
+  var ADDONS_URL = 'https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/';
+  document.querySelectorAll('.demo').forEach(function (demo, di) {
+    var src = demo.querySelector('textarea.demo-code');
+    if (!src) return;
+    var original = src.value.replace(/^\n/, '');
+    src.value = original;
+    var title = demo.dataset.title || 'Live demo';
+    var height = parseInt(demo.dataset.height || '320', 10);
+    var bar = document.createElement('div');
+    bar.className = 'demo-bar';
+    bar.innerHTML = '<span class="demo-title">▶ ' + title + '</span><span class="spacer"></span><span class="demo-note">Edit the code, then Run</span>';
+    var run = document.createElement('button'); run.type = 'button'; run.textContent = 'Run ▶';
+    var reset = document.createElement('button'); reset.type = 'button'; reset.textContent = 'Reset';
+    bar.appendChild(run); bar.appendChild(reset);
+    var body = document.createElement('div'); body.className = 'demo-body';
+    var frame = document.createElement('iframe');
+    frame.title = title;
+    frame.setAttribute('sandbox', 'allow-scripts');
+    frame.style.height = height + 'px';
+    src.style.height = height + 'px';
+    var errBox = document.createElement('div'); errBox.className = 'demo-err';
+    src.parentNode.insertBefore(body, src);
+    body.appendChild(src); body.appendChild(frame);
+    demo.insertBefore(bar, body);
+    demo.appendChild(errBox);
+    src.addEventListener('keydown', function (e) {
+      if (e.key === 'Tab') { e.preventDefault(); var s = src.selectionStart; src.setRangeText('  ', s, src.selectionEnd, 'end'); }
+      if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); go(); }
+    });
+    var id = 'demo' + di;
+    function go() {
+      errBox.classList.remove('show');
+      var code = src.value.replace(/<\/script/gi, '<\\/script');
+      frame.srcdoc = '<!doctype html><html><head><meta charset="utf-8"><style>html,body{margin:0;height:100%;overflow:hidden;background:#05070d;color:#cfe3ff;font:13px system-ui}</style>' +
+        '<script type="importmap">{"imports":{"three":"' + THREE_URL + '","three/addons/":"' + ADDONS_URL + '"}}<\/script>' +
+        '<script>function __r(m){parent.postMessage({demo:"' + id + '",error:String(m)},"*")}window.addEventListener("error",function(e){__r(e.message||"Script error (check the CDN / your internet connection)")});window.addEventListener("unhandledrejection",function(e){__r(e.reason&&e.reason.message||e.reason)});<\/script>' +
+        '</head><body><script type="module">\n' + code + '\n<\/script></body></html>';
+    }
+    window.addEventListener('message', function (e) {
+      if (e.data && e.data.demo === id && e.data.error) { errBox.textContent = '⚠ ' + e.data.error; errBox.classList.add('show'); }
+    });
+    run.addEventListener('click', go);
+    reset.addEventListener('click', function () { src.value = original; go(); });
+    // run when scrolled into view (saves work for pages with many demos)
+    if ('IntersectionObserver' in window) {
+      var io = new IntersectionObserver(function (entries) {
+        entries.forEach(function (en) { if (en.isIntersecting) { go(); io.disconnect(); } });
+      }, { rootMargin: '200px' });
+      io.observe(demo);
+    } else go();
+  });
+
+  // ---------- glossary filter ----------
+  var gf = document.getElementById('gfilter');
+  if (gf) gf.addEventListener('input', function () {
+    var q = gf.value.trim().toLowerCase();
+    document.querySelectorAll('.gentry').forEach(function (g) { g.style.display = !q || g.textContent.toLowerCase().indexOf(q) >= 0 ? '' : 'none'; });
+    document.querySelectorAll('h3.letter').forEach(function (h) { h.style.display = q ? 'none' : ''; });
+  });
+})();
+</script>
+<script type="module">import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs';
+const blocks = Array.from(document.querySelectorAll('pre.mermaid'));
+blocks.forEach((b) => { b.dataset.src = b.textContent; });
+async function render() {
+  const dark = window.Academy.theme() === 'dark';
+  mermaid.initialize({ startOnLoad: false, theme: dark ? 'dark' : 'default', securityLevel: 'strict', fontFamily: 'system-ui, Segoe UI, sans-serif', flowchart: { curve: 'basis' } });
+  blocks.forEach((b) => { b.removeAttribute('data-processed'); b.innerHTML = ''; b.textContent = b.dataset.src; });
+  try { await mermaid.run({ nodes: blocks }); } catch (e) { console.warn('Mermaid', e); }
+}
+render();
+window.Academy.onTheme(render);
+</script>
+</body>
+</html>

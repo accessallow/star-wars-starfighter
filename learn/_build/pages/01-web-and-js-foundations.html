@@ -1,0 +1,685 @@
+<!--
+title: Web & JavaScript Foundations
+subtitle: The JavaScript and browser features your game actually leans on, each shown where it lives in your code, plus the one idea that caused the worst bug: objects are shared by reference.
+minutes: 50
+-->
+<h2>What this page covers (and what it skips)</h2>
+<p>You can already read JavaScript. This page doesn't try to teach the whole language. It walks through the
+features <strong>this game actually uses</strong>, in roughly the order the browser meets them when you press
+<kbd>F5</kbd>: loading modules, building the game object, wiring up events, then running a loop that touches the
+DOM, canvases, storage and the network. Every section points at a real line in your code.</p>
+<table>
+  <thead><tr><th>Concept</th><th>Where you'll see it</th></tr></thead>
+  <tbody>
+    <tr><td>ES modules, import map, modulepreload</td><td><code>index.html</code>, every <code>src/*.js</code> file</td></tr>
+    <tr><td>Classes, constructors, <code>this</code></td><td><code>StarfighterGame</code>, <code>HudManager</code>, <code>SoundEngine</code>, <code>LightPool</code></td></tr>
+    <tr><td><code>bind</code>, arrow functions, closures</td><td><code>_animate</code>, <code>_bindEvents</code>, <code>src/main.js</code>, <code>createXWing</code></td></tr>
+    <tr><td>Destructuring, defaults, spread, <code>??</code>, <code>?.</code></td><td><code>createXWing</code>, <code>ShieldBubble</code>, <code>resolveQuality</code></td></tr>
+    <tr><td>Template literals</td><td>GLSL shader strings, HUD transforms, button labels</td></tr>
+    <tr><td><code>Set</code>, <code>Map</code>, typed arrays</td><td>held keys, texture caches, particle buffers</td></tr>
+    <tr><td>DOM, Canvas 2D, localStorage</td><td><code>src/hud.js</code>, <code>src/quality.js</code>, high score</td></tr>
+    <tr><td>Promises, <code>async</code>/<code>await</code></td><td>backdrop loading, explosion sound, shader pre-compile</td></tr>
+    <tr><td>Pointer Lock, Fullscreen</td><td>mouse steering, the LAUNCH button</td></tr>
+    <tr><td><strong>References vs copies</strong></td><td>the scratch vectors, and the historical enemy-laser bug</td></tr>
+  </tbody>
+</table>
+<aside class="callout note"><p>The game loop itself (<code>requestAnimationFrame</code>, delta time) gets a whole lesson:
+<a href="03-game-loop.html">The Game Loop</a>. Here we only cover the JavaScript mechanics it depends on.</p></aside>
+
+<h2>How the browser loads the game: ES modules</h2>
+<p>Your game has <strong>no build step for its own code</strong>. The browser downloads <code>src/main.js</code>
+directly and follows its <code>import</code> lines. That works because the files are
+<a class="term" href="glossary.html#es-module">ES modules</a>: each file declares what it shares with
+<code>export</code> and what it needs with <code>import</code>.</p>
+{{code:index.html|find=<link rel="modulepreload" href="./vendor/three/three.module.min.js" />|after=11|hl=importmap;"three"|title=The head of index.html}}
+<ol class="annot">
+  <li>{{ln:index.html|find=<link rel="modulepreload" href="./vendor/three/three.module.min.js" />}} <b><a class="term" href="glossary.html#modulepreload">modulepreload</a>.</b> A hint: "start downloading (and parsing) these modules now, I'll need them." Without it the browser only discovers <code>game.js</code> after it has fetched and parsed <code>main.js</code>, then discovers <code>models.js</code> after parsing <code>game.js</code>, and so on: a slow chain of round-trips called a <em>waterfall</em>.</li>
+  <li>{{ln:index.html|find=<script type="importmap">}} <b>The <a class="term" href="glossary.html#import-map">import map</a>.</b> Your files say <code>import * as THREE from 'three'</code>. <code>'three'</code> is a <em>bare specifier</em>: not a path. Browsers don't know what it means, so the import map translates it to <code>./vendor/three/three.module.min.js</code>, a copy of Three.js r187 that lives in your repo.</li>
+</ol>
+<p>The page then starts everything with a single module script at the bottom of the body:</p>
+{{code:index.html|find=<script type="module" src="./src/main.js"></script>|title=The only script tag that runs code}}
+<p>And <code>main.js</code> imports the pieces it needs by relative path:</p>
+{{code:src/main.js|find=import { StarfighterGame }|after=6|hl=window.starfighter}}
+<p>Each import names something the other file exported. For example, <code>game.js</code> exports the class with
+<code>export class StarfighterGame</code> ({{ref:src/game.js|find=export class StarfighterGame}}), and
+<code>quality.js</code> exports both constants and functions (<code>export const QUALITY_OPTIONS</code>,
+<code>export function getQualityPreference</code>). Anything <em>not</em> exported, like the <code>ENEMY_SPECS</code>
+table or the <code>ARENA_RADIUS</code> constant at the top of <code>game.js</code>, is private to that file.</p>
+
+<figure class="diagram"><pre class="mermaid">
+flowchart LR
+  HTML["index.html"] --> MAIN["main.js"]
+  MAIN --> GAME["game.js"]
+  MAIN --> QUAL["quality.js"]
+  GAME --> AUDIO["audio.js"]
+  GAME --> ENV["environment.js"]
+  GAME --> HUD["hud.js"]
+  GAME --> COCK["cockpit.js"]
+  GAME --> MODELS["models.js"]
+  GAME --> FX["fx.js"]
+  GAME --> QUAL
+  MODELS --> FX
+  GAME -.-> THREE[("three (import map)")]
+</pre><figcaption>The import graph of the game page (every file also imports <code>three</code>). The browser walks this graph before running any code.</figcaption></figure>
+
+<aside class="callout key"><p>Modules run <strong>once</strong>, no matter how many files import them, and they run in
+<em>strict mode</em> automatically. Top-level variables in a module (like <code>const MAT = {…}</code> in
+<code>models.js</code>) are shared by everyone who imports from that file. That is why a material table declared at
+the top of <code>models.js</code> behaves like a global cache.</p></aside>
+
+<aside class="callout warn"><p>Modules do not load from <code>file://</code> URLs: double-clicking <code>index.html</code> gives
+a blank page and CORS errors in the console. That's why the repo ships <code>server.py</code>
+(<code>python server.py 8123</code>, then open <code>http://localhost:8123</code>).</p></aside>
+
+<aside class="callout why"><p><strong>Why no bundler?</strong> For a small hobby project, native modules mean zero tooling:
+edit a file, reload. The one exception is Three.js itself, which was pre-bundled once into a single minified file
+(<code>tools/build-three.mjs</code>, run with <code>npm run build:three</code>) because the official build is two
+files and ~2 MB of source.</p></aside>
+<aside class="callout alt"><p>Most production games use a bundler such as <strong>Vite</strong> or esbuild: one request
+instead of a dozen, dead-code removal, and <code>import * as THREE from 'three'</code> resolved from
+<code>node_modules</code> with no import map. The price is a build step and a dev server you must run.</p></aside>
+<aside class="callout bug"><p>The modulepreload list is partial: it names <code>game.js</code>, <code>models.js</code>,
+<code>environment.js</code> and <code>cockpit.js</code>, but not <code>fx.js</code>, <code>hud.js</code>,
+<code>audio.js</code> or <code>quality.js</code>. Those are still found, just one round-trip later (after
+<code>game.js</code> has been parsed). Harmless locally; measurable on a slow connection.</p></aside>
+
+<h2>Classes, constructors and <code>this</code></h2>
+<p>A <a class="term" href="glossary.html#js-class">class</a> is a blueprint for objects. <code>new StarfighterGame(canvas)</code>
+creates a fresh object and runs its <code>constructor</code> with <code>this</code> pointing at that new object.
+Everything the constructor writes onto <code>this</code> becomes the object's state.</p>
+{{code:src/game.js|find=export class StarfighterGame {|after=14|hl=this.renderer = new THREE.WebGLRenderer;this.sound = new SoundEngine}}
+<p>Notice the pattern: the game object <em>owns</em> other objects. <code>this.sound</code> is a
+<code>SoundEngine</code>, <code>this.hud</code> a <code>HudManager</code>, <code>this.cockpit</code> a
+<code>CockpitOverlay</code>. This is called <em>composition</em>: one object made of smaller objects, each with its
+own job. The constructor goes on for about 420 lines, setting up the scene, the pools, the input state and so on,
+and its very last lines start the loop.</p>
+<p>Smaller classes follow the same shape. <code>HudManager</code> looks up its DOM elements once in its constructor
+and keeps them as properties, so it never has to search the page again during play:</p>
+{{code:src/hud.js|find=constructor(options = {|after=10|hl=options.dpr ?? 2}}
+<p>Methods are functions attached to the class. Inside a method, <code>this</code> is "the object the method was
+called on": in <code>game.pause()</code>, <code>this</code> is <code>game</code>. That rule is simple and also the
+source of the most famous JavaScript trap, which your game avoids with one line.</p>
+
+<aside class="callout bug"><p><code>StarfighterGame</code> is a <a class="term" href="glossary.html#god-class">god class</a>:
+about 3,400 lines that run input, flight, AI, weapons, collisions, waves, hyperspace and the camera. Classes like
+<code>HudManager</code>, <code>SoundEngine</code> and <code>LightPool</code> show the healthier direction: small objects
+with one responsibility that the game calls into.</p></aside>
+
+<h2>Why <code>_animate</code> is bound: <code>this</code> and callbacks</h2>
+<p>The constructor ends with this:</p>
+{{code:src/game.js|find=this._animate = this._animate.bind(this);|before=2|after=1|hl=bind(this)}}
+<p>And the loop re-schedules itself every frame:</p>
+{{code:src/game.js|find=_animate(now) {|after=1}}
+<p>Here is the trap. <code>this</code> is decided <strong>by how a function is called</strong>, not where it was
+written. When <em>you</em> write <code>game._animate(t)</code>, JavaScript sets <code>this = game</code>. But
+<code>requestAnimationFrame(this._animate)</code> hands the browser just the function, detached from the object. Later
+the browser calls it as a plain function, <code>fn(timestamp)</code>, and in strict code (all modules and classes)
+<code>this</code> is then <code>undefined</code>. The first line that reads <code>this._lastTime</code> throws.</p>
+<p><code>fn.bind(obj)</code> (<a class="term" href="glossary.html#this-binding">binding <code>this</code></a>) returns a new function whose <code>this</code> is permanently <code>obj</code>. Storing it
+back on <code>this._animate</code> means every later <code>requestAnimationFrame(this._animate)</code> passes the
+bound version. Binding once also avoids creating a new function every frame.</p>
+
+<div class="viz" id="viz-bind">
+  <div class="controls">
+    <button data-mode="unbound">Pass the method unbound</button>
+    <button data-mode="bound">Pass the bound method</button>
+    <button data-mode="arrow">Pass an arrow function</button>
+  </div>
+  <div class="readout">Click a button. Each one runs real code in this page: a tiny class with a frame counter, whose method is handed to a callback the way requestAnimationFrame would.</div>
+</div>
+<script>(function () {
+  const root = document.getElementById('viz-bind');
+  const out = root.querySelector('.readout');
+  class MiniGame {
+    constructor() { this.frames = 0; }
+    animate(now) { this.frames++; return 'frame ' + this.frames + ' at t=' + now.toFixed(1) + ' ms'; }
+  }
+  const game = new MiniGame();
+  function fakeRequestAnimationFrame(cb) { return cb(performance.now()); } // calls cb as a plain function
+  const code = {
+    unbound: 'fakeRequestAnimationFrame(game.animate)',
+    bound: 'const bound = game.animate.bind(game);\nfakeRequestAnimationFrame(bound)',
+    arrow: 'fakeRequestAnimationFrame((t) => game.animate(t))'
+  };
+  root.querySelectorAll('button').forEach(function (b) {
+    b.addEventListener('click', function () {
+      const mode = b.dataset.mode;
+      let result;
+      try {
+        if (mode === 'unbound') result = fakeRequestAnimationFrame(game.animate);
+        else if (mode === 'bound') result = fakeRequestAnimationFrame(game.animate.bind(game));
+        else result = fakeRequestAnimationFrame(function (t) { return game.animate(t); });
+        result = 'OK: ' + result;
+      } catch (e) {
+        result = 'THROWS ' + e.name + ': ' + e.message;
+      }
+      out.textContent = code[mode] + '\n\n=> ' + result;
+    });
+  });
+})();</script>
+
+<aside class="callout alt"><p>Two other common fixes: pass an arrow function, <code>requestAnimationFrame((t) =&gt; this._animate(t))</code>
+(arrow functions don't have their own <code>this</code>; they use the surrounding one), or declare the method as an
+arrow-function <em>class field</em>: <code>_animate = (now) =&gt; { … }</code>. The arrow-in-the-call version allocates a
+small function every frame; <code>bind</code> once in the constructor doesn't.</p></aside>
+<aside class="callout note"><p>Notice the order: <code>bind</code> happens near the end of the constructor, after
+<code>_bindEvents()</code> and everything else is ready, and only then is the first frame requested. If the loop
+started earlier, the first frame could run against a half-built game.</p></aside>
+
+<h2>Arrow functions and closures in event handlers</h2>
+<p>Browsers tell you about input through <a class="term" href="glossary.html#event-listener">event listeners</a>:
+you register a function and the browser calls it when something happens. <code>_bindEvents</code> registers all of
+the game's listeners once, from the constructor:</p>
+{{code:src/game.js|find=_bindEvents() {|after=16|hl=this.keys.add(code)}}
+<p>Every handler is an <a class="term" href="glossary.html#arrow-function">arrow function</a>
+(<code>(e) =&gt; { … }</code>). That's not style: an arrow function has no <code>this</code> of its own, so
+<code>this</code> inside it is the <code>this</code> of <code>_bindEvents</code>, which is the game. A classic
+<code>function (e) { … }</code> handler would get <code>this = window</code> (the element the listener is on), and
+<code>this.keys</code> would be <code>undefined</code>.</p>
+<p>Arrow functions also form <a class="term" href="glossary.html#closure">closures</a>: a function that remembers the
+variables that were in scope where it was created, even after that scope has finished running. Look at the
+buttons in <code>main.js</code>:</p>
+{{code:src/main.js|find=document.getElementById('btn-start').addEventListener|after=4|hl=game.startNewGame}}
+<p><code>game</code> is a local <code>const</code> at the top of <code>main.js</code>. The click handler runs minutes
+later, long after the module body finished, and still finds <code>game</code>: the closure kept it alive.</p>
+<p>Closures can also hold <em>private state</em>. The X-Wing built in <code>models.js</code> gets two helper methods
+whose memory lives in closure variables that nothing else can touch:</p>
+{{code:src/models.js|find=let glowActive = null;|after=24|hl=let lastMuzzleHex = -1;;if (hex === lastMuzzleHex}}
+<ol class="annot">
+  <li>{{ln:src/models.js|find=let glowActive = null;}} <b>Closure variables.</b> <code>glowActive</code>, <code>lastMuzzleHex</code> and <code>lastMuzzleOpacity</code> are locals of <code>createXWing</code>. When the function returns, they would normally disappear, but <code>setMuzzleGlow</code> and <code>setLaserBoostGlow</code> still refer to them, so they live on, one private set per X-Wing.</li>
+  <li>{{ln:src/models.js|find=if (hex === lastMuzzleHex && opacity === lastMuzzleOpacity) return;}} <b>Change detection.</b> The game calls <code>setMuzzleGlow</code> every frame; the closure remembers the last value and skips the material update when nothing changed.</li>
+</ol>
+<p><code>environment.js</code> takes the idea further: <code>buildSpaceEnvironment()</code> is one big function that
+creates lots of local state (texture caches, the current theme, the asteroid list) and returns an object full of
+small arrow functions such as <code>getCurrentSectorName: () =&gt; …</code>
+({{ref:src/environment.js|find=getCurrentSectorName: () =>}}). That's the "module pattern": a closure acting like a
+class with truly private fields.</p>
+
+<aside class="callout warn"><p>None of the listeners in <code>_bindEvents</code> is ever removed (there's no matching
+<code>removeEventListener</code>). That is fine here because the game object lives as long as the page. If you ever
+create and destroy game instances (say, a "return to title" that rebuilds everything), you'd stack up duplicate
+handlers and each key press would fire twice.</p></aside>
+
+<h2>Default parameters, destructuring, spread and <code>??</code></h2>
+<p>Modern JavaScript has compact syntax for "options objects". Here is the X-Wing factory's signature:</p>
+{{code:src/models.js|find=export function createXWing|hl=boostLight: withBoostLight = true}}
+<p>Read it from the outside in:</p>
+<ul>
+  <li><code>{ … } = {}</code>: the function takes one argument, an object, and if you pass nothing it defaults to <code>{}</code> (a <a class="term" href="glossary.html#default-parameters">default parameter</a>). So <code>createXWing()</code> works.</li>
+  <li><code>{ boostLight: … }</code>: <a class="term" href="glossary.html#destructuring">destructuring</a> pulls the <code>boostLight</code> property out of that object…</li>
+  <li><code>boostLight: withBoostLight</code>: …and renames it to a local variable <code>withBoostLight</code> (because the function later declares its own <code>let boostLight</code> for the actual light).</li>
+  <li><code>= true</code>: if the property is missing (<code>undefined</code>), use <code>true</code>.</li>
+</ul>
+<p>The game calls it as <code>createXWing({ boostLight: this.quality.boostLight })</code>
+({{ref:src/game.js|find=this.playerModel = createXWing}}). The same pattern with several options appears in
+<code>ShieldBubble</code>'s constructor ({{ref:src/fx.js|find=constructor(ship, { color = 0x66d9ff}}).</p>
+<p>Destructuring also works on the left of a normal assignment, which reads nicely in loops:</p>
+{{code:src/game.js|find=const { root, beamCyl, flare}}
+<p>Two newer operators show up a lot:</p>
+<ul>
+  <li><b>Nullish coalescing <code>??</code></b>: <code>options.dpr ?? 2</code> means "use <code>options.dpr</code> unless it is <code>null</code> or <code>undefined</code>". Unlike <code>||</code>, it keeps legitimate falsy values like <code>0</code>. In <code>_fireEnemyLaser</code>, <code>enemy.spread ?? (…)</code> picks a default spread.</li>
+  <li><b>Optional chaining <code>?.</code></b>: <code>e.target.files?.[0]</code> in <code>main.js</code> gives <code>undefined</code> instead of throwing if <code>files</code> is missing.</li>
+</ul>
+<p>And object <b>spread</b> builds the quality settings by copying a tier's fields into a new object and adding one more:</p>
+{{code:src/quality.js|find=const settings = { ...(TIERS[tierName]|before=2|after=1}}
+<aside class="callout key"><p>Spread makes a <strong>shallow copy</strong>: a new outer object, but any objects
+<em>inside</em> it (like the <code>jediSphereSegments</code> array) are still shared with <code>TIERS</code>. Keep that in
+mind for the references section at the end of this page.</p></aside>
+
+<h2>Template literals (and the shaders hidden inside them)</h2>
+<p>Backtick strings, <code>`like ${this}`</code>, are <a class="term" href="glossary.html#template-literal">template
+literals</a>: they can span many lines and splice values in with <code>${…}</code>. Your game uses them in three
+very different places.</p>
+<p><b>1. UI text.</b> Button labels and the custom-music button:</p>
+{{code:src/main.js|find=btnCustomMusic.textContent = `THEME:}}
+<p><b>2. CSS values written from JS.</b> The HUD positions the lead pip with a transform string built every frame
+({{ref:src/hud.js|find=this._leadPipEl.style.transform = `translate3d(}}).</p>
+<p><b>3. Whole GPU programs.</b> A <a class="term" href="glossary.html#shader">shader</a> is a small program written
+in a language called GLSL that runs on the graphics card. Three.js accepts the shader's source code as a plain
+string, so the game writes GLSL inside template literals, and even splices JavaScript constants into it:</p>
+{{code:src/fx.js|find=#define MAX_HITS|before=1|after=4|hl=#define MAX_HITS}}
+<p>The <code>${SHIELD_MAX_HITS}</code> is filled in by JavaScript <em>before</em> the GPU ever sees the string, so the
+JS array size and the GLSL loop size can never disagree. <code>models.js</code> does the same to share a GLSL helper
+function between two sky shaders: <code>${EQUIRECT_UV_GLSL}</code>
+({{ref:src/models.js|find=${EQUIRECT_UV_GLSL|nth=1}}).</p>
+<aside class="callout note"><p>You'll see <code>/* glsl */</code> in front of some of these strings
+({{ref:src/fx.js|find=vertexShader: /* glsl */ `|nth=1}}). It does nothing at runtime; editor plugins use it to
+syntax-highlight the string as GLSL.</p></aside>
+
+<h2><code>Set</code> and <code>Map</code></h2>
+<p>A <a class="term" href="glossary.html#js-set"><code>Set</code></a> is a collection of unique values with fast
+<code>add</code>, <code>delete</code> and <code>has</code>. The game keeps the keys currently held down in one:</p>
+{{code:src/game.js|find=this.keys = new Set();}}
+<p>Key-down adds the key's <code>code</code> (like <code>"KeyW"</code>, <code>"ShiftLeft"</code>), key-up deletes it
+({{ref:src/game.js|find=this.keys.delete(e.code);}}), and the flight code simply asks every frame:</p>
+{{code:src/game.js|find=if (this.keys.has('KeyA') || this.keys.has('ArrowLeft')) targetYawRate += 1.65;|after=3}}
+<p>This splits input into two kinds. <em>Held</em> actions (turn, throttle, fire) are polled from the Set each frame.
+<em>One-shot</em> actions (fire a torpedo, toggle the camera) run directly inside the <code>keydown</code> handler.
+Try it below: click the box, then press keys. The Set and the actions the game would derive from it update live.</p>
+<div class="viz" id="viz-keys" tabindex="0" aria-label="Keyboard Set visualiser. Click and press keys.">
+  <canvas width="800" height="150"></canvas>
+  <div class="readout">Click here, then hold W, A, D, Shift, Space… (focus is needed for key events)</div>
+</div>
+<script>(function () {
+  const root = document.getElementById('viz-keys');
+  const c = root.querySelector('canvas');
+  const ctx = c.getContext('2d');
+  const out = root.querySelector('.readout');
+  const col = (v) => Academy.css(v);
+  const keys = new Set();
+  root.addEventListener('keydown', function (e) { if (e.code === 'Space' || e.code.indexOf('Arrow') === 0) e.preventDefault(); keys.add(e.code); draw(); });
+  root.addEventListener('keyup', function (e) { keys.delete(e.code); draw(); });
+  root.addEventListener('blur', function () { keys.clear(); draw(); });
+  root.addEventListener('click', function () { root.focus(); });
+  function actions() {
+    const a = [];
+    let yaw = 0;
+    if (keys.has('KeyA') || keys.has('ArrowLeft')) yaw += 1.65;
+    if (keys.has('KeyD') || keys.has('ArrowRight')) yaw -= 1.65;
+    if (yaw) a.push('targetYawRate = ' + yaw);
+    if (keys.has('ArrowUp')) a.push('pitch up');
+    if (keys.has('ArrowDown')) a.push('pitch down');
+    let speed = 'cruiseSpeed (46)';
+    if (keys.has('KeyW')) speed = 'maxSpeed (72)';
+    if (keys.has('KeyS')) speed = 'minSpeed (20)';
+    if (keys.has('ShiftLeft') || keys.has('ShiftRight')) speed = 'boostSpeed (112)';
+    a.push('targetSpeed = ' + speed);
+    if (keys.has('Space')) a.push('laser beams ON');
+    if (keys.has('KeyQ') || keys.has('KeyE')) a.push('manual roll');
+    return a;
+  }
+  function draw() {
+    const w = c.width, h = c.height;
+    ctx.clearRect(0, 0, w, h);
+    ctx.font = '600 15px ui-monospace, Consolas, monospace';
+    ctx.fillStyle = col('--muted');
+    ctx.fillText('this.keys = Set(' + keys.size + ') {', 16, 28);
+    let x = 30;
+    keys.forEach(function (k) {
+      const tw = ctx.measureText(k).width + 18;
+      ctx.fillStyle = col('--accent');
+      ctx.globalAlpha = 0.18; ctx.fillRect(x, 42, tw, 30); ctx.globalAlpha = 1;
+      ctx.strokeStyle = col('--accent'); ctx.strokeRect(x, 42, tw, 30);
+      ctx.fillStyle = col('--text'); ctx.fillText(k, x + 9, 63);
+      x += tw + 8;
+    });
+    ctx.fillStyle = col('--muted');
+    ctx.fillText('}', x + 4, 63);
+    ctx.fillStyle = col('--accent-2');
+    ctx.fillText('Derived this frame: ' + actions().join('  |  '), 16, 112);
+    out.textContent = document.activeElement === root ? 'Focused: press and hold keys.' : 'Click here, then hold W, A, D, Shift, Space… (focus is needed for key events)';
+  }
+  root.addEventListener('focus', draw);
+  Academy.onTheme(draw);
+  draw();
+})();</script>
+<aside class="callout bug"><p>If the window loses focus while a key is held (alt-tab mid-turn), the browser never
+sends the <code>keyup</code>, so the key stays in the Set and the ship keeps turning until you press and release it
+again. The game clears the Set only when you continue after game over and when the X-Wing dies ({{ref:src/game.js|find=this.keys.clear();|nth=2}}). A common fix is
+<code>window.addEventListener('blur', () =&gt; this.keys.clear())</code>. (The demo above does exactly that.)</p></aside>
+
+<p>A <a class="term" href="glossary.html#js-map"><code>Map</code></a> is a key-to-value dictionary whose keys can be
+anything (not just strings, unlike a plain object). The game uses Maps as <em>caches</em>: "if I already built this,
+reuse it". TIE fighter templates are built once per variant:</p>
+{{code:src/models.js|find=export function createTieShip(variant = 'fighter') {|after=9|hl=_tieTemplates.get(variant);_tieTemplates.set(variant, tpl);}}
+<p>And <code>environment.js</code> caches backdrop textures by URL. The clever bit: it stores the
+<em>promise</em> of a texture, not the texture, so two requests for the same image while it's still downloading
+share one download:</p>
+{{code:src/environment.js|symbol=loadBackdropTexture|hl=texCache.has(imagePath);texCache.set(imagePath, promise);texCache.delete(imagePath)}}
+<p>Next to it, <code>gpuResident</code> is a <code>Set</code> of textures currently uploaded to the GPU
+({{ref:src/environment.js|find=const gpuResident = new Set();}}), used to free video memory for backdrops you're
+not looking at.</p>
+
+<h2>Typed arrays: numbers packed for speed</h2>
+<p>A normal JS array can hold anything, which costs memory and time. A
+<a class="term" href="glossary.html#typed-array">typed array</a> such as <code>Float32Array</code> is a fixed-length
+block of raw 32-bit floats, exactly the format the GPU wants. The particle system stores everything this way:</p>
+{{code:src/fx.js|find=// Simulation state (struct of arrays)|after=10}}
+<p>Particle <code>i</code>'s position is <code>pos[i*3]</code>, <code>pos[i*3+1]</code>, <code>pos[i*3+2]</code>. This
+layout is called <em>struct of arrays</em> (one array per field) as opposed to an array of
+<code>{x, y, z, age…}</code> objects. Three benefits for a game:</p>
+<ul>
+  <li><b>No garbage.</b> The arrays are allocated once at the capacity you choose. Spawning 300 sparks writes numbers into existing slots instead of creating 300 objects that the <a class="term" href="glossary.html#garbage-collection">garbage collector</a> must clean up later (which causes stutters).</li>
+  <li><b>Straight to the GPU.</b> <code>InstancedBufferAttribute</code> wraps a <code>Float32Array</code>; when it changes, Three.js uploads the bytes as-is.</li>
+  <li><b>Cache-friendly.</b> Looping over packed numbers is much faster than chasing object pointers.</li>
+</ul>
+<p>You'll find the same idea in the hyperspace starlines (<code>new Float32Array(starlineCount * 6)</code>,
+{{ref:src/game.js|find=const linePositions = new Float32Array(starlineCount * 6);}}) and the starfield.</p>
+
+<h2><code>requestAnimationFrame</code> and <code>performance.now</code></h2>
+<p><a class="term" href="glossary.html#requestanimationframe"><code>requestAnimationFrame(fn)</code></a> asks the
+browser to call <code>fn</code> once, right before the next screen refresh, passing a high-resolution timestamp in
+milliseconds. Calling it again from inside <code>fn</code> makes a loop that runs at the display's rate (60, 120,
+144 Hz…) and pauses automatically in background tabs. <code>performance.now()</code> returns the same kind of
+timestamp on demand; the constructor uses it to initialise <code>this._lastTime</code>, and the
+<code>visibilitychange</code> handler resets it when you return to the tab so the first frame back doesn't think
+minutes have passed:</p>
+{{code:src/game.js|find=document.addEventListener('visibilitychange', () => {|after=4}}
+<p>The full story (delta time, clamping to 0.05 s, update vs. render) is in <a href="03-game-loop.html">The Game
+Loop</a>.</p>
+
+<h2>The DOM: classList, textContent and style</h2>
+<p>The <a class="term" href="glossary.html#hud">HUD</a> is ordinary HTML laid over the canvas, changed from
+JavaScript through the <a class="term" href="glossary.html#dom">DOM</a>. Three tools do almost all the work:</p>
+<ul>
+  <li><code>el.textContent = '…'</code> replaces an element's text (safe: it never interprets HTML).</li>
+  <li><code>el.classList.add / remove / toggle('name', bool)</code> switches CSS classes, letting the stylesheet do the visual work (show/hide, colours, animations).</li>
+  <li><code>el.style.transform = '…'</code> sets one inline style.</li>
+</ul>
+{{code:src/hud.js|symbol=flashHit|hl=classList}}
+<p>The hit flash adds a class, and a timer removes it 180 ms later (<code>clearTimeout</code> first, so rapid hits extend one flash instead of stacking timers); <code>styles.css</code> defines what
+<code>.hit-shield</code> looks like. Writing to the DOM is <em>not free</em>: changing text or sizes can make the
+browser recompute layout. So the HUD caches the last value it wrote and skips identical writes:</p>
+{{code:src/hud.js|symbol=_setTextCached}}
+<p>With ~20 HUD values updated 60 times per second, this turns over a thousand DOM writes per second into a handful.
+Similarly, status bars move with <code>transform: scaleX(…)</code> ({{ref:src/hud.js|symbol=_setFillCached}}) because
+transforms can be animated by the compositor without re-running page layout.</p>
+
+<h2>Canvas 2D: drawing the radar</h2>
+<p>Some HUD parts are pictures drawn with code. A <code>&lt;canvas&gt;</code> element plus
+<code>getContext('2d')</code> gives you an immediate-mode drawing API: you clear, then issue commands (paths, arcs,
+rectangles) every time you want a new picture. The radar is redrawn from scratch each update:</p>
+{{code:src/hud.js|find=_renderRadar(playerMesh, enemies, powerups|after=27|hl=ctx.clearRect;ctx.arc}}
+<p>Note the shape of each drawing: <code>beginPath()</code> → path commands → <code>stroke()</code> or
+<code>fill()</code>. The interesting maths (turning enemy positions into radar dots relative to where the ship is
+facing) is explained in the <a href="3d-math-primer.html">3D Math Primer</a>. All the interactive visualisations on
+this course's pages are drawn the same way.</p>
+<aside class="callout note"><p>The <em>main</em> game canvas is also a <code>&lt;canvas&gt;</code>, but Three.js asks it
+for a <code>webgl2</code> context instead of <code>2d</code>. Same element, completely different drawing API.</p></aside>
+
+<h2>localStorage: remembering between visits</h2>
+<p><a class="term" href="glossary.html#localstorage">localStorage</a> is a tiny string-to-string store that survives
+reloads. The high score is read in the constructor and written when you beat it:</p>
+{{code:src/game.js|find=this.highScore = Number(localStorage.getItem(HIGHSCORE_KEY) || 0);}}
+{{code:src/game.js|find=if (this.score > this.highScore) {|nth=1|after=3|title=Inside _gameOver (_destroyEnemy runs the same check on every kill)}}
+<p>Everything is stored as a string, hence <code>String(…)</code> on the way in and <code>Number(…)</code> on the way
+out. <code>getItem</code> returns <code>null</code> for a missing key, and <code>Number(null || 0)</code> is
+<code>0</code>. The quality setting is stored the same way, but more defensively:</p>
+{{code:src/quality.js|symbol=getQualityPreference|hl=try {;catch {}}
+<aside class="callout bug"><p>Notice the inconsistency: <code>quality.js</code> wraps every storage call in
+<code>try/catch</code> ("localStorage may be unavailable (privacy mode)"), but <code>game.js</code> calls
+<code>localStorage.getItem</code> unguarded in the constructor. When a browser blocks site storage (some strict
+privacy settings, some embedded iframes), merely <em>touching</em> <code>localStorage</code> throws a
+<code>SecurityError</code>, the constructor stops halfway, and the game never starts. Also, the high-score write
+runs on <em>every kill</em> once you're past the old record: cheap, but writing it once at game over would be
+enough.</p></aside>
+
+<h2>Promises and async code</h2>
+<p>Downloading files, decoding images and compiling shaders take time, and JavaScript must not freeze while waiting.
+A <a class="term" href="glossary.html#promise">Promise</a> is an object representing a result that will arrive later.
+You attach what to do next with <code>.then(onSuccess, onError)</code> / <code>.catch(onError)</code>, or you write
+<code>await</code> inside an <a class="term" href="glossary.html#async-await"><code>async</code> function</a>, which
+reads like normal top-to-bottom code but pauses at each <code>await</code> without blocking the page.</p>
+<h3>The <code>async</code>/<code>await</code> style</h3>
+{{code:src/environment.js|symbol=loadBackdropBitmap|hl=await}}
+<ol class="annot">
+  <li>{{ln:src/environment.js|find=const res = await fetch(imagePath);}} <b><code>fetch</code></b> requests the JPEG and resolves to a <code>Response</code> once the headers arrive.</li>
+  <li>{{ln:src/environment.js|find=if (!res.ok) throw new Error(|nth=2}} <b>Errors become rejections.</b> <code>fetch</code> does <em>not</em> fail on a 404, so the code checks <code>res.ok</code> and throws. Inside an <code>async</code> function, a <code>throw</code> rejects the returned promise.</li>
+  <li>{{ln:src/environment.js|find=const bitmap = await createImageBitmap(await res.blob()}} <b><code>createImageBitmap</code></b> decodes (and flips) the image off the main thread. The comment above the function explains why: uploading a plain <code>&lt;img&gt;</code> cost ~30 ms per backdrop on an Intel Iris Xe.</li>
+</ol>
+<h3>The <code>.then()</code> chain style</h3>
+<p>The same job written as a chain, for the pre-baked sky noise textures. Each <code>.then</code> receives the
+previous step's result; one <code>.catch</code> at the end handles a failure anywhere in the chain:</p>
+{{code:src/environment.js|find=return fetch(path)|after=12}}
+<h3>Wrapping an old callback API</h3>
+<p><code>decodeAudioData</code> (turning a WAV file into playable audio) has an older callback form. The audio engine
+wraps it in <code>new Promise((resolve, reject) =&gt; …)</code> so it fits into the chain:</p>
+{{code:src/audio.js|symbol=_loadExplosionSound|hl=new Promise}}
+<p>And when it fails (file missing, offline), <code>.catch</code> falls back to generating explosion sounds with
+code. Finally, <code>renderer.compileAsync</code> returns a promise that resolves when every shader is compiled, so
+<code>_prewarmShaders</code> passes the same cleanup function for both outcomes: <code>.then(done, done)</code>
+({{ref:src/game.js|find=this.renderer.compileAsync(this.scene, this.camera).then(done, done);}}).</p>
+<aside class="callout warn"><p>Promises run their callbacks <em>later</em>, on a future turn of the event loop. Code right
+after <code>loadBackdropTexture(url).then(…)</code> runs <strong>before</strong> the texture exists. Also notice how
+often the game writes <code>.catch(() =&gt; {})</code>: that silently swallows errors. It's reasonable for optional
+extras (fullscreen refused, theme file absent), but when something mysteriously doesn't load, temporarily put a
+<code>console.warn</code> in those empty catches.</p></aside>
+
+<h2>Pointer Lock and Fullscreen</h2>
+<p>Normal mouse events stop at the screen edge. The <a class="term" href="glossary.html#pointer-lock">Pointer Lock
+API</a> hides the cursor and reports raw movement (<code>movementX</code>/<code>movementY</code>) forever, which is
+what flight and FPS games want:</p>
+{{code:src/game.js|symbol=togglePointerLock}}
+{{code:src/game.js|find=if (document.pointerLockElement === this.canvas) {|nth=1|after=12|title=Inside the mousemove handler|hl=e.movementX}}
+<p>When locked, the handler uses <code>movementX</code>; otherwise it computes the delta between successive
+<code>clientX</code> positions and ignores jumps over 120 px (the cursor leaving and re-entering the window). Both
+paths only <em>accumulate</em> into <code>this.mouseDelta</code>; <code>_updatePlayer</code> consumes and zeroes it
+once per frame. Events can arrive many times per frame, so accumulating is the right pattern.</p>
+<p>The <a class="term" href="glossary.html#fullscreen-api">Fullscreen API</a> works the same way:</p>
+{{code:src/game.js|symbol=enterFullscreen}}
+<aside class="callout key"><p><strong>User activation.</strong> Browsers only allow fullscreen, pointer lock and audio
+playback in response to a real user gesture (a click or key press). That's why <code>main.js</code> calls
+<code>game.sound.init()</code> and <code>game.enterFullscreen()</code> <em>inside</em> the LAUNCH button's click
+handler, and why <code>SoundEngine.prepare()</code> creates the audio context early but leaves it suspended until
+that click. <code>requestFullscreen()</code> returns a promise that rejects if the browser refuses, hence the
+<code>.catch(() =&gt; {})</code>.</p></aside>
+
+<h2>Objects are shared by reference (the bug that broke enemy lasers)</h2>
+<p>This is the most important idea on the page. It caused a real, game-changing bug in your code.</p>
+<h3>Values vs references</h3>
+<p>Numbers, strings and booleans are <em>primitives</em>: assigning one copies the value.
+Objects (including arrays, and every <code>THREE.Vector3</code>) are different: a variable holds a
+<a class="term" href="glossary.html#reference-vs-copy">reference</a> to the object, like a house address. Assigning
+copies the address, not the house.</p>
+<pre class="code" data-lang="js" data-title="Simplified">
+let a = 5;      let b = a;   b = 9;     // a is still 5 (primitive: copied)
+
+const v = new THREE.Vector3(1, 0, 0);
+const w = v;                               // same object, two names
+w.x = 42;                                  // v.x is now 42 too!
+
+const c = v.clone();                       // a NEW Vector3 with the same numbers
+c.x = 7;                                   // v.x is still 42
+</pre>
+<p>Three.js methods like <code>add</code>, <code>sub</code>, <code>normalize</code>, <code>multiplyScalar</code> change
+the vector they're called on <em>and return that same vector</em> (so you can chain them). They never create a new
+one. <code>clone()</code> creates a new one; <code>copy(other)</code> overwrites this vector's numbers with
+another's.</p>
+
+<h3>The scratch-vector pattern</h3>
+<p>Creating a <code>new THREE.Vector3()</code> is cheap once, but the game does vector maths thousands of times per
+frame. Thousands of short-lived objects per frame means the garbage collector runs often, and a GC pause shows up as
+a <a class="term" href="glossary.html#hitch">hitch</a>. So the constructor creates a set of reusable
+<a class="term" href="glossary.html#scratch-vector">scratch vectors</a> once:</p>
+{{code:src/game.js|find=// Reusable math vectors|after=23|hl=this._tmpVec = new;this._tmpVec2 = new}}
+<p>Any method may borrow <code>this._tmpVec</code> for a temporary calculation. That's safe <strong>only if nobody
+keeps the reference</strong>. A scratch vector is like a whiteboard in a shared office: fine for working something
+out, terrible for leaving a note you need tomorrow, because the next person will wipe it.</p>
+
+<h3>The historical bug</h3>
+<p>Here is the original (vibe-coded) <code>_fireEnemyLaser</code>, from before the performance pass (commit
+<code>9c162ce</code>), shortened:</p>
+<pre class="code" data-lang="js" data-title="Original version (before commit 9c162ce), shortened">
+const leadPos = this._tmpVec            // borrow the shared scratch vector...
+  .copy(this.playerRoot.position)
+  .addScaledVector(playerFwd, ...);
+// ...random spread added to leadPos...
+const dir = leadPos.sub(startPos).normalize();   // dir IS this._tmpVec (sub/normalize return it)
+// ...
+this.lasers.push({
+  mesh: bolt,
+  vel: dir.multiplyScalar(lSpeed),      // stores THE SCRATCH VECTOR as the bolt's velocity!
+  ...
+});
+</pre>
+<p><code>sub</code>, <code>normalize</code> and <code>multiplyScalar</code> all return the same object, so
+<code>vel</code> was <code>this._tmpVec</code> itself. Every bolt in flight had the <em>same</em> velocity object,
+and dozens of other lines kept writing to it. Worst of all, the laser update loop of that era began like this:</p>
+<pre class="code" data-lang="js" data-title="Original _updateLasers, first lines">
+const prevPos = this._tmpVec;                 // the same scratch vector, again!
+for (let i = this.lasers.length - 1; i &gt;= 0; i--) {
+  const l = this.lasers[i];
+  prevPos.copy(l.mesh.position);              // overwrites every bolt's "velocity" with this bolt's position
+  l.mesh.position.addScaledVector(l.vel, dt); // so: position += position * dt
+</pre>
+<p>So each frame, a bolt's velocity became <em>its own position</em> (or another bolt's, or the vector from some TIE
+to the player, computed by the AI a moment earlier). Bolts didn't fly at you; they curved away from the centre of
+the world and sped up. The fix comment in the code records the effect: about <strong>0.4%</strong> of enemy shots hit
+at wave 4, versus about 5% once fixed. Here is today's version:</p>
+{{code:src/game.js|symbol=_fireEnemyLaser|hl=const startPos = new THREE.Vector3();;const dir = leadPos.sub(startPos).normalize();;vel: dir.clone().multiplyScalar(lSpeed),;pos: startPos,}}
+<ol class="annot">
+  <li>{{ln:src/game.js|find=const startPos = new THREE.Vector3();}} <b>A brand-new vector</b> for the muzzle position. It becomes the bolt's <code>pos</code>, so it must not be shared: one allocation per shot is the price, and it's fine (a few shots per second).</li>
+  <li>{{ln:src/game.js|find=const leadPos = this._tmpVec}} <b>Scratch vector, used correctly:</b> the aim point is a temporary, consumed within this function.</li>
+  <li>{{ln:src/game.js|find=const dir = leadPos.sub(startPos).normalize();}} <b><code>dir</code> is still <code>this._tmpVec</code></b>. It's used immediately to orient the bolt (<code>setFromUnitVectors</code> copies the information into a new quaternion), so that's fine…</li>
+  <li>{{ln:src/game.js|find=vel: dir.clone().multiplyScalar(lSpeed),}} <b>…but the velocity is stored, so it's cloned.</b> <code>dir.clone()</code> creates a private Vector3 for this bolt. One word fixed the bug.</li>
+</ol>
+<p>Because bolts now actually hit, the fix needed balancing: <code>ENEMY_AIM_SPREAD_SCALE</code> and
+<code>ENEMY_LASER_DAMAGE_SCALE</code> ({{ref:src/game.js|find=const ENEMY_AIM_SPREAD_SCALE = 2.0;}}) were added to
+make TIE pilots worse shots and soften each hit.</p>
+
+<h3>See it happen</h3>
+<p>The visualisation below re-creates the bug in 2D. The TIE on the left fires at the X-Wing on the right. The update
+loop is a faithful copy of the old one: <code>prevPos</code> is the scratch vector, overwritten with each bolt's
+position before moving it. In <b>shared</b> mode the bolts' <code>vel</code> <em>is</em> that scratch vector; in
+<b>clone</b> mode each bolt gets <code>dir.clone()</code>. The cross marks the world origin (0, 0).</p>
+<div class="viz" id="viz-refs">
+  <canvas width="800" height="320"></canvas>
+  <div class="controls">
+    <button data-act="fire">Fire bolt</button>
+    <button data-act="burst">Fire 5</button>
+    <label><input type="radio" name="refmode" value="shared" checked> vel = scratch (original bug)</label>
+    <label><input type="radio" name="refmode" value="clone"> vel = dir.clone() (fixed)</label>
+    <button data-act="reset">Reset</button>
+  </div>
+  <div class="readout"></div>
+</div>
+<script>(function () {
+  const root = document.getElementById('viz-refs');
+  const c = root.querySelector('canvas');
+  const ctx = c.getContext('2d');
+  const out = root.querySelector('.readout');
+  const col = (v) => Academy.css(v);
+  const W = c.width, H = c.height, OX = W / 2, OY = H / 2;
+  const tie = { x: -330, y: 70 }, ship = { x: 320, y: -30 };
+  const SPEED = 260;
+  let scratch = { x: 0, y: 0, id: 'scratch' };
+  let bolts = [], fired = 0, hits = 0, mode = 'shared', objCounter = 0, last = performance.now();
+  function fire() {
+    const sx = tie.x, sy = tie.y;
+    // leadPos = scratch.copy(player) + spread; dir = leadPos.sub(start).normalize()
+    scratch.x = ship.x + (Math.random() - 0.5) * 40 - sx;
+    scratch.y = ship.y + (Math.random() - 0.5) * 40 - sy;
+    const len = Math.hypot(scratch.x, scratch.y);
+    scratch.x /= len; scratch.y /= len;
+    const dir = scratch;
+    let vel;
+    if (mode === 'shared') { dir.x *= SPEED; dir.y *= SPEED; vel = dir; }
+    else { vel = { x: dir.x * SPEED, y: dir.y * SPEED, id: 'v' + (++objCounter) }; }
+    bolts.push({ pos: { x: sx, y: sy }, vel: vel, life: 2.2, trail: [] });
+    fired++;
+  }
+  function update(dt) {
+    const prevPos = scratch;
+    for (let i = bolts.length - 1; i >= 0; i--) {
+      const l = bolts[i];
+      l.life -= dt;
+      prevPos.x = l.pos.x; prevPos.y = l.pos.y;           // prevPos.copy(l.pos)
+      l.pos.x += l.vel.x * dt; l.pos.y += l.vel.y * dt;   // l.pos.addScaledVector(l.vel, dt)
+      l.trail.push({ x: l.pos.x, y: l.pos.y });
+      if (l.trail.length > 40) l.trail.shift();
+      let remove = l.life <= 0 || Math.abs(l.pos.x) > 2000 || Math.abs(l.pos.y) > 2000;
+      if (!remove && Math.hypot(l.pos.x - ship.x, l.pos.y - ship.y) < 18) { hits++; remove = true; }
+      if (remove) bolts.splice(i, 1);
+    }
+  }
+  function sx(x) { return OX + x; }
+  function sy(y) { return OY - y; }
+  function draw() {
+    ctx.clearRect(0, 0, W, H);
+    ctx.strokeStyle = col('--border'); ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(OX - 8, OY); ctx.lineTo(OX + 8, OY); ctx.moveTo(OX, OY - 8); ctx.lineTo(OX, OY + 8); ctx.stroke();
+    ctx.fillStyle = col('--muted'); ctx.font = '12px ui-monospace, Consolas, monospace';
+    ctx.fillText('origin (0,0)', OX + 10, OY + 16);
+    ctx.fillStyle = col('--bug'); ctx.beginPath(); ctx.arc(sx(tie.x), sy(tie.y), 10, 0, Math.PI * 2); ctx.fill();
+    ctx.fillText('TIE', sx(tie.x) - 10, sy(tie.y) + 26);
+    ctx.strokeStyle = col('--accent-2'); ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(sx(ship.x), sy(ship.y), 18, 0, Math.PI * 2); ctx.stroke();
+    ctx.fillStyle = col('--accent-2'); ctx.fillText('X-Wing', sx(ship.x) - 20, sy(ship.y) + 34);
+    const box = { x: 14, y: 14 };
+    for (const b of bolts) {
+      ctx.strokeStyle = col('--try'); ctx.globalAlpha = 0.35; ctx.lineWidth = 2; ctx.beginPath();
+      b.trail.forEach(function (p, k) { if (k === 0) ctx.moveTo(sx(p.x), sy(p.y)); else ctx.lineTo(sx(p.x), sy(p.y)); });
+      ctx.stroke(); ctx.globalAlpha = 1;
+      ctx.fillStyle = col('--try'); ctx.beginPath(); ctx.arc(sx(b.pos.x), sy(b.pos.y), 4, 0, Math.PI * 2); ctx.fill();
+      if (mode === 'shared' && b.vel === scratch) {
+        ctx.strokeStyle = col('--bug'); ctx.globalAlpha = 0.5; ctx.lineWidth = 1; ctx.setLineDash([3, 4]);
+        ctx.beginPath(); ctx.moveTo(sx(b.pos.x), sy(b.pos.y)); ctx.lineTo(box.x + 110, box.y + 28); ctx.stroke();
+        ctx.setLineDash([]); ctx.globalAlpha = 1;
+      }
+    }
+    const distinct = new Set(bolts.map(function (b) { return b.vel; })).size;
+    ctx.fillStyle = col('--panel'); ctx.globalAlpha = 0.85; ctx.fillRect(box.x, box.y, 230, 40); ctx.globalAlpha = 1;
+    ctx.strokeStyle = mode === 'shared' ? col('--bug') : col('--try'); ctx.strokeRect(box.x, box.y, 230, 40);
+    ctx.fillStyle = col('--text');
+    ctx.fillText('velocity objects in memory: ' + distinct, box.x + 8, box.y + 17);
+    ctx.fillText('bolts in flight: ' + bolts.length, box.x + 8, box.y + 33);
+    out.textContent = 'fired ' + fired + '   hits ' + hits + '   hit rate ' + (fired ? (100 * hits / fired).toFixed(0) : 0) + '%' +
+      (mode === 'shared' ? '\nEvery bolt\'s vel === scratch, and the loop overwrites scratch with a bolt position: each bolt flies AWAY from the origin, accelerating.' :
+        '\nEach bolt owns its velocity; the loop can scribble on the scratch vector all it likes.');
+  }
+  function frame(now) {
+    const dt = Math.min(0.05, (now - last) / 1000); last = now;
+    update(dt); draw();
+    requestAnimationFrame(frame);
+  }
+  root.querySelectorAll('button').forEach(function (b) {
+    b.addEventListener('click', function () {
+      const a = b.dataset.act;
+      if (a === 'fire') fire();
+      if (a === 'burst') { let n = 0; const id = setInterval(function () { fire(); if (++n >= 5) clearInterval(id); }, 140); }
+      if (a === 'reset') { bolts = []; fired = 0; hits = 0; }
+    });
+  });
+  root.querySelectorAll('input[name=refmode]').forEach(function (r) {
+    r.addEventListener('change', function () { mode = r.value; bolts = []; fired = 0; hits = 0; });
+  });
+  requestAnimationFrame(frame);
+})();</script>
+
+<h3>Living safely with scratch vectors</h3>
+<p>The current code shows the defensive habits that keep the pattern safe:</p>
+<ul>
+  <li><b>Clone when you store.</b> <code>_destroyEnemy</code> does <code>const pos = e.mesh.position.clone()</code>
+    ({{ref:src/game.js|find=const pos = e.mesh.position.clone();}}) before removing the enemy, because the explosion
+    and the dropped power-up need that position after the mesh is gone.</li>
+  <li><b>Dedicated scratch vectors per system.</b> <code>_updateEnemies</code> keeps its direction-to-player in
+    <code>this._eToPlayer</code>, not <code>this._tmpVec</code>, because halfway through the loop it calls
+    <code>_fireEnemyLaser</code>, which overwrites <code>_tmpVec</code> and <code>_tmpVec2</code>
+    ({{ref:src/game.js|find=const toPlayerNorm = this._eToPlayer;}}).</li>
+  <li><b>Use it, then forget it.</b> A scratch vector's value is valid only until the next function call that might
+    borrow the same one.</li>
+</ul>
+<aside class="callout warn"><p>There's still a near-miss in <code>_updateTorpedoes</code>: <code>prevPos</code> is
+<code>this._tmpVec</code>, and further down, when a torpedo hits a big asteroid, <code>const torpDir =
+this._tmpVec.copy(t.vel).normalize()</code> ({{ref:src/game.js|find=const torpDir = this._tmpVec.copy(t.vel).normalize();}})
+silently overwrites <code>prevPos</code>. Two names, one object. It is harmless only because the loop
+<code>break</code>s and removes that torpedo straight away. Move one line and it becomes a bug.</p></aside>
+<aside class="callout key"><p>Sharing isn't always bad; sometimes it's the point. Every frame the game does
+<code>hs.enemies = this.enemies</code> ({{ref:src/game.js|find=hs.enemies = this.enemies;}}), passing the
+<em>live</em> enemy array to the HUD without copying it. And all TIE fighters of one variant share one geometry and
+material (that's why <code>_destroyEnemy</code> must <em>not</em> dispose them). Ask yourself each time: do I want
+another name for the same thing, or my own copy?</p></aside>
+<aside class="callout try"><p>Want to feel the bug in the real game? In <code>_fireEnemyLaser</code>, temporarily change
+<code>vel: dir.clone().multiplyScalar(lSpeed)</code> to <code>vel: dir.multiplyScalar(lSpeed)</code>, reload, survive to
+wave 2, and watch the green bolts. Then change it back.</p></aside>
+
+<h2>Recap</h2>
+<ul>
+  <li>The game is plain <b>ES modules</b>: <code>index.html</code> maps <code>'three'</code> with an <b>import map</b>, preloads key files, and starts <code>src/main.js</code>.</li>
+  <li><b>Classes</b> hold state on <code>this</code>; <code>this</code> depends on how a function is called, so <code>_animate</code> is <b>bound</b> once before being handed to <code>requestAnimationFrame</code>.</li>
+  <li><b>Arrow functions</b> keep the outer <code>this</code> in event handlers; <b>closures</b> keep variables alive (main.js buttons, the X-Wing's glow helpers, <code>buildSpaceEnvironment</code>).</li>
+  <li><b>Destructuring + defaults</b> make option objects tidy; <code>??</code> and <code>?.</code> handle missing values.</li>
+  <li><b>Template literals</b> carry GLSL shader source with JS constants spliced in.</li>
+  <li><b>Set</b> = held keys; <b>Map</b> = caches (including caches of promises); <b>typed arrays</b> = garbage-free particle data.</li>
+  <li>The HUD is <b>DOM + Canvas 2D</b>, with cached writes; settings persist in <b>localStorage</b> (unguarded in <code>game.js</code>).</li>
+  <li><b>Promises/async</b> load textures and sounds without freezing; <b>Pointer Lock / Fullscreen / audio</b> need a user gesture.</li>
+  <li><b>Objects are references.</b> Scratch vectors avoid garbage but must never be stored; the original enemy lasers stored one, and <code>dir.clone()</code> fixed it.</li>
+</ul>
+
+<h2>Where to look next</h2>
+<ul>
+  <li><a href="02-threejs-fundamentals.html">Three.js Fundamentals</a>: what <code>THREE.Scene</code>, <code>Mesh</code> and friends are, using the game's own setup.</li>
+  <li><a href="3d-math-primer.html">3D Math Primer</a>: what all those <code>Vector3</code> calls actually compute.</li>
+  <li><a href="03-game-loop.html">The Game Loop</a>: <code>_animate</code> in detail.</li>
+  <li><a href="05-input-and-controls.html">Input &amp; Controls</a>: the full keyboard/mouse pipeline built on the events above.</li>
+  <li><a href="11-hud-and-cockpit.html">HUD &amp; Cockpit</a>: the DOM and Canvas 2D techniques at full size.</li>
+</ul>

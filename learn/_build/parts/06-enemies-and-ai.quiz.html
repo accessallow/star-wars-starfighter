@@ -1,0 +1,35 @@
+<div class="quiz-q" data-correct="2">
+  <p class="prompt">In <code>ENEMY_SPECS</code>, Vader has <code>fireRate: 0.95</code> and a fighter has <code>fireRate: 1.65</code>. Who shoots more often?</p>
+  <ul class="choices"><li>The fighter, because 1.65 is a bigger rate</li><li>They shoot equally often; fireRate only affects bolt speed</li><li>Vader, because fireRate is the number of seconds between shots</li><li>It depends only on the wave number</li></ul>
+  <div class="explain">Despite its name, <code>fireRate</code> is a <em>period</em>: after each shot the AI resets <code>e.fireTimer = e.fireRate + random(0..0.55)</code>. A smaller number means a shorter wait, so Vader fires more often. Wave scaling divides it further (by up to 1.55).</div>
+</div>
+<div class="quiz-q" data-correct="0">
+  <p class="prompt">What normally makes an attacking TIE switch to <code>'evade'</code> in every wave?</p>
+  <ul class="choices"><li>Getting closer than 82 units to the player</li><li>Being hit by any laser</li><li>Running out of laser energy</li><li>Seeing an asteroid within 30 units</li></ul>
+  <div class="explain">The core transition is <code>if (dist &lt; 82 &amp;&amp; e.aiMode === 'attack')</code>, which starts a 2.6–3.7 s evade timer. Low-hp evasion only exists from wave 3, torpedo/lock dodging only for interceptors and Vader, and asteroids are handled by avoidance steering, not by the state machine.</div>
+</div>
+<div class="quiz-q" data-correct="3">
+  <p class="prompt">Why does the TIE leave evade mode on "timer expired <em>or</em> farther than 235 units" instead of simply "farther than 82 units"?</p>
+  <ul class="choices"><li>Because 235 is the laser range</li><li>To save CPU time</li><li>Because the bombers need it for their standoff orbit</li><li>Using different enter/leave conditions (hysteresis) stops the TIE from flipping states every frame around 82 units</li></ul>
+  <div class="explain">If entering and leaving used the same threshold, a TIE hovering near 82 units would jitter between states. Different thresholds (82 to enter, timer/235 to leave) give each state time to play out: that is hysteresis.</div>
+</div>
+<div class="quiz-q" data-correct="1">
+  <p class="prompt">What does <code>e.mesh.quaternion.slerp(targetQuat, Math.min(1, dt * e.turnRate))</code> do each frame?</p>
+  <ul class="choices"><li>Instantly points the TIE at the desired direction</li><li>Rotates the TIE a fraction of the remaining way toward the desired orientation, so turns are fast when far off and gentle when nearly aligned</li><li>Rotates the TIE at a constant number of degrees per second</li><li>Moves the TIE forward by its speed</li></ul>
+  <div class="explain">Slerp blends between the current and target rotation. Using a fraction (<code>dt × turnRate</code>) of the <em>remaining</em> gap gives an exponential approach, not a constant angular speed. Movement happens on the next lines with <code>addScaledVector</code>.</div>
+</div>
+<div class="quiz-q" data-correct="2">
+  <p class="prompt">In the original code, why did enemy bolts almost never hit (about 0.4% at wave 4)?</p>
+  <ul class="choices"><li>The aim spread was far too large</li><li>Bolts were removed after 0.2 seconds</li><li>Every bolt's velocity was the same shared scratch vector <code>this._tmpVec</code>, which other code overwrote every frame</li><li>The collision test used the wrong radius</li></ul>
+  <div class="explain"><code>leadPos.sub(...).normalize().multiplyScalar(...)</code> modifies and returns the same <code>_tmpVec</code>, so every bolt stored a reference to one shared vector. <code>_updateLasers</code> then reused <code>_tmpVec</code> as <code>prevPos</code>, turning each bolt's "velocity" into its own position. The fix was <code>dir.clone()</code>; the spread and damage knobs were added afterwards to rebalance.</div>
+</div>
+<div class="quiz-q" data-correct="0">
+  <p class="prompt">A TIE behind you (not on screen) decides to fire. What happens?</p>
+  <ul class="choices"><li>Half the time it doesn't fire; otherwise it fires a bolt aimed 9–16 units wide of you, marked <code>harmless</code></li><li>It fires normally, with extra spread</li><li>It never fires while off screen</li><li>It fires a homing missile instead</li></ul>
+  <div class="explain"><code>_fireEnemyLaser</code> checks <code>_isOnScreen</code>. Off-screen: <code>if (!onScreen &amp;&amp; Math.random() &lt; 0.5) return;</code>, and the remaining shots are pushed off target and flagged <code>harmless: true</code>, so <code>_updateLasers</code> never applies their damage. You see and hear the fire, but only visible ships can hurt you.</div>
+</div>
+<div class="quiz-q" data-correct="3">
+  <p class="prompt">Which steering behaviour do bombers use when they are between 170 and 280 units from the player?</p>
+  <ul class="choices"><li>Seek straight at the player</li><li>Flee directly away</li><li>Fly to a point 85 units beside the player</li><li>Orbit: fly perpendicular to the player direction with a slight inward pull</li></ul>
+  <div class="explain">In that band the bomber sets <code>desired</code> to the perpendicular <code>(-toPlayer.z, …, toPlayer.x) × flankSign</code> plus <code>0.18 × toPlayer</code>: it circles you at standoff range, ready to launch missiles. It seeks when farther than 280 and backs off when closer than 170. The 85-unit flank point belongs to interceptors.</div>
+</div>

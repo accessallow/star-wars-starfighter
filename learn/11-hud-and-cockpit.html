@@ -1,0 +1,923 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HUD &amp; Cockpit · Starfighter Academy</title>
+<meta name="color-scheme" content="light dark">
+<script>(function(){var r=document.documentElement;try{var t=localStorage.getItem('swsf-learn-theme');if(t)r.dataset.theme=t;}catch(e){}
+var ls=[];window.Academy={theme:function(){return r.dataset.theme||(window.matchMedia&&matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');},
+onTheme:function(cb){ls.push(cb);},_listeners:ls,css:function(n){return getComputedStyle(r).getPropertyValue(n).trim();}};})();</script>
+<style>:root {
+  --bg: #f6f7fb; --panel: #ffffff; --panel-2: #eef1f7; --text: #1b2230; --muted: #5b6577; --border: #d9dee8;
+  --accent: #c48a00; --accent-2: #0a7ea4; --link: #0a6c8f; --code-bg: #f3f5f9; --code-text: #1f2633;
+  --hl-bg: rgba(255, 200, 40, 0.22); --shadow: 0 1px 2px rgba(16, 24, 40, 0.06), 0 4px 16px rgba(16, 24, 40, 0.06);
+  --tk-k: #8a2fb8; --tk-s: #0b7a3e; --tk-n: #b15a00; --tk-c: #7a8494; --tk-f: #1c5fd6; --tk-t: #a3157a; --tk-p: #0f6f8a; --tk-lib: #c0392b;
+  --key: #0a7ea4; --warn: #c27c00; --try: #18864b; --why: #6b4fd6; --bug: #c43c3c; --analogy: #b35b9e; --alt: #4f6bd6; --note: #5b6577;
+  --radius: 10px; --sidebar-w: 270px; --font: system-ui, -apple-system, 'Segoe UI', Roboto, Ubuntu, sans-serif;
+  --mono: 'Cascadia Code', 'JetBrains Mono', Consolas, 'SF Mono', Menlo, monospace;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0b0f17; --panel: #121826; --panel-2: #182033; --text: #e3e8f2; --muted: #95a0b5; --border: #263049;
+    --accent: #ffcc33; --accent-2: #4fd1ff; --link: #6cc8ff; --code-bg: #0e1422; --code-text: #dde4f0;
+    --hl-bg: rgba(255, 204, 51, 0.16); --shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 6px 20px rgba(0, 0, 0, 0.35);
+    --tk-k: #c792ea; --tk-s: #a5e075; --tk-n: #f7a35c; --tk-c: #6b7790; --tk-f: #82aaff; --tk-t: #ffcb6b; --tk-p: #89ddff; --tk-lib: #ff7a7a;
+    --key: #4fc3f7; --warn: #ffb74d; --try: #66d18f; --why: #b39dff; --bug: #ff7b7b; --analogy: #f48fd6; --alt: #8fa8ff; --note: #95a0b5;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0b0f17; --panel: #121826; --panel-2: #182033; --text: #e3e8f2; --muted: #95a0b5; --border: #263049;
+  --accent: #ffcc33; --accent-2: #4fd1ff; --link: #6cc8ff; --code-bg: #0e1422; --code-text: #dde4f0;
+  --hl-bg: rgba(255, 204, 51, 0.16); --shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 6px 20px rgba(0, 0, 0, 0.35);
+  --tk-k: #c792ea; --tk-s: #a5e075; --tk-n: #f7a35c; --tk-c: #6b7790; --tk-f: #82aaff; --tk-t: #ffcb6b; --tk-p: #89ddff; --tk-lib: #ff7a7a;
+  --key: #4fc3f7; --warn: #ffb74d; --try: #66d18f; --why: #b39dff; --bug: #ff7b7b; --analogy: #f48fd6; --alt: #8fa8ff; --note: #95a0b5;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+html { scroll-padding-top: 72px; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.65 var(--font); -webkit-font-smoothing: antialiased; }
+a { color: var(--link); text-underline-offset: 2px; }
+a:hover { text-decoration-thickness: 2px; }
+.skip { position: absolute; left: -999px; top: 8px; background: var(--panel); padding: 6px 12px; z-index: 100; }
+.skip:focus { left: 8px; }
+:focus-visible { outline: 2px solid var(--accent-2); outline-offset: 2px; border-radius: 4px; }
+
+/* ---------- top bar ---------- */
+.topbar { position: sticky; top: 0; z-index: 30; display: flex; align-items: center; gap: 12px; height: 56px; padding: 0 16px;
+  background: color-mix(in srgb, var(--panel) 88%, transparent); backdrop-filter: blur(8px); border-bottom: 1px solid var(--border); }
+.brand { font-weight: 800; letter-spacing: 0.02em; color: var(--text); text-decoration: none; white-space: nowrap; }
+.brand .logo { color: var(--accent); }
+.crumb { color: var(--muted); font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.crumb::before { content: '/'; margin-right: 10px; opacity: 0.5; }
+.spacer { flex: 1; }
+.progress-pill { font-size: 13px; color: var(--muted); border: 1px solid var(--border); border-radius: 999px; padding: 2px 10px; white-space: nowrap; }
+.progress-pill .pp-n { color: var(--accent); font-weight: 700; }
+.theme-toggle, .sb-toggle { background: var(--panel-2); color: var(--text); border: 1px solid var(--border); border-radius: 8px; width: 36px; height: 34px; cursor: pointer; font-size: 16px; }
+.sb-toggle { display: none; }
+
+/* ---------- layout ---------- */
+.layout { display: grid; grid-template-columns: var(--sidebar-w) minmax(0, 1fr); }
+.sidebar { position: sticky; top: 56px; height: calc(100vh - 56px); overflow-y: auto; padding: 18px 12px 40px; border-right: 1px solid var(--border); background: var(--panel); }
+.sidebar ul { list-style: none; margin: 0 0 6px; padding: 0; }
+.sidebar a { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: 8px; color: var(--text); text-decoration: none; font-size: 14px; line-height: 1.35; }
+.sidebar a:hover { background: var(--panel-2); }
+.sidebar a[aria-current="page"] { background: color-mix(in srgb, var(--accent) 16%, transparent); font-weight: 650; }
+.sb-num { color: var(--muted); font: 12px var(--mono); min-width: 18px; }
+.sb-done { margin-left: auto; color: var(--try); font-weight: 800; opacity: 0; }
+.sidebar a.done .sb-done { opacity: 1; }
+.sb-group { margin: 16px 10px 6px; font-size: 11px; text-transform: uppercase; letter-spacing: 0.12em; color: var(--muted); font-weight: 700; }
+main { min-width: 0; }
+.page { max-width: 900px; margin: 0 auto; padding: 32px 28px 60px; }
+.page-head h1 { font-size: clamp(28px, 4vw, 40px); line-height: 1.15; margin: 4px 0 10px; letter-spacing: -0.01em; }
+.eyebrow { margin: 0; color: var(--accent); font-weight: 700; font-size: 13px; text-transform: uppercase; letter-spacing: 0.12em; }
+.lede { font-size: 19px; color: var(--muted); margin: 0 0 18px; }
+.content h2 { font-size: 26px; margin: 46px 0 12px; padding-top: 6px; border-top: 1px solid var(--border); letter-spacing: -0.01em; }
+.content h3 { font-size: 20px; margin: 30px 0 8px; }
+.content h4 { font-size: 16px; margin: 22px 0 6px; }
+.content p, .content li { max-width: 74ch; }
+.content img, .content svg { max-width: 100%; }
+.content table { border-collapse: collapse; width: 100%; margin: 14px 0 20px; font-size: 15px; }
+.content th, .content td { border: 1px solid var(--border); padding: 7px 10px; text-align: left; vertical-align: top; }
+.content th { background: var(--panel-2); }
+.content code { font: 0.88em var(--mono); background: var(--code-bg); border: 1px solid var(--border); border-radius: 5px; padding: 1px 5px; }
+kbd { font: 12px var(--mono); border: 1px solid var(--border); border-bottom-width: 2px; border-radius: 5px; padding: 1px 6px; background: var(--panel); }
+.small { font-size: 14px; font-weight: 400; }
+hr { border: 0; border-top: 1px solid var(--border); margin: 30px 0; }
+
+/* ---------- table of contents ---------- */
+.toc { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: 12px 18px; margin: 10px 0 24px; box-shadow: var(--shadow); }
+.toc-title { margin: 0 0 4px; font-weight: 700; font-size: 13px; text-transform: uppercase; letter-spacing: 0.1em; color: var(--muted); }
+.toc ol { margin: 0; padding-left: 20px; columns: 2; column-gap: 28px; font-size: 15px; }
+.toc li { break-inside: avoid; }
+
+/* ---------- code ---------- */
+.codeblock { margin: 16px 0 22px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--code-bg); overflow: hidden; box-shadow: var(--shadow); }
+.codeblock figcaption { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 7px 12px; font-size: 13px; border-bottom: 1px solid var(--border); background: var(--panel-2); }
+.codeblock .path { font: 600 13px var(--mono); color: var(--accent-2); }
+.codeblock .range { color: var(--muted); font: 12px var(--mono); }
+.codeblock .ctitle { font-weight: 600; }
+.codeblock .ext { font-size: 12px; color: var(--muted); text-decoration: none; border: 1px solid var(--border); border-radius: 6px; padding: 1px 7px; }
+.codeblock .ext:hover { color: var(--text); }
+.copy { font-size: 12px; background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 2px 9px; cursor: pointer; }
+.codeblock pre { margin: 0; padding: 10px 0; overflow-x: auto; max-height: 560px; }
+.content .codeblock code, .codeblock code { font: 13.5px/1.55 var(--mono); color: var(--code-text); display: block; min-width: max-content; border: 0; padding: 0; background: none; border-radius: 0; }
+.codeblock .line { display: block; padding: 0 14px 0 0; }
+.codeblock .line .ln { display: inline-block; width: 4.2em; padding-right: 1em; text-align: right; color: var(--tk-c); user-select: none; opacity: 0.8; }
+.codeblock.snippet .line { padding-left: 14px; }
+.codeblock .line.hl { background: var(--hl-bg); box-shadow: inset 3px 0 0 var(--accent); }
+.codeblock .line.flash { background: color-mix(in srgb, var(--accent-2) 22%, transparent); }
+.tk-k { color: var(--tk-k); } .tk-s { color: var(--tk-s); } .tk-n { color: var(--tk-n); } .tk-c { color: var(--tk-c); font-style: italic; }
+.tk-f { color: var(--tk-f); } .tk-t { color: var(--tk-t); } .tk-p { color: var(--tk-p); } .tk-lib { color: var(--tk-lib); font-weight: 600; }
+a.ref { text-decoration: none; }
+a.ref code { color: var(--accent-2); }
+.lnref { font: 600 12px var(--mono); color: var(--panel); background: var(--accent-2); border-radius: 5px; padding: 1px 6px; cursor: pointer; white-space: nowrap; }
+.annot { list-style: none; padding: 0; margin: 8px 0 22px; }
+.annot li { margin: 8px 0; padding-left: 4px; }
+.build-error { color: #fff; background: #c43c3c; padding: 4px 8px; border-radius: 6px; font: 13px var(--mono); }
+
+/* ---------- callouts ---------- */
+.callout { --c: var(--note); margin: 18px 0; padding: 12px 16px 12px 18px; border: 1px solid color-mix(in srgb, var(--c) 40%, var(--border)); border-left: 4px solid var(--c); border-radius: var(--radius); background: color-mix(in srgb, var(--c) 8%, var(--panel)); }
+.callout > .label { margin: 0 0 4px; font-weight: 800; font-size: 13px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--c); }
+.callout > :last-child { margin-bottom: 0; }
+.callout.key { --c: var(--key); } .callout.warn { --c: var(--warn); } .callout.try { --c: var(--try); } .callout.why { --c: var(--why); }
+.callout.bug { --c: var(--bug); } .callout.analogy { --c: var(--analogy); } .callout.alt { --c: var(--alt); }
+.callout.key .label::before { content: '💡 '; } .callout.warn .label::before { content: '⚠️ '; } .callout.try .label::before { content: '🧪 '; }
+.callout.why .label::before { content: '🤔 '; } .callout.bug .label::before { content: '🐞 '; } .callout.analogy .label::before { content: '🔭 '; }
+.callout.alt .label::before { content: '⚖️ '; }
+
+/* ---------- diagrams & figures ---------- */
+.diagram { margin: 18px 0 24px; padding: 14px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); box-shadow: var(--shadow); overflow-x: auto; }
+.diagram figcaption, .diagram .cap { font-size: 14px; color: var(--muted); margin-top: 8px; text-align: center; }
+pre.mermaid { background: transparent; border: 0; margin: 0; text-align: center; font-family: var(--font); }
+pre.mermaid:not([data-processed]) { color: var(--muted); font: 13px var(--mono); white-space: pre; text-align: left; }
+.viz { margin: 18px 0 24px; padding: 16px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); box-shadow: var(--shadow); }
+.viz canvas { width: 100%; display: block; border-radius: 8px; background: var(--code-bg); }
+.viz .controls { display: flex; flex-wrap: wrap; gap: 10px 20px; align-items: center; margin-top: 12px; font-size: 14px; }
+.viz label { display: inline-flex; align-items: center; gap: 8px; }
+.viz input[type=range] { width: 160px; accent-color: var(--accent); }
+.viz output, .viz .val { font: 13px var(--mono); color: var(--accent-2); min-width: 4ch; display: inline-block; }
+.viz button, .demo button, .quiz button.reset { font: 14px var(--font); background: var(--panel-2); color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 5px 12px; cursor: pointer; }
+.viz button:hover, .demo button:hover { border-color: var(--accent); }
+.viz .readout { font: 13px var(--mono); color: var(--muted); white-space: pre-wrap; margin-top: 8px; }
+
+/* ---------- live three.js demos ---------- */
+.demo { margin: 18px 0 26px; border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; background: var(--panel); box-shadow: var(--shadow); }
+.demo .demo-bar { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--border); background: var(--panel-2); font-size: 14px; flex-wrap: wrap; }
+.demo .demo-title { font-weight: 700; }
+.demo .demo-body { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); }
+.demo textarea { width: 100%; min-height: 300px; resize: vertical; border: 0; border-right: 1px solid var(--border); padding: 12px; font: 13px/1.5 var(--mono); background: var(--code-bg); color: var(--code-text); tab-size: 2; }
+.demo iframe { width: 100%; height: 100%; min-height: 300px; border: 0; background: #05070d; display: block; }
+.demo .demo-err { display: none; padding: 8px 12px; background: color-mix(in srgb, var(--bug) 15%, var(--panel)); color: var(--bug); font: 13px var(--mono); border-top: 1px solid var(--border); }
+.demo .demo-err.show { display: block; }
+.demo .demo-note { color: var(--muted); font-size: 13px; }
+
+/* ---------- details / exercises ---------- */
+details { margin: 10px 0; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); }
+details > summary { cursor: pointer; padding: 9px 14px; font-weight: 600; list-style: none; }
+details > summary::before { content: '▸ '; color: var(--accent); }
+details[open] > summary::before { content: '▾ '; }
+details > :not(summary) { margin-left: 14px; margin-right: 14px; }
+details[open] { padding-bottom: 6px; }
+details.solution > summary { color: var(--try); }
+.exercise { border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); padding: 4px 18px 14px; margin: 18px 0; box-shadow: var(--shadow); }
+.exercise h3 { margin-top: 14px; }
+.exercise .tag { font-size: 12px; font-weight: 600; text-decoration: none; border: 1px solid var(--border); border-radius: 999px; padding: 2px 8px; margin-right: 6px; vertical-align: middle; }
+.lvl { font-size: 14px; border-radius: 999px; padding: 3px 12px; vertical-align: middle; color: #fff; }
+.lvl-easy { background: #2e9e5b; } .lvl-medium { background: #c98a00; } .lvl-hard { background: #c84141; }
+.ex-level h2 small { font-size: 15px; color: var(--muted); font-weight: 400; margin-left: 8px; }
+
+/* ---------- quizzes ---------- */
+.quiz { margin: 10px 0 30px; }
+.quiz-q { border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); padding: 12px 16px; margin: 14px 0; box-shadow: var(--shadow); }
+.quiz-q .prompt { font-weight: 650; margin: 0 0 8px; }
+.quiz-q .choices { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; }
+.quiz-q .choices button { width: 100%; text-align: left; font: 15px/1.45 var(--font); color: var(--text); background: var(--panel-2); border: 1px solid var(--border); border-radius: 8px; padding: 8px 12px; cursor: pointer; }
+.quiz-q .choices button:hover:not(:disabled) { border-color: var(--accent); }
+.quiz-q .choices button.correct { border-color: var(--try); background: color-mix(in srgb, var(--try) 16%, var(--panel)); }
+.quiz-q .choices button.wrong { border-color: var(--bug); background: color-mix(in srgb, var(--bug) 14%, var(--panel)); }
+.quiz-q .explain { display: none; margin-top: 10px; padding: 8px 12px; border-left: 3px solid var(--accent-2); background: var(--panel-2); border-radius: 6px; font-size: 15px; }
+.quiz-q.answered .explain { display: block; }
+.quiz-score { font-weight: 700; color: var(--accent); min-height: 1.2em; }
+
+/* ---------- index ---------- */
+.lesson-grid { list-style: none; padding: 0; margin: 10px 0 24px; display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 12px; }
+.lesson-card { position: relative; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); box-shadow: var(--shadow); }
+.lesson-card a { display: grid; grid-template-columns: auto 1fr; grid-template-areas: 'num t' 'num sub' 'num mins'; column-gap: 12px; padding: 14px 40px 14px 14px; text-decoration: none; color: var(--text); height: 100%; }
+.lesson-card .num { grid-area: num; font: 700 20px var(--mono); color: var(--accent); }
+.lesson-card .t { grid-area: t; font-weight: 700; line-height: 1.3; }
+.lesson-card .sub { grid-area: sub; color: var(--muted); font-size: 14px; line-height: 1.4; margin-top: 3px; }
+.lesson-card .mins { grid-area: mins; color: var(--muted); font-size: 12px; margin-top: 6px; }
+.lesson-card .check { position: absolute; top: 12px; right: 12px; z-index: 2; }
+.lesson-card input { width: 18px; height: 18px; accent-color: var(--try); cursor: pointer; }
+.lesson-card.done { border-color: color-mix(in srgb, var(--try) 50%, var(--border)); }
+h3.group { margin-top: 28px; }
+.path-steps { counter-reset: step; list-style: none; padding: 0; }
+.path-steps li { counter-increment: step; position: relative; padding: 4px 0 10px 44px; }
+.path-steps li::before { content: counter(step); position: absolute; left: 0; top: 2px; width: 30px; height: 30px; border-radius: 50%; background: var(--accent); color: #111; font-weight: 800; display: grid; place-items: center; }
+.hero { border: 1px solid var(--border); border-radius: 14px; padding: 18px 20px; background: linear-gradient(135deg, color-mix(in srgb, var(--accent) 12%, var(--panel)), color-mix(in srgb, var(--accent-2) 10%, var(--panel))); box-shadow: var(--shadow); }
+
+/* ---------- glossary ---------- */
+.az { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 14px; position: sticky; top: 60px; background: var(--bg); padding: 6px 0; z-index: 5; }
+.az a { font: 700 14px var(--mono); text-decoration: none; border: 1px solid var(--border); border-radius: 6px; padding: 2px 8px; background: var(--panel); }
+.glossary-filter input { width: 100%; max-width: 420px; padding: 8px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--panel); color: var(--text); font: 15px var(--font); }
+dl.glossary { margin: 0; }
+.letter { color: var(--accent); }
+.gentry { border-bottom: 1px solid var(--border); padding: 10px 0; }
+.gentry:target { background: var(--hl-bg); border-radius: 8px; padding-left: 8px; }
+.gentry dt { font-weight: 750; }
+.gentry dd { margin: 2px 0 0; }
+.gentry .seen { font-size: 13px; color: var(--muted); margin-top: 4px; }
+a.term { color: inherit; text-decoration: underline dotted var(--accent-2); text-underline-offset: 3px; }
+
+/* ---------- footer, pager ---------- */
+.complete-row { margin: 40px 0 10px; text-align: center; }
+.mark-complete { font: 600 15px var(--font); padding: 10px 20px; border-radius: 999px; border: 1px solid var(--try); background: transparent; color: var(--try); cursor: pointer; }
+.mark-complete.done { background: var(--try); color: #fff; }
+.pager { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 24px; }
+.pager a { display: block; padding: 12px 16px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); text-decoration: none; color: var(--text); font-weight: 650; }
+.pager a small { display: block; color: var(--muted); font-weight: 400; font-size: 12px; text-transform: uppercase; letter-spacing: 0.1em; }
+.pager .next { text-align: right; }
+.pager a:hover { border-color: var(--accent); }
+.foot { margin-top: 40px; color: var(--muted); font-size: 13px; text-align: center; }
+
+/* ---------- small screens ---------- */
+@media (max-width: 960px) {
+  .layout { grid-template-columns: 1fr; }
+  .sb-toggle { display: inline-block; }
+  .sidebar { position: fixed; left: 0; top: 56px; width: min(86vw, 320px); z-index: 25; transform: translateX(-105%); transition: transform 0.2s; box-shadow: var(--shadow); }
+  body.sb-open .sidebar { transform: none; }
+  .crumb { display: none; }
+  .demo .demo-body { grid-template-columns: 1fr; }
+  .demo textarea { border-right: 0; border-bottom: 1px solid var(--border); }
+  .toc ol { columns: 1; }
+  .page { padding: 22px 16px 50px; }
+}
+@media print {
+  .topbar, .sidebar, .pager, .complete-row, .toc { display: none; }
+  .layout { display: block; }
+}
+
+.small-btn { font-size: 12px; background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 2px 9px; cursor: pointer; margin-left: 6px; }
+</style>
+</head>
+<body data-slug="11-hud-and-cockpit">
+<a class="skip" href="#main">Skip to content</a>
+<header class="topbar">
+  <button class="sb-toggle" type="button" aria-label="Toggle course menu" aria-expanded="false">☰</button>
+  <a class="brand" href="index.html"><span class="logo" aria-hidden="true">✦</span> Starfighter Academy</a>
+  <span class="crumb">HUD &amp; Cockpit</span>
+  <span class="spacer"></span>
+  <span class="progress-pill" title="Pages marked complete"><span class="pp-n">0</span>/21</span>
+  <button class="theme-toggle" type="button" aria-label="Switch light/dark mode">◐</button>
+</header>
+<div class="layout">
+<aside class="sidebar" aria-label="Course navigation"><ul><li><a href="index.html" data-slug="index"><span class="sb-num"></span>Course Home<span class="sb-done" aria-hidden="true">✓</span></a></li></ul><p class="sb-group">Foundations</p><ul><li><a href="00-big-picture.html" data-slug="00-big-picture"><span class="sb-num">00</span>The Big Picture<span class="sb-done" aria-hidden="true">✓</span></a></li><li><a href="01-web-and-js-foundations.html" data-slug="01-web-and-js-foundations"><span class="sb-num">01</span>Web &amp; JavaScript Foundations<span class="sb-done" aria-hidden="true">✓</span></a></li><li><a href="02-threejs-fundamentals.html" data-slug="02-threejs-fundamentals"><span class="sb-num">02</span>Three.js Fundamentals<span class="sb-done" aria-hidden="true">✓</span></a></li><li><a href="3d-math-primer.html" data-slug="3d-math-primer"><span class="sb-num"></span>3D Math Primer<span class="sb-done" aria-hidden="true">✓</span></a></li><li><a href="03-game-loop.html" data-slug="03-game-loop"><span class="sb-num">03</span>The Game Loop<span class="sb-done" aria-hidden="true">✓</span></a></li></ul><p class="sb-group">Systems</p><ul><li><a href="04-player-flight-and-camera.html" data-slug="04-player-flight-and-camera"><span class="sb-num">04</span>Player Flight &amp; Camera<span class="sb-done" aria-hidden="true">✓</span></a></li><li><a href="05-input-and-controls.html" data-slug="05-input-and-controls"><span class="sb-num">05</span>Input &amp; Controls<span class="sb-done" aria-hidden="true">✓</span></a></li><li><a href="06-enemies-and-ai.html" data-slug="06-enemies-and-ai"><span class="sb-num">06</span>Enemies &amp; AI<span class="sb-done" aria-hidden="true">✓</span></a></li><li><a href="07-weapons-and-collisions.html" data-slug="07-weapons-and-collisions"><span class="sb-num">07</span>Weapons &amp; Collisions<span class="sb-done" aria-hidden="true">✓</span></a></li><li><a href="08-procedural-models.html" data-slug="08-procedural-models"><span class="sb-num">08</span>Procedural Models<span class="sb-done" aria-hidden="true">✓</span></a></li><li><a href="09-environment-and-sky.html" data-slug="09-environment-and-sky"><span class="sb-num">09</span>Environment &amp; Sky<span class="sb-done" aria-hidden="true">✓</span></a></li><li><a href="10-visual-effects.html" data-slug="10-visual-effects"><span class="sb-num">10</span>Visual Effects<span class="sb-done" aria-hidden="true">✓</span></a></li><li><a href="11-hud-and-cockpit.html" aria-current="page" data-slug="11-hud-and-cockpit"><span class="sb-num">11</span>HUD &amp; Cockpit<span class="sb-done" aria-hidden="true">✓</span></a></li><li><a href="12-audio.html" data-slug="12-audio"><span class="sb-num">12</span>Audio<span class="sb-done" aria-hidden="true">✓</span></a></li><li><a href="13-game-flow-and-levels.html" data-slug="13-game-flow-and-levels"><span class="sb-num">13</span>Game Flow &amp; Levels<span class="sb-done" aria-hidden="true">✓</span></a></li><li><a href="14-performance.html" data-slug="14-performance"><span class="sb-num">14</span>Performance &amp; Quality<span class="sb-done" aria-hidden="true">✓</span></a></li><li><a href="15-world-simulator.html" data-slug="15-world-simulator"><span class="sb-num">15</span>World Simulator &amp; Builder<span class="sb-done" aria-hidden="true">✓</span></a></li></ul><p class="sb-group">Practice</p><ul><li><a href="exercises.html" data-slug="exercises"><span class="sb-num"></span>Exercises<span class="sb-done" aria-hidden="true">✓</span></a></li><li><a href="quizzes.html" data-slug="quizzes"><span class="sb-num"></span>Quizzes<span class="sb-done" aria-hidden="true">✓</span></a></li></ul><p class="sb-group">Reference</p><ul><li><a href="glossary.html" data-slug="glossary"><span class="sb-num"></span>Glossary<span class="sb-done" aria-hidden="true">✓</span></a></li><li><a href="next-steps.html" data-slug="next-steps"><span class="sb-num"></span>Next Steps<span class="sb-done" aria-hidden="true">✓</span></a></li></ul></aside>
+<main id="main">
+<article class="page">
+<header class="page-head">
+  <p class="eyebrow">Lesson 11 · 45 min</p>
+  <h1>HUD &amp; Cockpit</h1>
+  <p class="lede">How score, bars, target brackets, the radar and the cockpit dashboard are drawn over the 3D view without slowing it down.</p>
+</header>
+<nav class="toc" aria-label="On this page"><p class="toc-title">On this page</p><ol><li><a href="#what-this-system-does">What this system does</a></li><li><a href="#how-it-connects">How it connects</a></li><li><a href="#three-ways-to-draw-a-hud">Three ways to draw a HUD</a></li><li><a href="#the-hud-markup">The HUD markup</a></li><li><a href="#feeding-the-hud-one-reused-state-object">Feeding the HUD: one reused state object</a></li><li><a href="#dirty-checking-only-touch-what-changed">Dirty checking: only touch what changed</a></li><li><a href="#3d-2d-target-brackets-and-the-lead-pip">3D → 2D: target brackets and the lead pip</a></li><li><a href="#pooling-dom-nodes">Pooling DOM nodes</a></li><li><a href="#the-tactical-radar-canvas-2d">The tactical radar (canvas 2D)</a></li><li><a href="#coordinate-and-heading-tapes-four-small-canvases">Coordinate and heading tapes: four small canvases</a></li><li><a href="#banners-flashes-and-the-hud-warm-up">Banners, flashes and the HUD warm-up</a></li><li><a href="#the-cockpit-overlay-svg">The cockpit overlay (SVG)</a></li><li><a href="#pitfalls-and-weak-spots">Pitfalls and weak spots</a></li><li><a href="#recap">Recap</a></li><li><a href="#where-to-look-next">Where to look next</a></li></ol></nav>
+<div class="content">
+
+<h2 id="what-this-system-does">What this system does</h2>
+<p>Everything you read <em>on top of</em> the 3D battle is the <a class="term" href="glossary.html#hud">HUD</a> (heads-up display): the score and wave at the top, the SHIELDS / HULL / LASERS bars, the BOOST bar and torpedo pips, the red brackets that follow each TIE fighter, the orange arrows at the screen edge pointing to enemies you can't see, the round TACTICAL SCANNER (radar), and the thin coordinate rulers along the screen edges. In cockpit view (<kbd>C</kbd>) a second layer appears: a canopy frame and an instrument dashboard with four gauges whose needles move.</p>
+<p>Two classes own all of this:</p>
+<ul>
+  <li><code>HudManager</code> in <code>src/hud.js</code>: reads one "state" object per frame and updates HTML elements and three kinds of small canvases (radar, coordinate strips).</li>
+  <li><code>CockpitOverlay</code> in <code>src/cockpit.js</code>: builds a static SVG drawing (canopy + dashboard) once, and afterwards only rotates four needles and shakes the frame when you get hit.</li>
+</ul>
+<p>The interesting part is not <em>what</em> is drawn but <em>how cheaply</em>. The HUD is ordinary web page content (the <a class="term" href="glossary.html#dom">DOM</a>) sitting over a WebGL canvas, and the browser has its own rendering work to do for it every frame. Most of the code in <code>hud.js</code> exists to keep that work tiny.</p>
+<aside class="callout analogy"><p class="label">Analogy</p><p>Think of a fighter pilot's helmet visor. The world outside (the 3D scene) is drawn by the GPU; the visor is a transparent sheet in front of it with glowing numbers printed on it. Repainting the whole visor every time one digit changes would be wasteful, so a good visor only touches the digits that changed, and slides the target box around instead of re-printing it.</p></aside>
+
+<h2 id="how-it-connects">How it connects</h2>
+<p>The HUD never reads game variables directly. Once per frame, <code>StarfighterGame._animate</code> copies about 30 values into one reused object and hands it to <code>hud.update</code>. One-off events (a hit, a new wave, boost on/off) call small methods directly.</p>
+<figure class="diagram"><pre class="mermaid">
+flowchart LR
+  A["game.js _animate"] -->|"fills _hudState"| B["HudManager.update(dt, state)"]
+  B --> C["Text and bars (DOM)"]
+  B --> D["_renderTargetIndicators (brackets, arrows, lead pip)"]
+  B --> E["_renderRadar (canvas)"]
+  B --> F["_renderCoordinateTapes (4 small canvases)"]
+  G["_damagePlayer, _spawnWave, boost"] -->|"flashHit, showWaveBanner, setBoostFx"| B
+  A -->|"_cockpitValues"| H["CockpitOverlay.update"]
+  I["toggleCamera (C key)"] -->|"setVisible"| H
+  J["constructor"] -->|"prewarm()"| B
+</pre><figcaption>The game pushes state into the HUD; the HUD never calls back into the game.</figcaption></figure>
+<p>On screen the layers stack like this (bottom to top): the WebGL <code>&lt;canvas id="game-canvas"&gt;</code>, then the cockpit SVG (only in cockpit view), then the HUD panels, brackets and coordinate strips, and finally the menu / pause overlays.</p>
+<aside class="callout key"><p class="label">Key idea</p><p>This is a <strong>one-way data flow</strong>: game state → HUD. The HUD is a pure "view". That makes it easy to reason about: if a bar shows the wrong number, the bug is either in the number the game put into <code>_hudState</code> or in how <code>hud.js</code> displays it, never in some hidden HUD state that changed the game.</p></aside>
+
+<h2 id="three-ways-to-draw-a-hud">Three ways to draw a HUD</h2>
+<p>Before reading the code, it helps to know the options a game developer has. This game mixes the first two.</p>
+<table>
+  <thead><tr><th>Approach</th><th>Used here for</th><th>Good at</th><th>Costs</th></tr></thead>
+  <tbody>
+    <tr><td><strong>DOM / CSS</strong> (HTML elements over the canvas)</td><td>Score, bars, pips, banners, brackets, arrows, buttons</td><td>Text, fonts, layout, glow effects with CSS, clickable buttons, easy to style</td><td>The browser's style → layout → paint pipeline runs when you change things; careless updates are slow</td></tr>
+    <tr><td><strong>Canvas 2D</strong> (a <code>&lt;canvas&gt;</code> you draw lines/circles into)</td><td>Radar, coordinate and heading tapes</td><td>Many small shapes that change every frame (blips, tick marks); you control exactly what is redrawn</td><td>You redraw everything yourself; blurry on high-DPI screens unless you scale the backing store</td></tr>
+    <tr><td><strong>In-WebGL</strong> (sprites or a second orthographic scene rendered by Three.js)</td><td>Not used for the HUD</td><td>Everything in one GPU pass; can be curved, lit, part of the 3D world (e.g. a hologram in the cockpit)</td><td>Text is hard (needs font atlases), more draw calls and shaders, harder to make accessible</td></tr>
+  </tbody>
+</table>
+<aside class="callout alt"><p class="label">Alternatives & trade-offs</p><p>Many commercial engines draw the HUD inside the 3D renderer (Unity's UI canvas, Unreal's UMG). In a browser, the DOM is a strong choice because the browser already has a fast text engine and a separate <a class="term" href="glossary.html#compositor">compositor</a> that can move layers around without touching the WebGL canvas. The trade-off is that you must understand the browser's rendering pipeline, which is what the next sections are about.</p></aside>
+
+<h2 id="the-hud-markup">The HUD markup</h2>
+<p>All HUD elements are written in <code>index.html</code> inside <code>&lt;div id="hud" class="hidden"&gt;</code>. Here is one panel: three label/track/fill/number rows.</p>
+<figure class="codeblock" data-lang="html"><figcaption><span class="path">index.html</span><span class="range">lines 88–110</span><span class="spacer"></span><a class="ext" href="vscode://file/C:/Code/star-wars-starfighter/index.html:88" title="Open this line in VS Code">VS Code</a><a class="ext" href="https://github.com/accessallow/star-wars-starfighter/blob/ea323e534766815bc2049c1e3c563c58619fc650/index.html#L88-L110" target="_blank" rel="noopener" title="View on GitHub at the course commit">GitHub</a><button class="copy" type="button">Copy</button></figcaption><pre><code><span class="line" data-file="index.html" data-n="88"><span class="ln">88</span><span class="src"><span class="tk-k">&lt;div</span> <span class="tk-p">class</span>=<span class="tk-s">"hud-panel hud-vitals"</span><span class="tk-k">&gt;</span></span></span><span class="line" data-file="index.html" data-n="89"><span class="ln">89</span><span class="src">  <span class="tk-k">&lt;div</span> <span class="tk-p">class</span>=<span class="tk-s">"bar-row"</span><span class="tk-k">&gt;</span></span></span><span class="line" data-file="index.html" data-n="90"><span class="ln">90</span><span class="src">    <span class="tk-k">&lt;span</span> <span class="tk-p">class</span>=<span class="tk-s">"bar-label cyan"</span><span class="tk-k">&gt;</span><span class="tk-p">SHIELDS</span><span class="tk-k">&lt;/span</span><span class="tk-k">&gt;</span></span></span><span class="line" data-file="index.html" data-n="91"><span class="ln">91</span><span class="src">    <span class="tk-k">&lt;div</span> <span class="tk-p">class</span>=<span class="tk-s">"bar-track"</span><span class="tk-k">&gt;</span></span></span><span class="line hl" data-file="index.html" data-n="92"><span class="ln">92</span><span class="src">      <span class="tk-k">&lt;div</span> <span class="tk-p">id</span>=<span class="tk-s">"bar-shield"</span> <span class="tk-p">class</span>=<span class="tk-s">"bar-fill cyan"</span> <span class="tk-p">style</span>=<span class="tk-s">"width: 100%"</span><span class="tk-k">&gt;</span><span class="tk-k">&lt;/div</span><span class="tk-k">&gt;</span></span></span><span class="line" data-file="index.html" data-n="93"><span class="ln">93</span><span class="src">    <span class="tk-k">&lt;/div</span><span class="tk-k">&gt;</span></span></span><span class="line hl" data-file="index.html" data-n="94"><span class="ln">94</span><span class="src">    <span class="tk-k">&lt;span</span> <span class="tk-p">id</span>=<span class="tk-s">"val-shield"</span> <span class="tk-p">class</span>=<span class="tk-s">"bar-num"</span><span class="tk-k">&gt;</span>100%<span class="tk-k">&lt;/span</span><span class="tk-k">&gt;</span></span></span><span class="line" data-file="index.html" data-n="95"><span class="ln">95</span><span class="src">  <span class="tk-k">&lt;/div</span><span class="tk-k">&gt;</span></span></span><span class="line" data-file="index.html" data-n="96"><span class="ln">96</span><span class="src">  <span class="tk-k">&lt;div</span> <span class="tk-p">class</span>=<span class="tk-s">"bar-row"</span><span class="tk-k">&gt;</span></span></span><span class="line" data-file="index.html" data-n="97"><span class="ln">97</span><span class="src">    <span class="tk-k">&lt;span</span> <span class="tk-p">class</span>=<span class="tk-s">"bar-label amber"</span><span class="tk-k">&gt;</span><span class="tk-p">HULL</span><span class="tk-k">&lt;/span</span><span class="tk-k">&gt;</span></span></span><span class="line" data-file="index.html" data-n="98"><span class="ln">98</span><span class="src">    <span class="tk-k">&lt;div</span> <span class="tk-p">class</span>=<span class="tk-s">"bar-track"</span><span class="tk-k">&gt;</span></span></span><span class="line" data-file="index.html" data-n="99"><span class="ln">99</span><span class="src">      <span class="tk-k">&lt;div</span> <span class="tk-p">id</span>=<span class="tk-s">"bar-hull"</span> <span class="tk-p">class</span>=<span class="tk-s">"bar-fill amber"</span> <span class="tk-p">style</span>=<span class="tk-s">"width: 100%"</span><span class="tk-k">&gt;</span><span class="tk-k">&lt;/div</span><span class="tk-k">&gt;</span></span></span><span class="line" data-file="index.html" data-n="100"><span class="ln">100</span><span class="src">    <span class="tk-k">&lt;/div</span><span class="tk-k">&gt;</span></span></span><span class="line" data-file="index.html" data-n="101"><span class="ln">101</span><span class="src">    <span class="tk-k">&lt;span</span> <span class="tk-p">id</span>=<span class="tk-s">"val-hull"</span> <span class="tk-p">class</span>=<span class="tk-s">"bar-num"</span><span class="tk-k">&gt;</span>100%<span class="tk-k">&lt;/span</span><span class="tk-k">&gt;</span></span></span><span class="line" data-file="index.html" data-n="102"><span class="ln">102</span><span class="src">  <span class="tk-k">&lt;/div</span><span class="tk-k">&gt;</span></span></span><span class="line" data-file="index.html" data-n="103"><span class="ln">103</span><span class="src">  <span class="tk-k">&lt;div</span> <span class="tk-p">class</span>=<span class="tk-s">"bar-row"</span><span class="tk-k">&gt;</span></span></span><span class="line" data-file="index.html" data-n="104"><span class="ln">104</span><span class="src">    <span class="tk-k">&lt;span</span> <span class="tk-p">class</span>=<span class="tk-s">"bar-label green"</span><span class="tk-k">&gt;</span><span class="tk-p">LASERS</span><span class="tk-k">&lt;/span</span><span class="tk-k">&gt;</span></span></span><span class="line" data-file="index.html" data-n="105"><span class="ln">105</span><span class="src">    <span class="tk-k">&lt;div</span> <span class="tk-p">class</span>=<span class="tk-s">"bar-track"</span><span class="tk-k">&gt;</span></span></span><span class="line" data-file="index.html" data-n="106"><span class="ln">106</span><span class="src">      <span class="tk-k">&lt;div</span> <span class="tk-p">id</span>=<span class="tk-s">"bar-laser"</span> <span class="tk-p">class</span>=<span class="tk-s">"bar-fill green"</span> <span class="tk-p">style</span>=<span class="tk-s">"width: 100%"</span><span class="tk-k">&gt;</span><span class="tk-k">&lt;/div</span><span class="tk-k">&gt;</span></span></span><span class="line" data-file="index.html" data-n="107"><span class="ln">107</span><span class="src">    <span class="tk-k">&lt;/div</span><span class="tk-k">&gt;</span></span></span><span class="line" data-file="index.html" data-n="108"><span class="ln">108</span><span class="src">    <span class="tk-k">&lt;span</span> <span class="tk-p">id</span>=<span class="tk-s">"val-laser"</span> <span class="tk-p">class</span>=<span class="tk-s">"bar-num"</span><span class="tk-k">&gt;</span>100%<span class="tk-k">&lt;/span</span><span class="tk-k">&gt;</span></span></span><span class="line" data-file="index.html" data-n="109"><span class="ln">109</span><span class="src">  <span class="tk-k">&lt;/div</span><span class="tk-k">&gt;</span></span></span><span class="line" data-file="index.html" data-n="110"><span class="ln">110</span><span class="src"><span class="tk-k">&lt;/div</span><span class="tk-k">&gt;</span></span></span></code></pre></figure>
+<p>The constructor of <code>HudManager</code> looks every one of these ids up <em>once</em> and keeps the element references in fields (<a class="ref" href="vscode://file/C:/Code/star-wars-starfighter/src/hud.js:21" data-file="src/hud.js" data-n="21" title="Open src/hud.js at line 21 in VS Code (GitHub link: hover menu)" data-gh="https://github.com/accessallow/star-wars-starfighter/blob/ea323e534766815bc2049c1e3c563c58619fc650/src/hud.js#L21"><code>src/hud.js:21</code></a>). Calling <code>getElementById</code> every frame would work, but it is wasted effort: the elements never change.</p>
+<aside class="callout note"><p class="label">Note</p><p>The <code>#target-indicators</code> container starts empty. Brackets and arrows are created by JavaScript on demand and then reused (see "Pooling DOM nodes" below).</p></aside>
+
+<h2 id="feeding-the-hud-one-reused-state-object">Feeding the HUD: one reused state object</h2>
+<figure class="codeblock" data-lang="js"><figcaption><span class="path">src/game.js</span><span class="range">lines 1325–1367</span><span class="spacer"></span><a class="ext" href="vscode://file/C:/Code/star-wars-starfighter/src/game.js:1325" title="Open this line in VS Code">VS Code</a><a class="ext" href="https://github.com/accessallow/star-wars-starfighter/blob/ea323e534766815bc2049c1e3c563c58619fc650/src/game.js#L1325-L1367" target="_blank" rel="noopener" title="View on GitHub at the course commit">GitHub</a><button class="copy" type="button">Copy</button></figcaption><pre><code><span class="line" data-file="src/game.js" data-n="1325"><span class="ln">1325</span><span class="src"><span class="tk-c">// Reuse one state object instead of allocating a 30-property literal every frame</span></span></span><span class="line hl" data-file="src/game.js" data-n="1326"><span class="ln">1326</span><span class="src"><span class="tk-k">const</span> hs = <span class="tk-k">this</span>.<span class="tk-p">_hudState</span>;</span></span><span class="line" data-file="src/game.js" data-n="1327"><span class="ln">1327</span><span class="src">hs.<span class="tk-p">score</span> = <span class="tk-k">this</span>.<span class="tk-p">score</span>;</span></span><span class="line" data-file="src/game.js" data-n="1328"><span class="ln">1328</span><span class="src">hs.<span class="tk-p">highScore</span> = <span class="tk-t">Math</span>.<span class="tk-p">max</span>(<span class="tk-k">this</span>.<span class="tk-p">highScore</span>, <span class="tk-k">this</span>.<span class="tk-p">score</span>);</span></span><span class="line" data-file="src/game.js" data-n="1329"><span class="ln">1329</span><span class="src">hs.<span class="tk-p">kills</span> = <span class="tk-k">this</span>.<span class="tk-p">kills</span>;</span></span><span class="line" data-file="src/game.js" data-n="1330"><span class="ln">1330</span><span class="src">hs.<span class="tk-p">wave</span> = <span class="tk-k">this</span>.<span class="tk-p">wave</span>;</span></span><span class="line" data-file="src/game.js" data-n="1331"><span class="ln">1331</span><span class="src">hs.<span class="tk-p">waveLabel</span> = <span class="tk-k">this</span>.<span class="tk-p">waveLabel</span>;</span></span><span class="line" data-file="src/game.js" data-n="1332"><span class="ln">1332</span><span class="src">hs.<span class="tk-p">enemies</span> = <span class="tk-k">this</span>.<span class="tk-p">enemies</span>;</span></span><span class="line" data-file="src/game.js" data-n="1333"><span class="ln">1333</span><span class="src">hs.<span class="tk-p">powerups</span> = <span class="tk-k">this</span>.<span class="tk-p">powerups</span>;</span></span><span class="line" data-file="src/game.js" data-n="1334"><span class="ln">1334</span><span class="src">hs.<span class="tk-p">shield</span> = <span class="tk-k">this</span>.<span class="tk-p">shield</span>;</span></span><span class="line" data-file="src/game.js" data-n="1335"><span class="ln">1335</span><span class="src">hs.<span class="tk-p">maxShield</span> = <span class="tk-k">this</span>.<span class="tk-p">maxShield</span>;</span></span><span class="line" data-file="src/game.js" data-n="1336"><span class="ln">1336</span><span class="src">hs.<span class="tk-p">hull</span> = <span class="tk-k">this</span>.<span class="tk-p">hull</span>;</span></span><span class="line" data-file="src/game.js" data-n="1337"><span class="ln">1337</span><span class="src">hs.<span class="tk-p">maxHull</span> = <span class="tk-k">this</span>.<span class="tk-p">maxHull</span>;</span></span><span class="line" data-file="src/game.js" data-n="1338"><span class="ln">1338</span><span class="src">hs.<span class="tk-p">laserEnergy</span> = <span class="tk-k">this</span>.<span class="tk-p">laserEnergy</span>;</span></span><span class="line" data-file="src/game.js" data-n="1339"><span class="ln">1339</span><span class="src">hs.<span class="tk-p">laserBoostTimer</span> = <span class="tk-k">this</span>.<span class="tk-p">laserBoostTimer</span>;</span></span><span class="line" data-file="src/game.js" data-n="1340"><span class="ln">1340</span><span class="src">hs.<span class="tk-p">laserBoostMax</span> = <span class="tk-k">this</span>.<span class="tk-p">laserBoostMax</span>;</span></span><span class="line" data-file="src/game.js" data-n="1341"><span class="ln">1341</span><span class="src">hs.<span class="tk-p">boostEnergy</span> = <span class="tk-k">this</span>.<span class="tk-p">boostEnergy</span>;</span></span><span class="line" data-file="src/game.js" data-n="1342"><span class="ln">1342</span><span class="src">hs.<span class="tk-p">speed</span> = <span class="tk-k">this</span>.<span class="tk-p">speed</span>;</span></span><span class="line" data-file="src/game.js" data-n="1343"><span class="ln">1343</span><span class="src">hs.<span class="tk-p">torpedoes</span> = <span class="tk-k">this</span>.<span class="tk-p">torpedoes</span>;</span></span><span class="line" data-file="src/game.js" data-n="1344"><span class="ln">1344</span><span class="src">hs.<span class="tk-p">maxTorpedoes</span> = <span class="tk-k">this</span>.<span class="tk-p">maxTorpedoes</span>;</span></span><span class="line" data-file="src/game.js" data-n="1345"><span class="ln">1345</span><span class="src">hs.<span class="tk-p">jediBlasts</span> = <span class="tk-k">this</span>.<span class="tk-p">jediBlasts</span>;</span></span><span class="line" data-file="src/game.js" data-n="1346"><span class="ln">1346</span><span class="src">hs.<span class="tk-p">maxJediBlasts</span> = <span class="tk-t">MAX_JEDI_BLASTS</span>;</span></span><span class="line" data-file="src/game.js" data-n="1347"><span class="ln">1347</span><span class="src">hs.<span class="tk-p">jediBlastTestMode</span> = <span class="tk-t">JEDI_BLAST_TEST_UNLIMITED</span>;</span></span><span class="line" data-file="src/game.js" data-n="1348"><span class="ln">1348</span><span class="src">hs.<span class="tk-p">jediBlastWaves</span> = <span class="tk-k">this</span>.<span class="tk-p">jediBlastWaves</span>;</span></span><span class="line" data-file="src/game.js" data-n="1349"><span class="ln">1349</span><span class="src">hs.<span class="tk-p">lockedTarget</span> = <span class="tk-k">this</span>.<span class="tk-p">lockedTarget</span>;</span></span><span class="line" data-file="src/game.js" data-n="1350"><span class="ln">1350</span><span class="src">hs.<span class="tk-p">lockProgress</span> = <span class="tk-k">this</span>.<span class="tk-p">lockProgress</span>;</span></span><span class="line" data-file="src/game.js" data-n="1351"><span class="ln">1351</span><span class="src">hs.<span class="tk-p">leadWorldPos</span> = <span class="tk-k">this</span>.<span class="tk-p">lockedTarget</span> ? <span class="tk-k">this</span>.<span class="tk-p">leadWorldPos</span> : <span class="tk-k">null</span>;</span></span><span class="line" data-file="src/game.js" data-n="1352"><span class="ln">1352</span><span class="src">hs.<span class="tk-p">incomingMissile</span> = <span class="tk-k">this</span>.<span class="tk-p">enemyMissiles</span>.<span class="tk-p">length</span> &gt; <span class="tk-n">0</span>;</span></span><span class="line" data-file="src/game.js" data-n="1353"><span class="ln">1353</span><span class="src">hs.<span class="tk-p">yaw</span> = <span class="tk-k">this</span>.<span class="tk-p">yaw</span>;</span></span><span class="line" data-file="src/game.js" data-n="1354"><span class="ln">1354</span><span class="src">hs.<span class="tk-p">pitch</span> = <span class="tk-k">this</span>.<span class="tk-p">pitch</span>;</span></span><span class="line" data-file="src/game.js" data-n="1355"><span class="ln">1355</span><span class="src">hs.<span class="tk-p">camera</span> = <span class="tk-k">this</span>.<span class="tk-p">camera</span>;</span></span><span class="line" data-file="src/game.js" data-n="1356"><span class="ln">1356</span><span class="src">hs.<span class="tk-p">playerMesh</span> = <span class="tk-k">this</span>.<span class="tk-p">playerRoot</span>;</span></span><span class="line hl" data-file="src/game.js" data-n="1357"><span class="ln">1357</span><span class="src"><span class="tk-k">this</span>.<span class="tk-p">hud</span>.<span class="tk-p">update</span>(dt, hs);</span></span><span class="line" data-file="src/game.js" data-n="1358"><span class="ln">1358</span><span class="src"><span class="tk-k">if</span> (<span class="tk-k">this</span>.<span class="tk-p">cockpit</span>.<span class="tk-p">visible</span>) {</span></span><span class="line" data-file="src/game.js" data-n="1359"><span class="ln">1359</span><span class="src">  <span class="tk-k">const</span> cv = <span class="tk-k">this</span>.<span class="tk-p">_cockpitValues</span>;</span></span><span class="line" data-file="src/game.js" data-n="1360"><span class="ln">1360</span><span class="src">  cv.<span class="tk-p">speed</span> = <span class="tk-k">this</span>.<span class="tk-p">speed</span> / <span class="tk-k">this</span>.<span class="tk-p">boostSpeed</span>;</span></span><span class="line" data-file="src/game.js" data-n="1361"><span class="ln">1361</span><span class="src">  cv.<span class="tk-p">thrust</span> = <span class="tk-k">this</span>.<span class="tk-p">boostEnergy</span> / <span class="tk-n">100</span>;</span></span><span class="line" data-file="src/game.js" data-n="1362"><span class="ln">1362</span><span class="src">  cv.<span class="tk-p">laser</span> = <span class="tk-k">this</span>.<span class="tk-p">laserEnergy</span> / <span class="tk-n">100</span>;</span></span><span class="line" data-file="src/game.js" data-n="1363"><span class="ln">1363</span><span class="src">  cv.<span class="tk-p">shield</span> = <span class="tk-k">this</span>.<span class="tk-p">shield</span> / <span class="tk-k">this</span>.<span class="tk-p">maxShield</span>;</span></span><span class="line" data-file="src/game.js" data-n="1364"><span class="ln">1364</span><span class="src">  cv.<span class="tk-p">shake</span> = <span class="tk-k">this</span>.<span class="tk-p">cameraShake</span>;</span></span><span class="line hl" data-file="src/game.js" data-n="1365"><span class="ln">1365</span><span class="src">  <span class="tk-k">this</span>.<span class="tk-p">cockpit</span>.<span class="tk-p">update</span>(dt, cv);</span></span><span class="line" data-file="src/game.js" data-n="1366"><span class="ln">1366</span><span class="src">}</span></span><span class="line" data-file="src/game.js" data-n="1367"><span class="ln">1367</span><span class="src"> </span></span></code></pre></figure>
+<ol class="annot">
+  <li><span class="lnref" data-file="src/game.js" data-n="1326" title="src/game.js line 1326">L1326</span> <b>Reuse, don't allocate.</b> <code>this._hudState</code> is created once in the constructor as <code>{}</code>. Writing <code>this.hud.update(dt, { score: this.score, … })</code> would create a fresh 30-property object 60 times a second, and the browser's <a class="term" href="glossary.html#garbage-collection">garbage collector</a> would eventually have to pause to clean them up. Overwriting the same object's fields creates no garbage.</li>
+  <li><span class="lnref" data-file="src/game.js" data-n="1332" title="src/game.js line 1332">L1332</span> <b>References, not copies.</b> Arrays like <code>enemies</code> and objects like <code>camera</code> are passed by reference: the HUD reads the live data.</li>
+  <li><span class="lnref" data-file="src/game.js" data-n="1351" title="src/game.js line 1351">L1351</span> <b>Null means "don't show".</b> The lead pip is hidden by passing <code>null</code>.</li>
+  <li><span class="lnref" data-file="src/game.js" data-n="1357" title="src/game.js line 1357">L1357</span> <b>One call per frame</b>, after all game updates and before <code>renderer.render</code>.</li>
+  <li><span class="lnref" data-file="src/game.js" data-n="1358" title="src/game.js line 1358">L1358</span> <b>Cockpit values are normalised to 0..1</b> (speed divided by boost speed, energies divided by 100) so the overlay doesn't need to know game rules.</li>
+</ol>
+
+<h2 id="dirty-checking-only-touch-what-changed">Dirty checking: only touch what changed</h2>
+<p>The score usually stays the same for many frames in a row. Setting <code>el.textContent</code> to the same string still makes the browser recalculate styles and possibly re-layout that part of the page. So every write goes through a tiny cache. This pattern is called <a class="term" href="glossary.html#dirty-checking">dirty checking</a>.</p>
+<figure class="codeblock" data-lang="js"><figcaption><span class="path">src/hud.js</span><span class="range">lines 167–189</span><span class="spacer"></span><a class="ext" href="vscode://file/C:/Code/star-wars-starfighter/src/hud.js:167" title="Open this line in VS Code">VS Code</a><a class="ext" href="https://github.com/accessallow/star-wars-starfighter/blob/ea323e534766815bc2049c1e3c563c58619fc650/src/hud.js#L167-L189" target="_blank" rel="noopener" title="View on GitHub at the course commit">GitHub</a><button class="copy" type="button">Copy</button></figcaption><pre><code><span class="line" data-file="src/hud.js" data-n="167"><span class="ln">167</span><span class="src"><span class="tk-f">_setTextCached</span>(key, el, text) {</span></span><span class="line hl" data-file="src/hud.js" data-n="168"><span class="ln">168</span><span class="src">  <span class="tk-k">if</span> (el &amp;&amp; <span class="tk-k">this</span>.<span class="tk-p">_hudCache</span>[key] !== text) {</span></span><span class="line" data-file="src/hud.js" data-n="169"><span class="ln">169</span><span class="src">    <span class="tk-k">this</span>.<span class="tk-p">_hudCache</span>[key] = text;</span></span><span class="line" data-file="src/hud.js" data-n="170"><span class="ln">170</span><span class="src">    el.<span class="tk-p">textContent</span> = text;</span></span><span class="line" data-file="src/hud.js" data-n="171"><span class="ln">171</span><span class="src">  }</span></span><span class="line" data-file="src/hud.js" data-n="172"><span class="ln">172</span><span class="src">}</span></span><span class="line" data-file="src/hud.js" data-n="173"><span class="ln">173</span><span class="src"> </span></span><span class="line" data-file="src/hud.js" data-n="174"><span class="ln">174</span><span class="src"><span class="tk-c">/** Status-bar fill as a compositor-only transform (see .bar-fill in styles.css). */</span></span></span><span class="line" data-file="src/hud.js" data-n="175"><span class="ln">175</span><span class="src"><span class="tk-f">_setFillCached</span>(key, el, pctNum) {</span></span><span class="line" data-file="src/hud.js" data-n="176"><span class="ln">176</span><span class="src">  <span class="tk-k">const</span> rounded = <span class="tk-t">Math</span>.<span class="tk-p">round</span>(pctNum * <span class="tk-n">10</span>) / <span class="tk-n">10</span>;</span></span><span class="line" data-file="src/hud.js" data-n="177"><span class="ln">177</span><span class="src">  <span class="tk-k">if</span> (el &amp;&amp; <span class="tk-k">this</span>.<span class="tk-p">_hudCache</span>[key] !== rounded) {</span></span><span class="line" data-file="src/hud.js" data-n="178"><span class="ln">178</span><span class="src">    <span class="tk-k">this</span>.<span class="tk-p">_hudCache</span>[key] = rounded;</span></span><span class="line hl" data-file="src/hud.js" data-n="179"><span class="ln">179</span><span class="src">    el.<span class="tk-p">style</span>.<span class="tk-p">transform</span> = <span class="tk-s">`scaleX(${rounded / 100})`</span>;</span></span><span class="line" data-file="src/hud.js" data-n="180"><span class="ln">180</span><span class="src">  }</span></span><span class="line" data-file="src/hud.js" data-n="181"><span class="ln">181</span><span class="src">}</span></span><span class="line" data-file="src/hud.js" data-n="182"><span class="ln">182</span><span class="src"> </span></span><span class="line" data-file="src/hud.js" data-n="183"><span class="ln">183</span><span class="src"><span class="tk-f">_setWidthCached</span>(key, el, pctNum) {</span></span><span class="line" data-file="src/hud.js" data-n="184"><span class="ln">184</span><span class="src">  <span class="tk-k">const</span> rounded = <span class="tk-t">Math</span>.<span class="tk-p">round</span>(pctNum * <span class="tk-n">10</span>) / <span class="tk-n">10</span>;</span></span><span class="line" data-file="src/hud.js" data-n="185"><span class="ln">185</span><span class="src">  <span class="tk-k">if</span> (el &amp;&amp; <span class="tk-k">this</span>.<span class="tk-p">_hudCache</span>[key] !== rounded) {</span></span><span class="line" data-file="src/hud.js" data-n="186"><span class="ln">186</span><span class="src">    <span class="tk-k">this</span>.<span class="tk-p">_hudCache</span>[key] = rounded;</span></span><span class="line" data-file="src/hud.js" data-n="187"><span class="ln">187</span><span class="src">    el.<span class="tk-p">style</span>.<span class="tk-p">width</span> = <span class="tk-s">`${rounded}%`</span>;</span></span><span class="line" data-file="src/hud.js" data-n="188"><span class="ln">188</span><span class="src">  }</span></span><span class="line" data-file="src/hud.js" data-n="189"><span class="ln">189</span><span class="src">}</span></span></code></pre></figure>
+<ol class="annot">
+  <li><span class="lnref" data-file="src/hud.js" data-n="167" title="src/hud.js line 167">L167</span> <b>Text.</b> <code>_hudCache</code> is a plain object: key → last value written. The DOM is touched only if the new string differs.</li>
+  <li><span class="lnref" data-file="src/hud.js" data-n="176" title="src/hud.js line 176">L176</span> <b>Rounding is part of the trick.</b> Shield regeneration changes the value by tiny fractions every frame. Rounding to 0.1 % means many frames produce the same number, so the cache skips them. Nobody can see a 0.05 % difference in a 150-pixel bar.</li>
+  <li><span class="lnref" data-file="src/hud.js" data-n="179" title="src/hud.js line 179">L179</span> <b>Bars use <code>transform: scaleX()</code>, not <code>width</code>.</b> This is the most important performance idea on this page; see below.</li>
+  <li><span class="lnref" data-file="src/hud.js" data-n="183" title="src/hud.js line 183">L183</span> <b><code>_setWidthCached</code></b> still uses <code>width</code>. It is only used for the laser-boost battery, which is visible a few seconds at a time.</li>
+</ol>
+
+<h3 id="why-transform-beats-width">Why <code>transform</code> beats <code>width</code></h3>
+<p>When you change something on a web page, the browser may run up to five stages before the new pixels appear: <strong>JavaScript → Style → Layout → Paint → Composite</strong> (the <a class="term" href="glossary.html#browser-rendering-pipeline">browser rendering pipeline</a>). Which stages run depends on <em>which property</em> changed:</p>
+<ul>
+  <li><code>width</code>, <code>height</code>, <code>left</code>, <code>top</code>, text content: these change geometry, so <strong>Layout</strong> runs (the browser recomputes the size and position of boxes, possibly of the whole HUD), then <strong>Paint</strong>, then Composite.</li>
+  <li><code>color</code>, <code>background</code>, <code>box-shadow</code>: no geometry change, but <strong>Paint</strong> runs (pixels are re-rasterised).</li>
+  <li><code>transform</code> and <code>opacity</code> on an element that has its own layer: only <strong>Composite</strong> runs. The already-painted layer is moved, scaled or faded by the GPU. This is called a <em>compositor-only</em> change and is the cheapest thing you can animate.</li>
+</ul>
+<figure class="codeblock" data-lang="css"><figcaption><span class="path">styles.css</span><span class="range">lines 497–504</span><span class="spacer"></span><a class="ext" href="vscode://file/C:/Code/star-wars-starfighter/styles.css:497" title="Open this line in VS Code">VS Code</a><a class="ext" href="https://github.com/accessallow/star-wars-starfighter/blob/ea323e534766815bc2049c1e3c563c58619fc650/styles.css#L497-L504" target="_blank" rel="noopener" title="View on GitHub at the course commit">GitHub</a><button class="copy" type="button">Copy</button></figcaption><pre><code><span class="line" data-file="styles.css" data-n="497"><span class="ln">497</span><span class="src">.bar-fill {</span></span><span class="line" data-file="styles.css" data-n="498"><span class="ln">498</span><span class="src">  <span class="tk-p">height</span>: <span class="tk-n">100</span>%;</span></span><span class="line" data-file="styles.css" data-n="499"><span class="ln">499</span><span class="src">  <span class="tk-c">/* Driven by transform: scaleX() rather than width: shields/laser/boost change every frame, and a</span></span></span><span class="line" data-file="styles.css" data-n="500"><span class="ln">500</span><span class="src"><span class="tk-c">     width transition re-ran layout for the whole HUD each frame; a transform animates on the compositor. */</span></span></span><span class="line hl" data-file="styles.css" data-n="501"><span class="ln">501</span><span class="src">  <span class="tk-p">transform-origin</span>: left center;</span></span><span class="line" data-file="styles.css" data-n="502"><span class="ln">502</span><span class="src">  <span class="tk-p">transition</span>: transform <span class="tk-n">0.08s</span> linear;</span></span><span class="line hl" data-file="styles.css" data-n="503"><span class="ln">503</span><span class="src">  <span class="tk-p">will-change</span>: transform;</span></span><span class="line" data-file="styles.css" data-n="504"><span class="ln">504</span><span class="src">}</span></span></code></pre></figure>
+<p><code>transform-origin: left center</code> makes <code>scaleX(0.5)</code> shrink the bar towards its left edge, so it looks exactly like a half-width bar. <code>will-change: transform</code> asks the browser to give the bar its own compositor layer up front. The comment in the CSS records why this changed: the original code animated <code>width</code> with a CSS transition, which "re-ran layout for the whole HUD each frame".</p>
+
+<div class="viz" id="pipeline-viz">
+  <div class="pv-stages" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px"></div>
+  <div class="pv-bar-track" style="height:14px;border:1px solid var(--border);border-radius:4px;overflow:hidden;background:var(--code-bg);margin:10px 0">
+    <div class="pv-bar" style="height:100%;width:100%;background:var(--accent);transform-origin:left center"></div>
+  </div>
+  <div class="readout pv-text"></div>
+  <div class="controls">
+    <label>Change <select class="pv-sel">
+      <option value="text">el.textContent = '042'</option>
+      <option value="width">el.style.width = '42%'</option>
+      <option value="transform" selected>el.style.transform = 'scaleX(0.42)'</option>
+      <option value="opacity">el.style.opacity = '0.5'</option>
+      <option value="color">el.style.background = 'red'</option>
+      <option value="thrash">write width, then read offsetWidth (in a loop)</option>
+      <option value="canvas">canvas 2D redraw (radar)</option>
+    </select></label>
+    <button class="pv-anim">Animate the bar with this method</button>
+  </div>
+</div>
+<script>(function(){
+  const root = document.getElementById('pipeline-viz');
+  const stagesEl = root.querySelector('.pv-stages');
+  const sel = root.querySelector('.pv-sel');
+  const bar = root.querySelector('.pv-bar');
+  const text = root.querySelector('.pv-text');
+  const STAGES = ['JavaScript', 'Style', 'Layout', 'Paint', 'Composite'];
+  const INFO = {
+    text: [[1,1,1,1,1], 'Text changes the size of its box (a "1" is narrower than a "0"), so layout runs, then the text is re-painted. Fine a few times a second; dirty-checked in hud.js so it only happens when the digits really change.'],
+    width: [[1,1,1,1,1], 'Geometry change: the browser re-computes layout for the bar and possibly its neighbours, then re-paints. The original HUD did this every frame for every bar.'],
+    transform: [[1,1,0,0,1], 'Compositor-only (when the element has its own layer, as will-change: transform requests): the painted bar is scaled by the GPU. No layout, no paint. This is what hud.js does for every status bar.'],
+    opacity: [[1,1,0,0,1], 'Also compositor-only on a layered element. The HUD prewarm relies on this: showing the warmed HUD is just an opacity change from 0.01 to 1.'],
+    color: [[1,1,0,1,1], 'No geometry change, so no layout, but the pixels must be re-painted.'],
+    thrash: [[1,1,1,1,1], 'LAYOUT THRASHING: reading a layout value (offsetWidth, getBoundingClientRect) right after a write forces the browser to run layout immediately, inside your script. In a loop that is layout, layout, layout… hud.js flashHit avoids exactly this (no offsetWidth read to restart an animation).'],
+    canvas: [[1,0,0,1,1], 'A canvas is one element whose pixels you draw yourself: no style or layout work for its contents, but the canvas layer must be re-uploaded and composited. Cheap when the canvas is small (the radar is 156 by 156 px).']
+  };
+  const boxes = STAGES.map((s) => { const b = document.createElement('div'); b.textContent = s;
+    b.style.cssText = 'flex:1;min-width:90px;text-align:center;padding:8px 6px;border-radius:8px;border:1px solid var(--border);font:600 13px var(--mono);transition:background .2s,color .2s';
+    stagesEl.appendChild(b); return b; });
+  function show() {
+    const [on, msg] = INFO[sel.value];
+    boxes.forEach((b, i) => { b.style.background = on[i] ? 'var(--accent)' : 'transparent'; b.style.color = on[i] ? 'var(--panel)' : 'var(--muted)'; });
+    text.textContent = msg;
+  }
+  sel.addEventListener('change', show);
+  let raf = 0;
+  root.querySelector('.pv-anim').addEventListener('click', () => {
+    cancelAnimationFrame(raf);
+    const mode = sel.value; const t0 = performance.now();
+    bar.style.width = '100%'; bar.style.transform = ''; bar.style.opacity = ''; bar.style.background = 'var(--accent)';
+    const step = (now) => {
+      const k = 0.5 + 0.5 * Math.sin((now - t0) / 400);
+      if (mode === 'width' || mode === 'text' || mode === 'thrash') { bar.style.width = (k * 100).toFixed(1) + '%'; if (mode === 'thrash') void bar.offsetWidth; }
+      else if (mode === 'transform') bar.style.transform = 'scaleX(' + k.toFixed(3) + ')';
+      else if (mode === 'opacity') bar.style.opacity = k.toFixed(3);
+      else bar.style.background = 'hsl(' + Math.round(k * 120) + ' 80% 50%)';
+      if (now - t0 < 4000) raf = requestAnimationFrame(step);
+    };
+    raf = requestAnimationFrame(step);
+  });
+  show();
+})();</script>
+<aside class="callout try"><p class="label">Try it</p><p>Open DevTools (F12) → <strong>Performance</strong> panel, press record, click "Animate the bar" with <em>width</em> and then with <em>transform</em>. In the flame chart, the width version shows purple "Layout" blocks every frame; the transform version doesn't. On a small page the difference is microseconds, but the game's HUD has dozens of elements and runs next to a busy WebGL canvas.</p></aside>
+<aside class="callout warn"><p class="label">Watch out</p><p><a class="term" href="glossary.html#layout-thrashing">Layout thrashing</a> is the classic DOM performance bug: alternating writes (set a style) and reads (ask for a size) forces layout again and again in one frame. Look at <code>flashHit</code> below: a common trick to restart a CSS animation is <code>el.classList.remove(c); el.offsetWidth; el.classList.add(c)</code>. The comment there says this code deliberately avoids that read.</p></aside>
+
+<h2 id="3d-2d-target-brackets-and-the-lead-pip">3D → 2D: target brackets and the lead pip</h2>
+<p>Each TIE has a red bracket that sits exactly over it on screen. To place a DOM element over a 3D object you need its <strong>screen position</strong>, and that is what <a class="term" href="glossary.html#projection-to-screen">projection</a> gives you. Three.js does the matrix math in one call: <code>vector.project(camera)</code>.</p>
+<figure class="codeblock" data-lang="js"><figcaption><span class="path">src/hud.js</span><span class="range">lines 414–454</span><span class="spacer"></span><a class="ext" href="vscode://file/C:/Code/star-wars-starfighter/src/hud.js:414" title="Open this line in VS Code">VS Code</a><a class="ext" href="https://github.com/accessallow/star-wars-starfighter/blob/ea323e534766815bc2049c1e3c563c58619fc650/src/hud.js#L414-L454" target="_blank" rel="noopener" title="View on GitHub at the course commit">GitHub</a><button class="copy" type="button">Copy</button></figcaption><pre><code><span class="line" data-file="src/hud.js" data-n="414"><span class="ln">414</span><span class="src"><span class="tk-k">for</span> (<span class="tk-k">const</span> enemy <span class="tk-k">of</span> enemies) {</span></span><span class="line" data-file="src/hud.js" data-n="415"><span class="ln">415</span><span class="src">  <span class="tk-k">if</span> (enemy.<span class="tk-p">empTriggered</span>) <span class="tk-k">continue</span>;</span></span><span class="line" data-file="src/hud.js" data-n="416"><span class="ln">416</span><span class="src">  <span class="tk-k">this</span>.<span class="tk-p">_projVec</span>.<span class="tk-p">copy</span>(enemy.<span class="tk-p">mesh</span>.<span class="tk-p">position</span>);</span></span><span class="line hl" data-file="src/hud.js" data-n="417"><span class="ln">417</span><span class="src">  <span class="tk-k">this</span>.<span class="tk-p">_projVec</span>.<span class="tk-p">project</span>(camera);</span></span><span class="line" data-file="src/hud.js" data-n="418"><span class="ln">418</span><span class="src"> </span></span><span class="line hl" data-file="src/hud.js" data-n="419"><span class="ln">419</span><span class="src">  <span class="tk-k">const</span> isBehind = <span class="tk-k">this</span>.<span class="tk-p">_projVec</span>.<span class="tk-p">z</span> &gt; <span class="tk-n">1</span>;</span></span><span class="line" data-file="src/hud.js" data-n="420"><span class="ln">420</span><span class="src">  <span class="tk-k">let</span> sx = (<span class="tk-k">this</span>.<span class="tk-p">_projVec</span>.<span class="tk-p">x</span> * <span class="tk-n">0.5</span> + <span class="tk-n">0.5</span>) * w;</span></span><span class="line" data-file="src/hud.js" data-n="421"><span class="ln">421</span><span class="src">  <span class="tk-k">let</span> sy = (-<span class="tk-k">this</span>.<span class="tk-p">_projVec</span>.<span class="tk-p">y</span> * <span class="tk-n">0.5</span> + <span class="tk-n">0.5</span>) * h;</span></span><span class="line" data-file="src/hud.js" data-n="422"><span class="ln">422</span><span class="src"> </span></span><span class="line" data-file="src/hud.js" data-n="423"><span class="ln">423</span><span class="src">  <span class="tk-k">if</span> (isBehind) {</span></span><span class="line" data-file="src/hud.js" data-n="424"><span class="ln">424</span><span class="src">    sx = w - sx;</span></span><span class="line" data-file="src/hud.js" data-n="425"><span class="ln">425</span><span class="src">    sy = h - sy;</span></span><span class="line" data-file="src/hud.js" data-n="426"><span class="ln">426</span><span class="src">  }</span></span><span class="line" data-file="src/hud.js" data-n="427"><span class="ln">427</span><span class="src"> </span></span><span class="line" data-file="src/hud.js" data-n="428"><span class="ln">428</span><span class="src">  <span class="tk-k">const</span> dist = <span class="tk-t">Math</span>.<span class="tk-p">round</span>(camera.<span class="tk-p">position</span>.<span class="tk-p">distanceTo</span>(enemy.<span class="tk-p">mesh</span>.<span class="tk-p">position</span>));</span></span><span class="line" data-file="src/hud.js" data-n="429"><span class="ln">429</span><span class="src">  <span class="tk-k">const</span> inScreen = !isBehind &amp;&amp; sx &gt;= pad &amp;&amp; sx &lt;= w - pad &amp;&amp; sy &gt;= pad &amp;&amp; sy &lt;= h - pad;</span></span><span class="line" data-file="src/hud.js" data-n="430"><span class="ln">430</span><span class="src"> </span></span><span class="line" data-file="src/hud.js" data-n="431"><span class="ln">431</span><span class="src">  <span class="tk-k">if</span> (inScreen) {</span></span><span class="line" data-file="src/hud.js" data-n="432"><span class="ln">432</span><span class="src">    <span class="tk-k">const</span> item = <span class="tk-k">this</span>.<span class="tk-p">_getBracketNode</span>(bUsed++);</span></span><span class="line" data-file="src/hud.js" data-n="433"><span class="ln">433</span><span class="src">    item.<span class="tk-p">el</span>.<span class="tk-p">style</span>.<span class="tk-p">display</span> = <span class="tk-s">''</span>;</span></span><span class="line hl" data-file="src/hud.js" data-n="434"><span class="ln">434</span><span class="src">    item.<span class="tk-p">el</span>.<span class="tk-p">style</span>.<span class="tk-p">transform</span> = <span class="tk-s">`translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -50%)`</span>;</span></span><span class="line" data-file="src/hud.js" data-n="435"><span class="ln">435</span><span class="src">    <span class="tk-k">const</span> isLocked = lockedTarget === enemy;</span></span><span class="line" data-file="src/hud.js" data-n="436"><span class="ln">436</span><span class="src">    <span class="tk-k">if</span> (item.<span class="tk-p">prevLocked</span> !== isLocked) {</span></span><span class="line" data-file="src/hud.js" data-n="437"><span class="ln">437</span><span class="src">      item.<span class="tk-p">prevLocked</span> = isLocked;</span></span><span class="line" data-file="src/hud.js" data-n="438"><span class="ln">438</span><span class="src">      item.<span class="tk-p">el</span>.<span class="tk-p">classList</span>.<span class="tk-p">toggle</span>(<span class="tk-s">'locked'</span>, isLocked);</span></span><span class="line" data-file="src/hud.js" data-n="439"><span class="ln">439</span><span class="src">    }</span></span><span class="line" data-file="src/hud.js" data-n="440"><span class="ln">440</span><span class="src">    <span class="tk-k">const</span> isBoss = enemy.<span class="tk-p">variant</span> === <span class="tk-s">'vader'</span>;</span></span><span class="line" data-file="src/hud.js" data-n="441"><span class="ln">441</span><span class="src">    <span class="tk-k">if</span> (item.<span class="tk-p">prevBoss</span> !== isBoss) {</span></span><span class="line" data-file="src/hud.js" data-n="442"><span class="ln">442</span><span class="src">      item.<span class="tk-p">prevBoss</span> = isBoss;</span></span><span class="line" data-file="src/hud.js" data-n="443"><span class="ln">443</span><span class="src">      item.<span class="tk-p">el</span>.<span class="tk-p">classList</span>.<span class="tk-p">toggle</span>(<span class="tk-s">'boss'</span>, isBoss);</span></span><span class="line" data-file="src/hud.js" data-n="444"><span class="ln">444</span><span class="src">    }</span></span><span class="line" data-file="src/hud.js" data-n="445"><span class="ln">445</span><span class="src">    <span class="tk-k">const</span> hpPct = <span class="tk-t">Math</span>.<span class="tk-p">round</span>(<span class="tk-t">Math</span>.<span class="tk-p">max</span>(<span class="tk-n">0</span>, (enemy.<span class="tk-p">hp</span> / enemy.<span class="tk-p">maxHp</span>) * <span class="tk-n">100</span>));</span></span><span class="line" data-file="src/hud.js" data-n="446"><span class="ln">446</span><span class="src">    <span class="tk-k">if</span> (item.<span class="tk-p">prevHp</span> !== hpPct) {</span></span><span class="line" data-file="src/hud.js" data-n="447"><span class="ln">447</span><span class="src">      item.<span class="tk-p">prevHp</span> = hpPct;</span></span><span class="line" data-file="src/hud.js" data-n="448"><span class="ln">448</span><span class="src">      item.<span class="tk-p">hpFill</span>.<span class="tk-p">style</span>.<span class="tk-p">width</span> = <span class="tk-s">`${hpPct}%`</span>;</span></span><span class="line" data-file="src/hud.js" data-n="449"><span class="ln">449</span><span class="src">    }</span></span><span class="line" data-file="src/hud.js" data-n="450"><span class="ln">450</span><span class="src">    <span class="tk-k">const</span> txt = <span class="tk-s">`${enemy.label} • ${dist}M`</span>;</span></span><span class="line" data-file="src/hud.js" data-n="451"><span class="ln">451</span><span class="src">    <span class="tk-k">if</span> (item.<span class="tk-p">prevText</span> !== txt) {</span></span><span class="line" data-file="src/hud.js" data-n="452"><span class="ln">452</span><span class="src">      item.<span class="tk-p">prevText</span> = txt;</span></span><span class="line" data-file="src/hud.js" data-n="453"><span class="ln">453</span><span class="src">      item.<span class="tk-p">meta</span>.<span class="tk-p">textContent</span> = txt;</span></span><span class="line" data-file="src/hud.js" data-n="454"><span class="ln">454</span><span class="src">    }</span></span></code></pre></figure>
+<ol class="annot">
+  <li><span class="lnref" data-file="src/hud.js" data-n="416" title="src/hud.js line 416">L416</span> <b>Copy into a scratch vector.</b> <code>project()</code> modifies the vector it is called on, so the enemy's real position is copied into <code>_projVec</code> (allocated once in the constructor) first.</li>
+  <li><span class="lnref" data-file="src/hud.js" data-n="417" title="src/hud.js line 417">L417</span> <b>World → <a class="term" href="glossary.html#ndc">NDC</a>.</b> <code>project</code> multiplies by the camera's view matrix (world → camera space) and projection matrix (perspective), then divides by depth. The result is in <em>normalised device coordinates</em>: x and y are −1..+1 across the visible screen, z is depth (−1 at the near plane, +1 at the far plane).</li>
+  <li><span class="lnref" data-file="src/hud.js" data-n="419" title="src/hud.js line 419">L419</span> <b>Behind the camera.</b> A point behind the camera comes out with z &gt; 1 <em>and its x/y mirrored</em> (the perspective divide is by a negative number). That's why the next lines flip <code>sx</code> and <code>sy</code> back.</li>
+  <li><span class="lnref" data-file="src/hud.js" data-n="420" title="src/hud.js line 420">L420</span> <b>NDC → pixels.</b> <code>x * 0.5 + 0.5</code> maps −1..1 to 0..1, times the window width gives pixels. For y the sign is flipped because NDC y points <em>up</em> while CSS pixels count <em>down</em>.</li>
+  <li><span class="lnref" data-file="src/hud.js" data-n="429" title="src/hud.js line 429">L429</span> <b>A safety margin.</b> Only targets at least <code>pad = 62</code> px inside the edges get a bracket; the rest get an edge arrow.</li>
+  <li><span class="lnref" data-file="src/hud.js" data-n="434" title="src/hud.js line 434">L434</span> <b>Move with transform.</b> Same idea as the bars: <code>translate3d(x, y, 0)</code> moves the bracket on the compositor; <code>translate(-50%, -50%)</code> centres it on the point. Setting <code>left</code>/<code>top</code> instead would trigger layout every frame for every bracket.</li>
+  <li><span class="lnref" data-file="src/hud.js" data-n="446" title="src/hud.js line 446">L446</span> <b>Per-node dirty checks.</b> Each pooled bracket remembers its last locked/boss/HP/text state and only touches the DOM when one changes.</li>
+</ol>
+<p>Off-screen and behind-you enemies get an arrow on an ellipse around the screen centre:</p>
+<figure class="codeblock" data-lang="js"><figcaption><span class="path">src/hud.js</span><span class="range">lines 456–470</span><span class="spacer"></span><a class="ext" href="vscode://file/C:/Code/star-wars-starfighter/src/hud.js:456" title="Open this line in VS Code">VS Code</a><a class="ext" href="https://github.com/accessallow/star-wars-starfighter/blob/ea323e534766815bc2049c1e3c563c58619fc650/src/hud.js#L456-L470" target="_blank" rel="noopener" title="View on GitHub at the course commit">GitHub</a><button class="copy" type="button">Copy</button></figcaption><pre><code><span class="line" data-file="src/hud.js" data-n="456"><span class="ln">456</span><span class="src">  <span class="tk-k">const</span> cx = w / <span class="tk-n">2</span>;</span></span><span class="line" data-file="src/hud.js" data-n="457"><span class="ln">457</span><span class="src">  <span class="tk-k">const</span> cy = h / <span class="tk-n">2</span>;</span></span><span class="line" data-file="src/hud.js" data-n="458"><span class="ln">458</span><span class="src">  <span class="tk-k">const</span> dx = sx - cx;</span></span><span class="line" data-file="src/hud.js" data-n="459"><span class="ln">459</span><span class="src">  <span class="tk-k">const</span> dy = sy - cy;</span></span><span class="line hl" data-file="src/hud.js" data-n="460"><span class="ln">460</span><span class="src">  <span class="tk-k">const</span> angle = <span class="tk-t">Math</span>.<span class="tk-p">atan2</span>(dy, dx);</span></span><span class="line" data-file="src/hud.js" data-n="461"><span class="ln">461</span><span class="src"> </span></span><span class="line" data-file="src/hud.js" data-n="462"><span class="ln">462</span><span class="src">  <span class="tk-k">const</span> edgeX = cx + <span class="tk-t">Math</span>.<span class="tk-p">cos</span>(angle) * (cx - pad);</span></span><span class="line" data-file="src/hud.js" data-n="463"><span class="ln">463</span><span class="src">  <span class="tk-k">const</span> edgeY = cy + <span class="tk-t">Math</span>.<span class="tk-p">sin</span>(angle) * (cy - pad);</span></span><span class="line" data-file="src/hud.js" data-n="464"><span class="ln">464</span><span class="src"> </span></span><span class="line" data-file="src/hud.js" data-n="465"><span class="ln">465</span><span class="src">  <span class="tk-k">const</span> arrow = <span class="tk-k">this</span>.<span class="tk-p">_getArrowNode</span>(aUsed++);</span></span><span class="line" data-file="src/hud.js" data-n="466"><span class="ln">466</span><span class="src">  arrow.<span class="tk-p">style</span>.<span class="tk-p">display</span> = <span class="tk-s">''</span>;</span></span><span class="line" data-file="src/hud.js" data-n="467"><span class="ln">467</span><span class="src">  <span class="tk-k">const</span> ax = <span class="tk-t">Math</span>.<span class="tk-p">max</span>(pad, <span class="tk-t">Math</span>.<span class="tk-p">min</span>(w - pad, edgeX)) - <span class="tk-n">8</span>;</span></span><span class="line" data-file="src/hud.js" data-n="468"><span class="ln">468</span><span class="src">  <span class="tk-k">const</span> ay = <span class="tk-t">Math</span>.<span class="tk-p">max</span>(pad, <span class="tk-t">Math</span>.<span class="tk-p">min</span>(h - pad, edgeY)) - <span class="tk-n">7</span>;</span></span><span class="line" data-file="src/hud.js" data-n="469"><span class="ln">469</span><span class="src">  arrow.<span class="tk-p">style</span>.<span class="tk-p">transform</span> = <span class="tk-s">`translate3d(${ax.toFixed(1)}px, ${ay.toFixed(1)}px, 0) rotate(${(angle + Math.PI / 2).toFixed(3)}rad)`</span>;</span></span><span class="line" data-file="src/hud.js" data-n="470"><span class="ln">470</span><span class="src">}</span></span></code></pre></figure>
+<p><code>Math.atan2(dy, dx)</code> gives the angle from the screen centre to the (possibly mirrored) target point. Walking <code>cx - pad</code> pixels horizontally and <code>cy - pad</code> vertically along that angle lands on an ellipse that hugs the screen edges; the clamp keeps it inside. The arrow is rotated by <code>angle + π/2</code> because its CSS shape points up by default.</p>
+
+<h3 id="try-it-a-live-projection-demo">Try it: a live projection demo</h3>
+<p>This demo uses the exact formulas from <code>_renderTargetIndicators</code>. A stand-in "TIE" flies a loop around the camera while the camera slowly turns. Watch the NDC numbers: x and y stay within −1..1 while the target is visible, and z jumps above 1 when it passes behind you, which is when the orange edge arrow takes over.</p>
+<div class="demo" data-title="Vector3.project → a DOM bracket" data-height="340"><textarea class="demo-code" spellcheck="false">
+import * as THREE from 'three';
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setSize(innerWidth, innerHeight);
+document.body.appendChild(renderer.domElement);
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(68, innerWidth / innerHeight, 0.2, 2000); // FOV 68 like the game
+scene.add(new THREE.GridHelper(400, 40, 0x224466, 0x112233));
+const tie = new THREE.Group(); // stand-in TIE: a ball and two wing panels
+tie.add(new THREE.Mesh(new THREE.SphereGeometry(1.2, 16, 12), new THREE.MeshNormalMaterial()));
+for (const x of [-2, 2]) {
+  const wing = new THREE.Mesh(new THREE.BoxGeometry(0.2, 3.4, 3), new THREE.MeshNormalMaterial());
+  wing.position.x = x; tie.add(wing);
+}
+scene.add(tie);
+// HUD layer: plain DOM elements moved with transform, like hud.js
+const base = 'position:fixed;left:0;top:0;pointer-events:none;';
+const bracket = document.createElement('div');
+bracket.style.cssText = base + 'width:46px;height:46px;border:2px solid #ff4747;border-radius:4px;';
+const label = document.createElement('div');
+label.style.cssText = 'position:absolute;top:50px;left:-12px;font:11px monospace;color:#ffb3b3;white-space:nowrap';
+bracket.appendChild(label);
+const arrow = document.createElement('div');
+arrow.style.cssText = base + 'border-left:8px solid transparent;border-right:8px solid transparent;border-bottom:14px solid #ffaa2b;';
+const info = document.createElement('div');
+info.style.cssText = base + 'transform:translate(8px,8px);font:12px monospace;color:#9effc8;white-space:pre';
+document.body.append(bracket, arrow, info);
+const v = new THREE.Vector3();
+const pad = 40;
+renderer.setAnimationLoop((ms) => {
+  const t = ms / 1000;
+  tie.position.set(Math.sin(t * 0.4) * 60, 4 + Math.sin(t * 0.9) * 8, Math.cos(t * 0.4) * 60 - 20);
+  tie.rotation.y = t;
+  camera.position.set(0, 6, 30);
+  camera.rotation.set(0, Math.sin(t * 0.15) * 0.6, 0);
+  camera.updateMatrixWorld(); // project() reads camera.matrixWorldInverse: make it current
+  const w = innerWidth, h = innerHeight;
+  v.copy(tie.position).project(camera);          // world -> NDC
+  const behind = v.z > 1;
+  let sx = (v.x * 0.5 + 0.5) * w;                // NDC -> pixels (same as hud.js)
+  let sy = (-v.y * 0.5 + 0.5) * h;
+  if (behind) { sx = w - sx; sy = h - sy; }      // un-mirror points behind the camera
+  const onScreen = !behind &amp;&amp; sx >= pad &amp;&amp; sx &lt;= w - pad &amp;&amp; sy >= pad &amp;&amp; sy &lt;= h - pad;
+  bracket.style.display = onScreen ? '' : 'none';
+  arrow.style.display = onScreen ? 'none' : '';
+  if (onScreen) {
+    bracket.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -50%)`;
+    label.textContent = `TIE • ${Math.round(camera.position.distanceTo(tie.position))}M`;
+  } else {
+    const cx = w / 2, cy = h / 2, a = Math.atan2(sy - cy, sx - cx);
+    const ax = Math.max(pad, Math.min(w - pad, cx + Math.cos(a) * (cx - pad))) - 8;
+    const ay = Math.max(pad, Math.min(h - pad, cy + Math.sin(a) * (cy - pad))) - 7;
+    arrow.style.transform = `translate3d(${ax.toFixed(1)}px, ${ay.toFixed(1)}px, 0) rotate(${(a + Math.PI / 2).toFixed(3)}rad)`;
+  }
+  info.textContent = `NDC  x ${v.x.toFixed(2)}  y ${v.y.toFixed(2)}  z ${v.z.toFixed(3)}\n` +
+    `px   ${sx.toFixed(0)}, ${sy.toFixed(0)}   ${behind ? 'BEHIND' : onScreen ? 'ON SCREEN' : 'OFF SCREEN'}`;
+  renderer.render(scene, camera);
+});
+</textarea></div>
+<aside class="callout try"><p class="label">Try it</p><p>In the demo, delete the line <code>if (behind) { sx = w - sx; sy = h - sy; }</code> and run it again. When the TIE goes behind the camera, the arrow now points the <em>wrong</em> way (towards the opposite side). That one line in <code>hud.js</code> is what makes the "enemy behind you" arrows trustworthy.</p></aside>
+<aside class="callout bug"><p class="label">Weak spot / possible bug</p><p><strong>The brackets are probably one frame late.</strong> <code>project(camera)</code> uses <code>camera.matrixWorldInverse</code>, and Three.js refreshes that matrix inside <code>renderer.render()</code>. But <code>hud.update</code> runs <em>before</em> <code>renderer.render</code> in <code>_animate</code>, after <code>_updateCamera</code> has moved the camera. In cockpit view, <code>_updateCamera</code> only copies position and quaternion (<a class="ref" href="vscode://file/C:/Code/star-wars-starfighter/src/game.js:3430" data-file="src/game.js" data-n="3430" title="Open src/game.js at line 3430 in VS Code (GitHub link: hover menu)" data-gh="https://github.com/accessallow/star-wars-starfighter/blob/ea323e534766815bc2049c1e3c563c58619fc650/src/game.js#L3430"><code>src/game.js:3430</code></a>), so the HUD projects with the previous frame's camera; in chase view <code>lookAt</code> refreshes it only partly. At 60 FPS that is a 16 ms lag, so brackets trail slightly during hard turns. The fix is one line, <code>this.camera.updateMatrixWorld();</code> just before <code>this.hud.update(dt, hs)</code> (the demo above does exactly that). The same applies to <code>_isOnScreen</code>, which decides whether a TIE is allowed to hit you.</p></aside>
+<aside class="callout note"><p class="label">Note</p><p>The distance label uses <code>camera.position.distanceTo(enemy…)</code>: in chase view that is measured from the camera (about 13 units behind the ship), not from the X-Wing. It's a harmless detail, but now you know why the numbers differ slightly between views.</p></aside>
+
+<h2 id="pooling-dom-nodes">Pooling DOM nodes</h2>
+<p>A wave can have a dozen TIEs, and they move on and off screen constantly. Creating a new bracket <code>&lt;div&gt;</code> when one appears and removing it when it leaves would mean DOM insertions and removals (each one forcing style and layout work) many times a second. Instead the HUD keeps a <a class="term" href="glossary.html#object-pooling">pool</a>:</p>
+<figure class="codeblock" data-lang="js"><figcaption><span class="path">src/hud.js</span><span class="range">lines 348–367</span><span class="spacer"></span><a class="ext" href="vscode://file/C:/Code/star-wars-starfighter/src/hud.js:348" title="Open this line in VS Code">VS Code</a><a class="ext" href="https://github.com/accessallow/star-wars-starfighter/blob/ea323e534766815bc2049c1e3c563c58619fc650/src/hud.js#L348-L367" target="_blank" rel="noopener" title="View on GitHub at the course commit">GitHub</a><button class="copy" type="button">Copy</button></figcaption><pre><code><span class="line" data-file="src/hud.js" data-n="348"><span class="ln">348</span><span class="src"><span class="tk-f">_getBracketNode</span>(idx) {</span></span><span class="line hl" data-file="src/hud.js" data-n="349"><span class="ln">349</span><span class="src">  <span class="tk-k">if</span> (idx &lt; <span class="tk-k">this</span>.<span class="tk-p">_bracketPool</span>.<span class="tk-p">length</span>) <span class="tk-k">return</span> <span class="tk-k">this</span>.<span class="tk-p">_bracketPool</span>[idx];</span></span><span class="line" data-file="src/hud.js" data-n="350"><span class="ln">350</span><span class="src">  <span class="tk-k">const</span> bracket = document.<span class="tk-p">createElement</span>(<span class="tk-s">'div'</span>);</span></span><span class="line" data-file="src/hud.js" data-n="351"><span class="ln">351</span><span class="src">  bracket.<span class="tk-p">className</span> = <span class="tk-s">'target-bracket'</span>;</span></span><span class="line" data-file="src/hud.js" data-n="352"><span class="ln">352</span><span class="src">  bracket.<span class="tk-p">style</span>.<span class="tk-p">left</span> = <span class="tk-s">'0'</span>;</span></span><span class="line" data-file="src/hud.js" data-n="353"><span class="ln">353</span><span class="src">  bracket.<span class="tk-p">style</span>.<span class="tk-p">top</span> = <span class="tk-s">'0'</span>;</span></span><span class="line" data-file="src/hud.js" data-n="354"><span class="ln">354</span><span class="src">  <span class="tk-k">const</span> hpBar = document.<span class="tk-p">createElement</span>(<span class="tk-s">'div'</span>);</span></span><span class="line" data-file="src/hud.js" data-n="355"><span class="ln">355</span><span class="src">  hpBar.<span class="tk-p">className</span> = <span class="tk-s">'target-hp-bar'</span>;</span></span><span class="line" data-file="src/hud.js" data-n="356"><span class="ln">356</span><span class="src">  <span class="tk-k">const</span> hpFill = document.<span class="tk-p">createElement</span>(<span class="tk-s">'div'</span>);</span></span><span class="line" data-file="src/hud.js" data-n="357"><span class="ln">357</span><span class="src">  hpFill.<span class="tk-p">className</span> = <span class="tk-s">'target-hp-fill'</span>;</span></span><span class="line" data-file="src/hud.js" data-n="358"><span class="ln">358</span><span class="src">  hpBar.<span class="tk-p">appendChild</span>(hpFill);</span></span><span class="line" data-file="src/hud.js" data-n="359"><span class="ln">359</span><span class="src">  bracket.<span class="tk-p">appendChild</span>(hpBar);</span></span><span class="line" data-file="src/hud.js" data-n="360"><span class="ln">360</span><span class="src">  <span class="tk-k">const</span> meta = document.<span class="tk-p">createElement</span>(<span class="tk-s">'div'</span>);</span></span><span class="line" data-file="src/hud.js" data-n="361"><span class="ln">361</span><span class="src">  meta.<span class="tk-p">className</span> = <span class="tk-s">'target-meta'</span>;</span></span><span class="line" data-file="src/hud.js" data-n="362"><span class="ln">362</span><span class="src">  bracket.<span class="tk-p">appendChild</span>(meta);</span></span><span class="line" data-file="src/hud.js" data-n="363"><span class="ln">363</span><span class="src">  <span class="tk-k">this</span>.<span class="tk-p">targetIndicatorsEl</span>.<span class="tk-p">appendChild</span>(bracket);</span></span><span class="line" data-file="src/hud.js" data-n="364"><span class="ln">364</span><span class="src">  <span class="tk-k">const</span> item = { el: bracket, hpFill, meta, prevLocked: <span class="tk-k">null</span>, prevBoss: <span class="tk-k">null</span>, prevHp: -<span class="tk-n">1</span>, prevText: <span class="tk-s">''</span> };</span></span><span class="line" data-file="src/hud.js" data-n="365"><span class="ln">365</span><span class="src">  <span class="tk-k">this</span>.<span class="tk-p">_bracketPool</span>.<span class="tk-p">push</span>(item);</span></span><span class="line" data-file="src/hud.js" data-n="366"><span class="ln">366</span><span class="src">  <span class="tk-k">return</span> item;</span></span><span class="line" data-file="src/hud.js" data-n="367"><span class="ln">367</span><span class="src">}</span></span></code></pre></figure>
+<ol class="annot">
+  <li><span class="lnref" data-file="src/hud.js" data-n="349" title="src/hud.js line 349">L349</span> <b>Reuse first.</b> Frame by frame, brackets are handed out in order: the first on-screen enemy gets pool item 0, the second item 1, and so on (<code>bUsed++</code>).</li>
+  <li><span class="lnref" data-file="src/hud.js" data-n="364" title="src/hud.js line 364">L364</span> <b>Each pool item carries its own cache</b> (<code>prevLocked</code>, <code>prevHp</code>, <code>prevText</code>), so reassigning a bracket to another enemy only changes what differs.</li>
+</ol>
+<figure class="codeblock" data-lang="js"><figcaption><span class="path">src/hud.js</span><span class="range">lines 473–478</span><span class="spacer"></span><a class="ext" href="vscode://file/C:/Code/star-wars-starfighter/src/hud.js:473" title="Open this line in VS Code">VS Code</a><a class="ext" href="https://github.com/accessallow/star-wars-starfighter/blob/ea323e534766815bc2049c1e3c563c58619fc650/src/hud.js#L473-L478" target="_blank" rel="noopener" title="View on GitHub at the course commit">GitHub</a><button class="copy" type="button">Copy</button></figcaption><pre><code><span class="line" data-file="src/hud.js" data-n="473"><span class="ln">473</span><span class="src"><span class="tk-k">for</span> (<span class="tk-k">let</span> i = bUsed; i &lt; <span class="tk-k">this</span>.<span class="tk-p">_bracketPool</span>.<span class="tk-p">length</span>; i++) {</span></span><span class="line" data-file="src/hud.js" data-n="474"><span class="ln">474</span><span class="src">  <span class="tk-k">this</span>.<span class="tk-p">_bracketPool</span>[i].<span class="tk-p">el</span>.<span class="tk-p">style</span>.<span class="tk-p">display</span> = <span class="tk-s">'none'</span>;</span></span><span class="line" data-file="src/hud.js" data-n="475"><span class="ln">475</span><span class="src">}</span></span><span class="line" data-file="src/hud.js" data-n="476"><span class="ln">476</span><span class="src"><span class="tk-k">for</span> (<span class="tk-k">let</span> i = aUsed; i &lt; <span class="tk-k">this</span>.<span class="tk-p">_arrowPool</span>.<span class="tk-p">length</span>; i++) {</span></span><span class="line" data-file="src/hud.js" data-n="477"><span class="ln">477</span><span class="src">  <span class="tk-k">this</span>.<span class="tk-p">_arrowPool</span>[i].<span class="tk-p">style</span>.<span class="tk-p">display</span> = <span class="tk-s">'none'</span>;</span></span><span class="line" data-file="src/hud.js" data-n="478"><span class="ln">478</span><span class="src">}</span></span></code></pre></figure>
+<p>After the loop, every unused pool item is hidden with <code>display: none</code> rather than removed. The pool only ever grows to the largest number of brackets needed at once.</p>
+<aside class="callout warn"><p class="label">Watch out</p><p>Because pool items are assigned in enemy-array order, a given bracket <code>&lt;div&gt;</code> can jump from one TIE to another between frames when an enemy leaves the screen. That's invisible here because all brackets look alike, but if you ever add a CSS <code>transition</code> on the bracket's transform, you'd see brackets "fly" between enemies. Keep transitions off pooled, re-assigned elements.</p></aside>
+
+<h2 id="the-tactical-radar-canvas-2d">The tactical radar (canvas 2D)</h2>
+<p>The radar is a 156×156 <code>&lt;canvas&gt;</code>. Each update it is cleared and fully redrawn: rings, crosshair, a faint forward cone, power-up squares, enemy dots, the Jedi wave ring, and the yellow player chevron in the middle. The key step is turning a world position into a <em>ship-relative</em> one.</p>
+<figure class="codeblock" data-lang="js"><figcaption><span class="path">src/hud.js</span><span class="range">lines 513–550</span><span class="spacer"></span><a class="ext" href="vscode://file/C:/Code/star-wars-starfighter/src/hud.js:513" title="Open this line in VS Code">VS Code</a><a class="ext" href="https://github.com/accessallow/star-wars-starfighter/blob/ea323e534766815bc2049c1e3c563c58619fc650/src/hud.js#L513-L550" target="_blank" rel="noopener" title="View on GitHub at the course commit">GitHub</a><button class="copy" type="button">Copy</button></figcaption><pre><code><span class="line" data-file="src/hud.js" data-n="513"><span class="ln">513</span><span class="src"><span class="tk-k">this</span>.<span class="tk-p">_invQuat</span>.<span class="tk-p">copy</span>(playerMesh.<span class="tk-p">quaternion</span>).<span class="tk-p">invert</span>();</span></span><span class="line" data-file="src/hud.js" data-n="514"><span class="ln">514</span><span class="src"> </span></span><span class="line" data-file="src/hud.js" data-n="515"><span class="ln">515</span><span class="src"><span class="tk-c">// Powerups</span></span></span><span class="line" data-file="src/hud.js" data-n="516"><span class="ln">516</span><span class="src"><span class="tk-k">for</span> (<span class="tk-k">const</span> p <span class="tk-k">of</span> powerups) {</span></span><span class="line hl" data-file="src/hud.js" data-n="517"><span class="ln">517</span><span class="src">  <span class="tk-k">this</span>.<span class="tk-p">_localVec</span>.<span class="tk-p">copy</span>(p.<span class="tk-p">mesh</span>.<span class="tk-p">position</span>).<span class="tk-p">sub</span>(playerMesh.<span class="tk-p">position</span>).<span class="tk-p">applyQuaternion</span>(<span class="tk-k">this</span>.<span class="tk-p">_invQuat</span>);</span></span><span class="line" data-file="src/hud.js" data-n="518"><span class="ln">518</span><span class="src">  <span class="tk-k">const</span> px = r + <span class="tk-lib">THREE</span>.<span class="tk-p">MathUtils</span>.<span class="tk-p">clamp</span>(<span class="tk-k">this</span>.<span class="tk-p">_localVec</span>.<span class="tk-p">x</span> / range, -<span class="tk-n">0.92</span>, <span class="tk-n">0.92</span>) * r;</span></span><span class="line" data-file="src/hud.js" data-n="519"><span class="ln">519</span><span class="src">  <span class="tk-k">const</span> py = r + <span class="tk-lib">THREE</span>.<span class="tk-p">MathUtils</span>.<span class="tk-p">clamp</span>(<span class="tk-k">this</span>.<span class="tk-p">_localVec</span>.<span class="tk-p">z</span> / range, -<span class="tk-n">0.92</span>, <span class="tk-n">0.92</span>) * r;</span></span><span class="line" data-file="src/hud.js" data-n="520"><span class="ln">520</span><span class="src">  <span class="tk-k">if</span> (p.<span class="tk-p">type</span> === <span class="tk-s">'laser'</span>) {</span></span><span class="line" data-file="src/hud.js" data-n="521"><span class="ln">521</span><span class="src">    ctx.<span class="tk-p">save</span>();</span></span><span class="line" data-file="src/hud.js" data-n="522"><span class="ln">522</span><span class="src">    ctx.<span class="tk-p">translate</span>(px, py);</span></span><span class="line" data-file="src/hud.js" data-n="523"><span class="ln">523</span><span class="src">    ctx.<span class="tk-p">rotate</span>(<span class="tk-t">Math</span>.<span class="tk-p">PI</span> / <span class="tk-n">4</span>);</span></span><span class="line" data-file="src/hud.js" data-n="524"><span class="ln">524</span><span class="src">    ctx.<span class="tk-p">fillStyle</span> = <span class="tk-s">'#e6fbff'</span>;</span></span><span class="line" data-file="src/hud.js" data-n="525"><span class="ln">525</span><span class="src">    ctx.<span class="tk-p">fillRect</span>(-<span class="tk-n">3.5</span>, -<span class="tk-n">3.5</span>, <span class="tk-n">7</span>, <span class="tk-n">7</span>);</span></span><span class="line" data-file="src/hud.js" data-n="526"><span class="ln">526</span><span class="src">    ctx.<span class="tk-p">restore</span>();</span></span><span class="line" data-file="src/hud.js" data-n="527"><span class="ln">527</span><span class="src">  } <span class="tk-k">else</span> {</span></span><span class="line" data-file="src/hud.js" data-n="528"><span class="ln">528</span><span class="src">    ctx.<span class="tk-p">fillStyle</span> = p.<span class="tk-p">type</span> === <span class="tk-s">'shield'</span> ? <span class="tk-s">'#3ee6ff'</span> : <span class="tk-s">'#ff4dff'</span>;</span></span><span class="line" data-file="src/hud.js" data-n="529"><span class="ln">529</span><span class="src">    ctx.<span class="tk-p">fillRect</span>(px - <span class="tk-n">2.5</span>, py - <span class="tk-n">2.5</span>, <span class="tk-n">5</span>, <span class="tk-n">5</span>);</span></span><span class="line" data-file="src/hud.js" data-n="530"><span class="ln">530</span><span class="src">  }</span></span><span class="line" data-file="src/hud.js" data-n="531"><span class="ln">531</span><span class="src">}</span></span><span class="line" data-file="src/hud.js" data-n="532"><span class="ln">532</span><span class="src"> </span></span><span class="line" data-file="src/hud.js" data-n="533"><span class="ln">533</span><span class="src"><span class="tk-c">// Enemy blips</span></span></span><span class="line" data-file="src/hud.js" data-n="534"><span class="ln">534</span><span class="src"><span class="tk-k">for</span> (<span class="tk-k">const</span> e <span class="tk-k">of</span> enemies) {</span></span><span class="line hl" data-file="src/hud.js" data-n="535"><span class="ln">535</span><span class="src">  <span class="tk-k">this</span>.<span class="tk-p">_localVec</span>.<span class="tk-p">copy</span>(e.<span class="tk-p">mesh</span>.<span class="tk-p">position</span>).<span class="tk-p">sub</span>(playerMesh.<span class="tk-p">position</span>).<span class="tk-p">applyQuaternion</span>(<span class="tk-k">this</span>.<span class="tk-p">_invQuat</span>);</span></span><span class="line" data-file="src/hud.js" data-n="536"><span class="ln">536</span><span class="src">  <span class="tk-k">let</span> nx = <span class="tk-k">this</span>.<span class="tk-p">_localVec</span>.<span class="tk-p">x</span> / range;</span></span><span class="line" data-file="src/hud.js" data-n="537"><span class="ln">537</span><span class="src">  <span class="tk-k">let</span> nz = <span class="tk-k">this</span>.<span class="tk-p">_localVec</span>.<span class="tk-p">z</span> / range;</span></span><span class="line" data-file="src/hud.js" data-n="538"><span class="ln">538</span><span class="src">  <span class="tk-k">const</span> mag = <span class="tk-t">Math</span>.<span class="tk-p">hypot</span>(nx, nz);</span></span><span class="line hl" data-file="src/hud.js" data-n="539"><span class="ln">539</span><span class="src">  <span class="tk-k">if</span> (mag &gt; <span class="tk-n">0.9</span>) {</span></span><span class="line" data-file="src/hud.js" data-n="540"><span class="ln">540</span><span class="src">    nx = (nx / mag) * <span class="tk-n">0.9</span>;</span></span><span class="line" data-file="src/hud.js" data-n="541"><span class="ln">541</span><span class="src">    nz = (nz / mag) * <span class="tk-n">0.9</span>;</span></span><span class="line" data-file="src/hud.js" data-n="542"><span class="ln">542</span><span class="src">  }</span></span><span class="line" data-file="src/hud.js" data-n="543"><span class="ln">543</span><span class="src">  <span class="tk-k">const</span> ex = r + nx * r;</span></span><span class="line" data-file="src/hud.js" data-n="544"><span class="ln">544</span><span class="src">  <span class="tk-k">const</span> ey = r + nz * r;</span></span><span class="line" data-file="src/hud.js" data-n="545"><span class="ln">545</span><span class="src"> </span></span><span class="line" data-file="src/hud.js" data-n="546"><span class="ln">546</span><span class="src">  ctx.<span class="tk-p">fillStyle</span> = e.<span class="tk-p">empTriggered</span> ? <span class="tk-s">'#9beeff'</span> : e.<span class="tk-p">variant</span> === <span class="tk-s">'vader'</span> ? <span class="tk-s">'#ff4dff'</span> : <span class="tk-s">'#ff4747'</span>;</span></span><span class="line" data-file="src/hud.js" data-n="547"><span class="ln">547</span><span class="src">  ctx.<span class="tk-p">beginPath</span>();</span></span><span class="line" data-file="src/hud.js" data-n="548"><span class="ln">548</span><span class="src">  ctx.<span class="tk-p">arc</span>(ex, ey, e.<span class="tk-p">variant</span> === <span class="tk-s">'vader'</span> ? <span class="tk-n">4.5</span> : <span class="tk-n">3.2</span>, <span class="tk-n">0</span>, <span class="tk-t">Math</span>.<span class="tk-p">PI</span> * <span class="tk-n">2</span>);</span></span><span class="line" data-file="src/hud.js" data-n="549"><span class="ln">549</span><span class="src">  ctx.<span class="tk-p">fill</span>();</span></span><span class="line" data-file="src/hud.js" data-n="550"><span class="ln">550</span><span class="src">}</span></span></code></pre></figure>
+<ol class="annot">
+  <li><span class="lnref" data-file="src/hud.js" data-n="513" title="src/hud.js line 513">L513</span> <b>The inverse of the ship's rotation.</b> A <a class="term" href="glossary.html#quaternion">quaternion</a> stores the ship's orientation; its inverse "undoes" it. Applying it to an offset vector answers: "where is this thing relative to my nose?" (see the <a href="3d-math-primer.html">3D Math Primer</a>).</li>
+  <li><span class="lnref" data-file="src/hud.js" data-n="535" title="src/hud.js line 535">L535</span> <b>Offset, then un-rotate.</b> In ship space, +x is right and −z is forward. The radar draws local x to the right and local z <em>downwards</em>, so forward (−z) ends up at the top.</li>
+  <li><span class="lnref" data-file="src/hud.js" data-n="536" title="src/hud.js line 536">L536</span> <b>Scale by range.</b> <code>range = 520</code> world units fill the radius. The vertical (y) offset is simply ignored: this is a flat top-down scanner.</li>
+  <li><span class="lnref" data-file="src/hud.js" data-n="539" title="src/hud.js line 539">L539</span> <b>Clamp to the rim.</b> Enemies further than 0.9 × range are pinned to the edge in the right direction, so you always know which way to turn.</li>
+</ol>
+<p>The radar can be throttled: the constructor reads <code>options.fps</code> (the quality tier's <code>hudFps</code>) and on the LOW tier only redraws 30 times a second (<a class="ref" href="vscode://file/C:/Code/star-wars-starfighter/src/hud.js:18" data-file="src/hud.js" data-n="18" title="Open src/hud.js at line 18 in VS Code (GitHub link: hover menu)" data-gh="https://github.com/accessallow/star-wars-starfighter/blob/ea323e534766815bc2049c1e3c563c58619fc650/src/hud.js#L18"><code>src/hud.js:18</code></a>).</p>
+
+<div class="viz" id="radar-viz">
+  <canvas width="800" height="320"></canvas>
+  <div class="controls">
+    <label>Ship yaw <input class="rv-yaw" type="range" min="-180" max="180" step="1" value="0"><output>0°</output></label>
+    <label>Radar range <input class="rv-range" type="range" min="150" max="1200" step="10" value="520"><output>520</output></label>
+    <button class="rv-pause">Pause</button>
+  </div>
+  <div class="readout">Left: the world from above (north up). Right: the radar as hud.js draws it (ship's nose up). Turn the ship and watch the blips rotate the other way.</div>
+</div>
+<script>(function(){
+  const root = document.getElementById('radar-viz');
+  const c = root.querySelector('canvas'); const ctx = c.getContext('2d');
+  const yawIn = root.querySelector('.rv-yaw'); const rangeIn = root.querySelector('.rv-range');
+  const outs = root.querySelectorAll('output'); const pauseBtn = root.querySelector('.rv-pause');
+  const col = (v) => Academy.css(v);
+  const enemies = [];
+  for (let i = 0; i < 7; i++) enemies.push({ r: 120 + i * 95, a: i * 0.9, s: (i % 2 ? 1 : -1) * (0.15 + i * 0.03), boss: i === 5 });
+  let paused = false, t = 0, last = performance.now();
+  pauseBtn.addEventListener('click', () => { paused = !paused; pauseBtn.textContent = paused ? 'Play' : 'Pause'; });
+  function frame(now) {
+    const dt = Math.min(0.05, (now - last) / 1000); last = now;
+    if (!paused) t += dt;
+    const yaw = (+yawIn.value) * Math.PI / 180; const range = +rangeIn.value;
+    outs[0].textContent = yawIn.value + '°'; outs[1].textContent = rangeIn.value;
+    const W = c.width, H = c.height;
+    ctx.clearRect(0, 0, W, H);
+    // ---- left: world top-down, scale so 1000 units fit
+    const wx = W * 0.25, wy = H / 2, ws = (H / 2 - 14) / 1000;
+    ctx.strokeStyle = col('--border'); ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.arc(wx, wy, range * ws, 0, Math.PI * 2); ctx.stroke();
+    ctx.fillStyle = col('--muted'); ctx.font = '12px monospace'; ctx.fillText('world (top view)', 10, 16);
+    ctx.fillText('radar range', wx + range * ws * 0.7 + 4, wy - range * ws * 0.7);
+    const pts = enemies.map((e) => { const a = e.a + t * e.s; return { x: Math.cos(a) * e.r, z: Math.sin(a) * e.r, boss: e.boss }; });
+    for (const p of pts) { ctx.fillStyle = p.boss ? '#ff4dff' : '#ff4747'; ctx.beginPath(); ctx.arc(wx + p.x * ws, wy + p.z * ws, 4, 0, Math.PI * 2); ctx.fill(); }
+    // player arrow: forward in three.js is (-sin yaw, -cos yaw) in (x, z)
+    const fx = -Math.sin(yaw), fz = -Math.cos(yaw);
+    ctx.save(); ctx.translate(wx, wy); ctx.rotate(Math.atan2(fz, fx) + Math.PI / 2);
+    ctx.fillStyle = '#ffe81f'; ctx.beginPath(); ctx.moveTo(0, -10); ctx.lineTo(7, 7); ctx.lineTo(-7, 7); ctx.closePath(); ctx.fill(); ctx.restore();
+    // ---- right: the radar, mirroring _renderRadar
+    const size = H - 24, r = size / 2, ox = W * 0.62, oy = 12;
+    ctx.save(); ctx.translate(ox, oy);
+    ctx.fillStyle = 'rgba(3,14,24,0.9)'; ctx.beginPath(); ctx.arc(r, r, r, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = 'rgba(62,230,255,0.35)';
+    for (const s of [0.33, 0.66, 0.96]) { ctx.beginPath(); ctx.arc(r, r, r * s, 0, Math.PI * 2); ctx.stroke(); }
+    ctx.beginPath(); ctx.moveTo(r, 4); ctx.lineTo(r, size - 4); ctx.moveTo(4, r); ctx.lineTo(size - 4, r); ctx.stroke();
+    ctx.fillStyle = 'rgba(62,230,255,0.10)'; ctx.beginPath(); ctx.moveTo(r, r);
+    ctx.arc(r, r, r * 0.95, -Math.PI / 2 - 0.45, -Math.PI / 2 + 0.45); ctx.closePath(); ctx.fill();
+    const cy = Math.cos(yaw), sy = Math.sin(yaw);
+    for (const p of pts) {
+      // inverse yaw rotation = applyQuaternion(inverse of ship quaternion), for a yaw-only ship
+      const lx = p.x * cy - p.z * sy, lz = p.x * sy + p.z * cy;
+      let nx = lx / range, nz = lz / range; const mag = Math.hypot(nx, nz);
+      if (mag > 0.9) { nx = nx / mag * 0.9; nz = nz / mag * 0.9; }
+      ctx.fillStyle = p.boss ? '#ff4dff' : '#ff4747';
+      ctx.beginPath(); ctx.arc(r + nx * r, r + nz * r, p.boss ? 6 : 4.5, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.fillStyle = '#ffe81f'; ctx.beginPath(); ctx.moveTo(r, r - 8); ctx.lineTo(r + 6, r + 6); ctx.lineTo(r - 6, r + 6); ctx.closePath(); ctx.fill();
+    ctx.restore();
+    ctx.fillStyle = col('--muted'); ctx.fillText('radar (nose up)', ox - 120, 16);
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+})();</script>
+<aside class="callout bug"><p class="label">Weak spot / possible bug</p><p>Two small radar weak spots:</p>
+<ul>
+  <li><strong>Power-ups are clamped to a square, enemies to a circle.</strong> Power-ups use <code>MathUtils.clamp(…, -0.92, 0.92)</code> on x and z separately (<a class="ref" href="vscode://file/C:/Code/star-wars-starfighter/src/hud.js:518" data-file="src/hud.js" data-n="518" title="Open src/hud.js at line 518 in VS Code (GitHub link: hover menu)" data-gh="https://github.com/accessallow/star-wars-starfighter/blob/ea323e534766815bc2049c1e3c563c58619fc650/src/hud.js#L518"><code>src/hud.js:518</code></a>). A far-away power-up diagonally ahead can therefore be drawn in the corner of the square canvas, outside the round scanner ring. Using the same <code>mag &gt; 0.9</code> code as enemies fixes it.</li>
+  <li><strong>The radar canvas is not scaled for high-DPI screens.</strong> It is 156×156 backing pixels shown at 156×156 CSS pixels, so on a display with <code>devicePixelRatio</code> 2 the browser upscales it and the dots look soft. The coordinate strips (below) do this properly by multiplying the canvas size by <code>dpr</code> and calling <code>ctx.setTransform(dpr, …)</code>.</li>
+</ul></aside>
+
+<h2 id="coordinate-and-heading-tapes-four-small-canvases">Coordinate and heading tapes: four small canvases</h2>
+<p>The rulers along the left (X), right (Y), bottom (Z) and top (heading) edges used to be drawn into <em>one</em> transparent canvas covering the whole screen. A full-screen transparent layer must be composited every frame even where it is empty. The performance pass replaced it with four small strips, each a canvas just big enough for its ruler.</p>
+<figure class="codeblock" data-lang="js"><figcaption><span class="path">src/hud.js</span><span class="range">lines 615–647</span><span class="spacer"></span><a class="ext" href="vscode://file/C:/Code/star-wars-starfighter/src/hud.js:615" title="Open this line in VS Code">VS Code</a><a class="ext" href="https://github.com/accessallow/star-wars-starfighter/blob/ea323e534766815bc2049c1e3c563c58619fc650/src/hud.js#L615-L647" target="_blank" rel="noopener" title="View on GitHub at the course commit">GitHub</a><button class="copy" type="button">Copy</button></figcaption><pre><code><span class="line" data-file="src/hud.js" data-n="615"><span class="ln">615</span><span class="src"> </span></span><span class="line" data-file="src/hud.js" data-n="616"><span class="ln">616</span><span class="src"><span class="tk-k">for</span> (<span class="tk-k">const</span> strip <span class="tk-k">of</span> <span class="tk-k">this</span>.<span class="tk-p">_coordStrips</span>) {</span></span><span class="line" data-file="src/hud.js" data-n="617"><span class="ln">617</span><span class="src">  <span class="tk-k">let</span> value;</span></span><span class="line" data-file="src/hud.js" data-n="618"><span class="ln">618</span><span class="src">  <span class="tk-k">if</span> (strip.<span class="tk-p">side</span> === <span class="tk-s">'left'</span>) value = pos.<span class="tk-p">x</span>;</span></span><span class="line" data-file="src/hud.js" data-n="619"><span class="ln">619</span><span class="src">  <span class="tk-k">else</span> <span class="tk-k">if</span> (strip.<span class="tk-p">side</span> === <span class="tk-s">'right'</span>) value = pos.<span class="tk-p">y</span>;</span></span><span class="line" data-file="src/hud.js" data-n="620"><span class="ln">620</span><span class="src">  <span class="tk-k">else</span> <span class="tk-k">if</span> (strip.<span class="tk-p">side</span> === <span class="tk-s">'bottom'</span>) value = pos.<span class="tk-p">z</span>;</span></span><span class="line" data-file="src/hud.js" data-n="621"><span class="ln">621</span><span class="src">  <span class="tk-k">else</span> value = headingDeg;</span></span><span class="line" data-file="src/hud.js" data-n="622"><span class="ln">622</span><span class="src"> </span></span><span class="line" data-file="src/hud.js" data-n="623"><span class="ln">623</span><span class="src">  <span class="tk-k">const</span> relayout = strip.<span class="tk-p">layoutKey</span> !== layoutKey;</span></span><span class="line hl" data-file="src/hud.js" data-n="624"><span class="ln">624</span><span class="src">  <span class="tk-k">if</span> (!relayout &amp;&amp; <span class="tk-t">Math</span>.<span class="tk-p">abs</span>(value - strip.<span class="tk-p">value</span>) &lt; <span class="tk-n">0.02</span>) <span class="tk-k">continue</span>;</span></span><span class="line" data-file="src/hud.js" data-n="625"><span class="ln">625</span><span class="src">  strip.<span class="tk-p">value</span> = value;</span></span><span class="line" data-file="src/hud.js" data-n="626"><span class="ln">626</span><span class="src"> </span></span><span class="line" data-file="src/hud.js" data-n="627"><span class="ln">627</span><span class="src">  <span class="tk-k">if</span> (relayout) {</span></span><span class="line" data-file="src/hud.js" data-n="628"><span class="ln">628</span><span class="src">    strip.<span class="tk-p">layoutKey</span> = layoutKey;</span></span><span class="line" data-file="src/hud.js" data-n="629"><span class="ln">629</span><span class="src">    <span class="tk-k">if</span> (strip.<span class="tk-p">side</span> === <span class="tk-s">'left'</span> || strip.<span class="tk-p">side</span> === <span class="tk-s">'right'</span>) {</span></span><span class="line" data-file="src/hud.js" data-n="630"><span class="ln">630</span><span class="src">      strip.<span class="tk-p">w</span> = <span class="tk-n">92</span>;</span></span><span class="line" data-file="src/hud.js" data-n="631"><span class="ln">631</span><span class="src">      strip.<span class="tk-p">h</span> = vSpan + <span class="tk-n">28</span>;</span></span><span class="line" data-file="src/hud.js" data-n="632"><span class="ln">632</span><span class="src">      strip.<span class="tk-p">x</span> = strip.<span class="tk-p">side</span> === <span class="tk-s">'left'</span> ? <span class="tk-n">0</span> : w - <span class="tk-n">92</span>;</span></span><span class="line" data-file="src/hud.js" data-n="633"><span class="ln">633</span><span class="src">      strip.<span class="tk-p">y</span> = h * <span class="tk-n">0.5</span> - vSpan * <span class="tk-n">0.5</span> - <span class="tk-n">14</span>;</span></span><span class="line" data-file="src/hud.js" data-n="634"><span class="ln">634</span><span class="src">    } <span class="tk-k">else</span> {</span></span><span class="line" data-file="src/hud.js" data-n="635"><span class="ln">635</span><span class="src">      strip.<span class="tk-p">w</span> = hSpan + <span class="tk-n">48</span>;</span></span><span class="line" data-file="src/hud.js" data-n="636"><span class="ln">636</span><span class="src">      strip.<span class="tk-p">h</span> = strip.<span class="tk-p">side</span> === <span class="tk-s">'bottom'</span> ? <span class="tk-n">42</span> : <span class="tk-n">40</span>;</span></span><span class="line" data-file="src/hud.js" data-n="637"><span class="ln">637</span><span class="src">      strip.<span class="tk-p">x</span> = w * <span class="tk-n">0.5</span> - hSpan * <span class="tk-n">0.5</span> - <span class="tk-n">24</span>;</span></span><span class="line" data-file="src/hud.js" data-n="638"><span class="ln">638</span><span class="src">      strip.<span class="tk-p">y</span> = strip.<span class="tk-p">side</span> === <span class="tk-s">'bottom'</span> ? h - <span class="tk-n">42</span> : <span class="tk-n">0</span>;</span></span><span class="line" data-file="src/hud.js" data-n="639"><span class="ln">639</span><span class="src">    }</span></span><span class="line" data-file="src/hud.js" data-n="640"><span class="ln">640</span><span class="src">    strip.<span class="tk-p">canvas</span>.<span class="tk-p">width</span> = <span class="tk-t">Math</span>.<span class="tk-p">ceil</span>(strip.<span class="tk-p">w</span> * dpr);</span></span><span class="line" data-file="src/hud.js" data-n="641"><span class="ln">641</span><span class="src">    strip.<span class="tk-p">canvas</span>.<span class="tk-p">height</span> = <span class="tk-t">Math</span>.<span class="tk-p">ceil</span>(strip.<span class="tk-p">h</span> * dpr);</span></span><span class="line" data-file="src/hud.js" data-n="642"><span class="ln">642</span><span class="src">    strip.<span class="tk-p">canvas</span>.<span class="tk-p">style</span>.<span class="tk-p">width</span> = <span class="tk-s">`${strip.w}px`</span>;</span></span><span class="line" data-file="src/hud.js" data-n="643"><span class="ln">643</span><span class="src">    strip.<span class="tk-p">canvas</span>.<span class="tk-p">style</span>.<span class="tk-p">height</span> = <span class="tk-s">`${strip.h}px`</span>;</span></span><span class="line" data-file="src/hud.js" data-n="644"><span class="ln">644</span><span class="src">    strip.<span class="tk-p">canvas</span>.<span class="tk-p">style</span>.<span class="tk-p">transform</span> = <span class="tk-s">`translate(${strip.x}px, ${strip.y}px)`</span>;</span></span><span class="line" data-file="src/hud.js" data-n="645"><span class="ln">645</span><span class="src">  }</span></span><span class="line" data-file="src/hud.js" data-n="646"><span class="ln">646</span><span class="src"> </span></span><span class="line" data-file="src/hud.js" data-n="647"><span class="ln">647</span><span class="src">  <span class="tk-c">// Draw in full-viewport coordinates, offset into this strip</span></span></span></code></pre></figure>
+<ol class="annot">
+  <li><span class="lnref" data-file="src/hud.js" data-n="618" title="src/hud.js line 618">L618</span> <b>Each strip shows one number</b>: x, y, z of the ship, or the compass heading.</li>
+  <li><span class="lnref" data-file="src/hud.js" data-n="624" title="src/hud.js line 624">L624</span> <b>Skip unchanged strips.</b> If the value moved by less than 0.02 and the window didn't resize, the strip keeps its old pixels.</li>
+  <li><span class="lnref" data-file="src/hud.js" data-n="640" title="src/hud.js line 640">L640</span> <b>Resize only on layout change.</b> Setting <code>canvas.width</code> clears and reallocates the canvas, so it is done only when the window size or pixel ratio changes (<code>layoutKey</code>).</li>
+  <li><span class="lnref" data-file="src/hud.js" data-n="649" title="src/hud.js line 649">L649</span> <b>A clever offset.</b> The drawing functions were written for a full-screen canvas. Instead of rewriting them, the transform scales by the <a class="term" href="glossary.html#pixel-ratio">pixel ratio</a> and shifts by the strip's position, so "full-screen coordinates" land inside the small strip.</li>
+</ol>
+<p>Inside the drawing functions, all minor ticks go into one path and are stroked once (<a class="ref" href="vscode://file/C:/Code/star-wars-starfighter/src/hud.js:690" data-file="src/hud.js" data-n="690" title="Open src/hud.js at line 690 in VS Code (GitHub link: hover menu)" data-gh="https://github.com/accessallow/star-wars-starfighter/blob/ea323e534766815bc2049c1e3c563c58619fc650/src/hud.js#L690"><code>src/hud.js:690</code></a>): two <code>stroke()</code> calls instead of about seventy.</p>
+<aside class="callout warn"><p class="label">Watch out</p><p>Be realistic about the "only repaint when the value changes" rule: while you fly, x, y, z and heading change every frame, so in practice the strips redraw almost every frame. The real win of this change is that four small layers replace one full-screen layer. The performance pass also tried caching the ruler drawings and measured no gain (the cost was the browser's style work, not the drawing), so that idea was dropped. <em>Measure, don't guess</em>: see <a href="14-performance.html">Performance &amp; Quality</a>.</p></aside>
+<aside class="callout note"><p class="label">Note</p><p><code>update</code> calls <code>this._renderCoordinateTapes(state.playerMesh, state.yaw || 0, state.pitch || 0)</code>, but the method only declares two parameters (<code>playerMesh, yawRad</code>). The pitch is silently ignored: a leftover from an earlier version that also had a pitch ladder.</p></aside>
+
+<h2 id="banners-flashes-and-the-hud-warm-up">Banners, flashes and the HUD warm-up</h2>
+<h3 id="event-driven-effects">Event-driven effects</h3>
+<p>Not everything is updated per frame. Wave banners and screen flashes are switched on by events and switched off by timers. The flash is a CSS class on the full-screen <code>#screen-fx</code> element:</p>
+<figure class="codeblock" data-lang="js"><figcaption><span class="path">src/hud.js</span><span class="range">lines 130–141</span><span class="spacer"></span><a class="ext" href="vscode://file/C:/Code/star-wars-starfighter/src/hud.js:130" title="Open this line in VS Code">VS Code</a><a class="ext" href="https://github.com/accessallow/star-wars-starfighter/blob/ea323e534766815bc2049c1e3c563c58619fc650/src/hud.js#L130-L141" target="_blank" rel="noopener" title="View on GitHub at the course commit">GitHub</a><button class="copy" type="button">Copy</button></figcaption><pre><code><span class="line" data-file="src/hud.js" data-n="130"><span class="ln">130</span><span class="src"><span class="tk-f">flashHit</span>(shielded) {</span></span><span class="line hl" data-file="src/hud.js" data-n="131"><span class="ln">131</span><span class="src">  <span class="tk-c">// Restart the flash without forcing a synchronous layout (no offsetWidth read)</span></span></span><span class="line" data-file="src/hud.js" data-n="132"><span class="ln">132</span><span class="src">  <span class="tk-k">const</span> cls = shielded ? <span class="tk-s">'hit-shield'</span> : <span class="tk-s">'hit-hull'</span>;</span></span><span class="line" data-file="src/hud.js" data-n="133"><span class="ln">133</span><span class="src">  <span class="tk-k">if</span> (!<span class="tk-k">this</span>.<span class="tk-p">screenFxEl</span>.<span class="tk-p">classList</span>.<span class="tk-p">contains</span>(cls)) {</span></span><span class="line" data-file="src/hud.js" data-n="134"><span class="ln">134</span><span class="src">    <span class="tk-k">this</span>.<span class="tk-p">screenFxEl</span>.<span class="tk-p">classList</span>.<span class="tk-p">remove</span>(<span class="tk-s">'hit-shield'</span>, <span class="tk-s">'hit-hull'</span>);</span></span><span class="line" data-file="src/hud.js" data-n="135"><span class="ln">135</span><span class="src">    <span class="tk-k">this</span>.<span class="tk-p">screenFxEl</span>.<span class="tk-p">classList</span>.<span class="tk-p">add</span>(cls);</span></span><span class="line" data-file="src/hud.js" data-n="136"><span class="ln">136</span><span class="src">  }</span></span><span class="line" data-file="src/hud.js" data-n="137"><span class="ln">137</span><span class="src">  <span class="tk-f">clearTimeout</span>(<span class="tk-k">this</span>.<span class="tk-p">_hitTimeout</span>);</span></span><span class="line" data-file="src/hud.js" data-n="138"><span class="ln">138</span><span class="src">  <span class="tk-k">this</span>.<span class="tk-p">_hitTimeout</span> = <span class="tk-f">setTimeout</span>(() =&gt; {</span></span><span class="line" data-file="src/hud.js" data-n="139"><span class="ln">139</span><span class="src">    <span class="tk-k">this</span>.<span class="tk-p">screenFxEl</span>.<span class="tk-p">classList</span>.<span class="tk-p">remove</span>(<span class="tk-s">'hit-shield'</span>, <span class="tk-s">'hit-hull'</span>);</span></span><span class="line" data-file="src/hud.js" data-n="140"><span class="ln">140</span><span class="src">  }, <span class="tk-n">180</span>);</span></span><span class="line" data-file="src/hud.js" data-n="141"><span class="ln">141</span><span class="src">}</span></span></code></pre></figure>
+<p>If the same flash class is already on, it is left alone and only its timeout is restarted, so rapid hits extend one flash rather than re-triggering it with an <code>offsetWidth</code> read. Notice the mix of clocks: the wave banner counts down with the game's <code>dt</code> inside <code>update</code> (<a class="ref" href="vscode://file/C:/Code/star-wars-starfighter/src/hud.js:193" data-file="src/hud.js" data-n="193" title="Open src/hud.js at line 193 in VS Code (GitHub link: hover menu)" data-gh="https://github.com/accessallow/star-wars-starfighter/blob/ea323e534766815bc2049c1e3c563c58619fc650/src/hud.js#L193"><code>src/hud.js:193</code></a>), while flashes use <code>setTimeout</code> (wall-clock time). For a 180 ms flash that difference doesn't matter; for anything that should freeze when the game pauses, use <code>dt</code>.</p>
+
+<h3 id="the-warm-up-trick-prewarm">The warm-up trick (prewarm)</h3>
+<p>The first time a large chunk of HTML appears, the browser does a lot of one-time work: the first layout, rasterising text and gradients, and compiling GPU programs for CSS effects like shadows and filters. In the original game that all happened on the LAUNCH click, freezing the first frame for about half a second. The fix: draw the HUD early, invisibly, while the player is still reading the menu.</p>
+<figure class="codeblock" data-lang="js"><figcaption><span class="path">src/hud.js</span><span class="range">lines 98–108</span><span class="spacer"></span><a class="ext" href="vscode://file/C:/Code/star-wars-starfighter/src/hud.js:98" title="Open this line in VS Code">VS Code</a><a class="ext" href="https://github.com/accessallow/star-wars-starfighter/blob/ea323e534766815bc2049c1e3c563c58619fc650/src/hud.js#L98-L108" target="_blank" rel="noopener" title="View on GitHub at the course commit">GitHub</a><button class="copy" type="button">Copy</button></figcaption><pre><code><span class="line" data-file="src/hud.js" data-n="98"><span class="ln">98</span><span class="src"><span class="tk-f">prewarm</span>(durationMs = <span class="tk-n">600</span>) {</span></span><span class="line" data-file="src/hud.js" data-n="99"><span class="ln">99</span><span class="src">  <span class="tk-k">if</span> (<span class="tk-k">this</span>.<span class="tk-p">_prewarm</span> || !<span class="tk-k">this</span>.<span class="tk-p">hudEl</span>.<span class="tk-p">classList</span>.<span class="tk-p">contains</span>(<span class="tk-s">'hidden'</span>)) <span class="tk-k">return</span>;</span></span><span class="line" data-file="src/hud.js" data-n="100"><span class="ln">100</span><span class="src">  <span class="tk-k">const</span> hiddenParts = <span class="tk-t">Array</span>.<span class="tk-k">from</span>(<span class="tk-k">this</span>.<span class="tk-p">hudEl</span>.<span class="tk-p">querySelectorAll</span>(<span class="tk-s">'.hidden'</span>));</span></span><span class="line" data-file="src/hud.js" data-n="101"><span class="ln">101</span><span class="src">  <span class="tk-k">for</span> (<span class="tk-k">const</span> el <span class="tk-k">of</span> hiddenParts) el.<span class="tk-p">classList</span>.<span class="tk-p">remove</span>(<span class="tk-s">'hidden'</span>);</span></span><span class="line hl" data-file="src/hud.js" data-n="102"><span class="ln">102</span><span class="src">  <span class="tk-k">this</span>.<span class="tk-p">hudEl</span>.<span class="tk-p">inert</span> = <span class="tk-k">true</span>;</span></span><span class="line hl" data-file="src/hud.js" data-n="103"><span class="ln">103</span><span class="src">  <span class="tk-k">this</span>.<span class="tk-p">hudEl</span>.<span class="tk-p">classList</span>.<span class="tk-p">add</span>(<span class="tk-s">'hud-standby'</span>);</span></span><span class="line" data-file="src/hud.js" data-n="104"><span class="ln">104</span><span class="src">  <span class="tk-k">this</span>.<span class="tk-p">hudEl</span>.<span class="tk-p">classList</span>.<span class="tk-p">remove</span>(<span class="tk-s">'hidden'</span>);</span></span><span class="line" data-file="src/hud.js" data-n="105"><span class="ln">105</span><span class="src">  <span class="tk-c">// First draws into the coordinate-tape canvases are slow (canvas allocation, glyph raster).</span></span></span><span class="line" data-file="src/hud.js" data-n="106"><span class="ln">106</span><span class="src">  <span class="tk-k">this</span>.<span class="tk-p">_renderCoordinateTapes</span>({ position: { x: <span class="tk-n">0</span>, y: <span class="tk-n">0</span>, z: <span class="tk-n">0</span> } }, <span class="tk-n">0</span>);</span></span><span class="line" data-file="src/hud.js" data-n="107"><span class="ln">107</span><span class="src">  <span class="tk-k">this</span>.<span class="tk-p">_prewarm</span> = { hiddenParts, timer: <span class="tk-f">setTimeout</span>(() =&gt; <span class="tk-k">this</span>.<span class="tk-p">endPrewarm</span>(<span class="tk-k">true</span>), durationMs) };</span></span><span class="line" data-file="src/hud.js" data-n="108"><span class="ln">108</span><span class="src">}</span></span></code></pre></figure>
+<figure class="codeblock" data-lang="css"><figcaption><span class="path">styles.css</span><span class="range">lines 96–100</span><span class="spacer"></span><a class="ext" href="vscode://file/C:/Code/star-wars-starfighter/styles.css:96" title="Open this line in VS Code">VS Code</a><a class="ext" href="https://github.com/accessallow/star-wars-starfighter/blob/ea323e534766815bc2049c1e3c563c58619fc650/styles.css#L96-L100" target="_blank" rel="noopener" title="View on GitHub at the course commit">GitHub</a><button class="copy" type="button">Copy</button></figcaption><pre><code><span class="line" data-file="styles.css" data-n="96"><span class="ln">96</span><span class="src"><span class="tk-c">/* Menu-time warm-up of the HUD (see HudManager.prewarm): painted once under the start screen at</span></span></span><span class="line" data-file="styles.css" data-n="97"><span class="ln">97</span><span class="src"><span class="tk-c">   ~zero opacity and kept there, so the LAUNCH click only has to change its opacity. */</span></span></span><span class="line" data-file="styles.css" data-n="98"><span class="ln">98</span><span class="src">#hud.hud-standby {</span></span><span class="line" data-file="styles.css" data-n="99"><span class="ln">99</span><span class="src">  <span class="tk-p">opacity</span>: <span class="tk-n">0.01</span>;</span></span><span class="line" data-file="styles.css" data-n="100"><span class="ln">100</span><span class="src">}</span></span></code></pre></figure>
+<ol class="annot">
+  <li><span class="lnref" data-file="src/hud.js" data-n="100" title="src/hud.js line 100">L100</span> <b>Show everything, even parts that are normally hidden</b> (missile warning, lock box, battery), so they get laid out and painted too.</li>
+  <li><span class="lnref" data-file="src/hud.js" data-n="102" title="src/hud.js line 102">L102</span> <b><code>inert</code></b> makes the invisible HUD unclickable and unfocusable, so its buttons can't steal clicks from the menu.</li>
+  <li><span class="lnref" data-file="src/hud.js" data-n="103" title="src/hud.js line 103">L103</span> <b>Opacity 0.01, not 0.</b> At exactly 0 a browser may skip painting the element altogether, which would defeat the purpose. At 1 % it is painted for real but practically invisible.</li>
+  <li><span class="lnref" data-file="src/hud.js" data-n="106" title="src/hud.js line 106">L106</span> <b>Warm the canvases too</b>: the first text drawn into a canvas is slow (font rasterisation).</li>
+  <li><span class="lnref" data-file="src/hud.js" data-n="107" title="src/hud.js line 107">L107</span> <b>After 600 ms</b> the normally-hidden parts are hidden again, but the HUD stays in "standby" (painted at 1 %). Pressing LAUNCH calls <code>setVisible(true)</code>, which just removes the standby class: an opacity change, handled by the compositor.</li>
+</ol>
+<aside class="callout why"><p class="label">Why it's done this way</p><p>Together with preparing the audio device and pre-compiling shaders during the menu, this moved the worst frame after the LAUNCH click from roughly 470–820 ms down to about 80–150 ms on the test laptop (Intel Iris Xe). The general lesson: <strong>pay one-time costs while the player isn't looking</strong>. Games do this all the time with loading screens and shader caches.</p></aside>
+
+<h2 id="the-cockpit-overlay-svg">The cockpit overlay (SVG)</h2>
+<p>In cockpit view the camera sits inside the X-Wing, so <code>CockpitOverlay</code> draws a canopy frame and a dashboard around the HUD. It uses <a class="term" href="glossary.html#svg">SVG</a>, the browser's vector-drawing format: shapes are described as XML elements (<code>&lt;circle&gt;</code>, <code>&lt;path&gt;</code>, <code>&lt;rect&gt;</code>) and stay sharp at any size.</p>
+
+<h3 id="markup-generated-by-small-functions">Markup generated by small functions</h3>
+<p>Instead of a hand-drawn SVG file, the dashboard is built from JavaScript template strings. Small helper functions each return a snippet of SVG markup: <code>gaugeMarkup</code> (a round dial), <code>crt</code> (a little green screen with text, a scrolling wave, bars or a target grid), <code>lamp</code> (a labelled warning light), <code>knob</code>, <code>buttons</code>, <code>meter</code> (segmented level bars), <code>readout</code> and <code>toggleRow</code>. The big <code>DASH_SVG</code> string then calls them with coordinates.</p>
+<figure class="codeblock" data-lang="js"><figcaption><span class="path">src/cockpit.js</span><span class="range">lines 21–21</span><span class="spacer"></span><a class="ext" href="vscode://file/C:/Code/star-wars-starfighter/src/cockpit.js:21" title="Open this line in VS Code">VS Code</a><a class="ext" href="https://github.com/accessallow/star-wars-starfighter/blob/ea323e534766815bc2049c1e3c563c58619fc650/src/cockpit.js#L21-L21" target="_blank" rel="noopener" title="View on GitHub at the course commit">GitHub</a><button class="copy" type="button">Copy</button></figcaption><pre><code><span class="line" data-file="src/cockpit.js" data-n="21"><span class="ln">21</span><span class="src"><span class="tk-k">function</span> <span class="tk-f">gaugeMarkup</span>({ id, label, cx, cy, r, color }) {</span></span></code></pre></figure>
+<ol class="annot">
+  <li><span class="lnref" data-file="src/cockpit.js" data-n="23" title="src/cockpit.js line 23">L23</span> <b>Eleven tick marks</b> spread over a 270° sweep starting at −135° (constants at <a class="ref" href="vscode://file/C:/Code/star-wars-starfighter/src/cockpit.js:18" data-file="src/cockpit.js" data-n="18" title="Open src/cockpit.js at line 18 in VS Code (GitHub link: hover menu)" data-gh="https://github.com/accessallow/star-wars-starfighter/blob/ea323e534766815bc2049c1e3c563c58619fc650/src/cockpit.js#L18"><code>src/cockpit.js:18</code></a>).</li>
+  <li><span class="lnref" data-file="src/cockpit.js" data-n="24" title="src/cockpit.js line 24">L24</span> <b>Degrees → radians, with −90° so that 0° points up</b> (in SVG, angle 0 points right and y grows downwards).</li>
+  <li><span class="lnref" data-file="src/cockpit.js" data-n="25" title="src/cockpit.js line 25">L25</span> <b>Every 5th tick is longer</b>: the 0 %, 50 % and 100 % marks.</li>
+  <li><span class="lnref" data-file="src/cockpit.js" data-n="33" title="src/cockpit.js line 33">L33</span> <b>The red zone</b> is an SVG arc path (<code>A</code> command) over the last 15 % of the dial.</li>
+</ol>
+<p>All the decorative pieces (NAV COMP screen, S-FOILS lamp, knobs, button banks) are pure decoration: nothing in the game reads or drives them. That's intentional, they exist to make the view feel like a starfighter cockpit.</p>
+
+<h3 id="two-svgs-two-scaling-rules">Two SVGs, two scaling rules</h3>
+<p>An SVG's <a class="term" href="glossary.html#viewbox">viewBox</a> defines its internal coordinate system; <code>preserveAspectRatio</code> says how that box is fitted into the element's actual size.</p>
+<ul>
+  <li><strong>Canopy</strong> (<a class="ref" href="vscode://file/C:/Code/star-wars-starfighter/src/cockpit.js:248" data-file="src/cockpit.js" data-n="248" title="Open src/cockpit.js at line 248 in VS Code (GitHub link: hover menu)" data-gh="https://github.com/accessallow/star-wars-starfighter/blob/ea323e534766815bc2049c1e3c563c58619fc650/src/cockpit.js#L248"><code>src/cockpit.js:248</code></a>): <code>viewBox="0 0 1600 900"</code> with <code>preserveAspectRatio="none"</code>. It stretches to fill any screen. Struts and a vignette can be stretched without looking wrong, and the struts always hug the screen edges.</li>
+  <li><strong>Dashboard</strong> (<a class="ref" href="vscode://file/C:/Code/star-wars-starfighter/src/cockpit.js:168" data-file="src/cockpit.js" data-n="168" title="Open src/cockpit.js at line 168 in VS Code (GitHub link: hover menu)" data-gh="https://github.com/accessallow/star-wars-starfighter/blob/ea323e534766815bc2049c1e3c563c58619fc650/src/cockpit.js#L168"><code>src/cockpit.js:168</code></a>): <code>viewBox="0 0 1600 300"</code> with <code>preserveAspectRatio="xMidYMax meet"</code>. It keeps its proportions (round gauges stay round), centred horizontally and anchored to the bottom. Its panel path deliberately extends from x = −1200 to 2800 with <code>overflow="visible"</code>, so on wide screens the panel continues past the viewBox to the edges, and the "outer wing" lamps and screens at negative x / beyond 1600 become visible only there.</li>
+</ul>
+<p>CSS media queries finish the job: below a 3:2 aspect ratio the gauges are hidden because the HUD panels would cover them, and above 2:1 the vertical meters marked <code>cp-std-only</code> disappear (<a class="ref" href="vscode://file/C:/Code/star-wars-starfighter/styles.css:1675" data-file="styles.css" data-n="1675" title="Open styles.css at line 1675 in VS Code (GitHub link: hover menu)" data-gh="https://github.com/accessallow/star-wars-starfighter/blob/ea323e534766815bc2049c1e3c563c58619fc650/styles.css#L1675"><code>styles.css:1675</code></a>).</p>
+
+<h3 id="moving-needles-cheaply">Moving needles cheaply</h3>
+<figure class="codeblock" data-lang="js"><figcaption><span class="path">src/cockpit.js</span><span class="range">lines 327–350</span><span class="spacer"></span><a class="ext" href="vscode://file/C:/Code/star-wars-starfighter/src/cockpit.js:327" title="Open this line in VS Code">VS Code</a><a class="ext" href="https://github.com/accessallow/star-wars-starfighter/blob/ea323e534766815bc2049c1e3c563c58619fc650/src/cockpit.js#L327-L350" target="_blank" rel="noopener" title="View on GitHub at the course commit">GitHub</a><button class="copy" type="button">Copy</button></figcaption><pre><code><span class="line" data-file="src/cockpit.js" data-n="327"><span class="ln">327</span><span class="src"><span class="tk-f">update</span>(dt, v) {</span></span><span class="line" data-file="src/cockpit.js" data-n="328"><span class="ln">328</span><span class="src">  <span class="tk-k">if</span> (!<span class="tk-k">this</span>.<span class="tk-p">visible</span>) <span class="tk-k">return</span>;</span></span><span class="line" data-file="src/cockpit.js" data-n="329"><span class="ln">329</span><span class="src">  <span class="tk-k">this</span>.<span class="tk-p">_needleAccum</span> += dt;</span></span><span class="line hl" data-file="src/cockpit.js" data-n="330"><span class="ln">330</span><span class="src">  <span class="tk-k">if</span> (<span class="tk-k">this</span>.<span class="tk-p">_needleAccum</span> &gt;= <span class="tk-n">1</span> / <span class="tk-t">NEEDLE_HZ</span>) {</span></span><span class="line" data-file="src/cockpit.js" data-n="331"><span class="ln">331</span><span class="src">    <span class="tk-k">this</span>.<span class="tk-p">_needleAccum</span> = <span class="tk-n">0</span>;</span></span><span class="line" data-file="src/cockpit.js" data-n="332"><span class="ln">332</span><span class="src">    <span class="tk-k">for</span> (<span class="tk-k">const</span> id <span class="tk-k">in</span> <span class="tk-k">this</span>.<span class="tk-p">needles</span>) <span class="tk-k">this</span>.<span class="tk-p">_setNeedle</span>(<span class="tk-k">this</span>.<span class="tk-p">needles</span>[id], v[id]);</span></span><span class="line" data-file="src/cockpit.js" data-n="333"><span class="ln">333</span><span class="src">  }</span></span><span class="line" data-file="src/cockpit.js" data-n="334"><span class="ln">334</span><span class="src">  <span class="tk-c">// Hits jolt the whole cockpit frame (compositor-only transform)</span></span></span><span class="line" data-file="src/cockpit.js" data-n="335"><span class="ln">335</span><span class="src">  <span class="tk-k">if</span> (v.<span class="tk-p">shake</span> &gt; <span class="tk-n">0.02</span>) {</span></span><span class="line" data-file="src/cockpit.js" data-n="336"><span class="ln">336</span><span class="src">    <span class="tk-k">const</span> k = <span class="tk-t">Math</span>.<span class="tk-p">min</span>(<span class="tk-n">1</span>, v.<span class="tk-p">shake</span>) * <span class="tk-n">7</span>;</span></span><span class="line" data-file="src/cockpit.js" data-n="337"><span class="ln">337</span><span class="src">    <span class="tk-k">this</span>.<span class="tk-p">root</span>.<span class="tk-p">style</span>.<span class="tk-p">transform</span> = <span class="tk-s">`translate3d(${((Math.random() - 0.5) * k).toFixed(1)}px, ${((Math.random() - 0.5) * k).toFixed(1)}px, 0)`</span>;</span></span><span class="line" data-file="src/cockpit.js" data-n="338"><span class="ln">338</span><span class="src">    <span class="tk-k">this</span>.<span class="tk-p">_shaking</span> = <span class="tk-k">true</span>;</span></span><span class="line" data-file="src/cockpit.js" data-n="339"><span class="ln">339</span><span class="src">  } <span class="tk-k">else</span> <span class="tk-k">if</span> (<span class="tk-k">this</span>.<span class="tk-p">_shaking</span>) {</span></span><span class="line" data-file="src/cockpit.js" data-n="340"><span class="ln">340</span><span class="src">    <span class="tk-k">this</span>.<span class="tk-p">root</span>.<span class="tk-p">style</span>.<span class="tk-p">transform</span> = <span class="tk-s">''</span>;</span></span><span class="line" data-file="src/cockpit.js" data-n="341"><span class="ln">341</span><span class="src">    <span class="tk-k">this</span>.<span class="tk-p">_shaking</span> = <span class="tk-k">false</span>;</span></span><span class="line" data-file="src/cockpit.js" data-n="342"><span class="ln">342</span><span class="src">  }</span></span><span class="line" data-file="src/cockpit.js" data-n="343"><span class="ln">343</span><span class="src">}</span></span><span class="line" data-file="src/cockpit.js" data-n="344"><span class="ln">344</span><span class="src"> </span></span><span class="line" data-file="src/cockpit.js" data-n="345"><span class="ln">345</span><span class="src"><span class="tk-f">_setNeedle</span>(n, value) {</span></span><span class="line" data-file="src/cockpit.js" data-n="346"><span class="ln">346</span><span class="src">  <span class="tk-k">const</span> v = <span class="tk-t">Math</span>.<span class="tk-p">round</span>(<span class="tk-t">Math</span>.<span class="tk-p">max</span>(<span class="tk-n">0</span>, <span class="tk-t">Math</span>.<span class="tk-p">min</span>(<span class="tk-n">1</span>, value || <span class="tk-n">0</span>)) * <span class="tk-n">200</span>) / <span class="tk-n">200</span>;</span></span><span class="line hl" data-file="src/cockpit.js" data-n="347"><span class="ln">347</span><span class="src">  <span class="tk-k">if</span> (v === n.<span class="tk-p">value</span>) <span class="tk-k">return</span>;</span></span><span class="line" data-file="src/cockpit.js" data-n="348"><span class="ln">348</span><span class="src">  n.<span class="tk-p">value</span> = v;</span></span><span class="line hl" data-file="src/cockpit.js" data-n="349"><span class="ln">349</span><span class="src">  n.<span class="tk-p">el</span>.<span class="tk-p">setAttribute</span>(<span class="tk-s">'transform'</span>, <span class="tk-s">`rotate(${(SWEEP_START + SWEEP_RANGE * v).toFixed(1)} ${n.cx} ${n.cy})`</span>);</span></span><span class="line" data-file="src/cockpit.js" data-n="350"><span class="ln">350</span><span class="src">}</span></span></code></pre></figure>
+<ol class="annot">
+  <li><span class="lnref" data-file="src/cockpit.js" data-n="328" title="src/cockpit.js line 328">L328</span> <b>Zero cost in chase view.</b> (The caller also checks <code>cockpit.visible</code> before filling the values.)</li>
+  <li><span class="lnref" data-file="src/cockpit.js" data-n="330" title="src/cockpit.js line 330">L330</span> <b>12 updates per second</b>, not 60. Needles on real gauges are damped anyway; at 12 Hz the motion still reads as smooth and the SVG re-renders a fifth as often.</li>
+  <li><span class="lnref" data-file="src/cockpit.js" data-n="337" title="src/cockpit.js line 337">L337</span> <b>The hit jolt</b> moves the whole cockpit layer with a random <code>translate3d</code> (compositor-only; <code>#cockpit</code> has <code>will-change: transform</code>). The strength comes from the game's <code>cameraShake</code>.</li>
+  <li><span class="lnref" data-file="src/cockpit.js" data-n="346" title="src/cockpit.js line 346">L346</span> <b>Quantise to 0.5 % steps and dirty-check</b>, the same pattern as the HUD bars.</li>
+  <li><span class="lnref" data-file="src/cockpit.js" data-n="349" title="src/cockpit.js line 349">L349</span> <b>Rotate with an SVG transform attribute</b>: <code>rotate(angle cx cy)</code> spins the needle group around the dial centre.</li>
+</ol>
+
+<h3 id="blinking-lights-without-javascript">Blinking lights without JavaScript</h3>
+<figure class="codeblock" data-lang="css"><figcaption><span class="path">styles.css</span><span class="range">lines 1602–1633</span><span class="spacer"></span><a class="ext" href="vscode://file/C:/Code/star-wars-starfighter/styles.css:1602" title="Open this line in VS Code">VS Code</a><a class="ext" href="https://github.com/accessallow/star-wars-starfighter/blob/ea323e534766815bc2049c1e3c563c58619fc650/styles.css#L1602-L1633" target="_blank" rel="noopener" title="View on GitHub at the course commit">GitHub</a><button class="copy" type="button">Copy</button></figcaption><pre><code><span class="line" data-file="styles.css" data-n="1602"><span class="ln">1602</span><span class="src">#cockpit .cp-blink {</span></span><span class="line hl" data-file="styles.css" data-n="1603"><span class="ln">1603</span><span class="src">  <span class="tk-p">animation</span>: cp-blink <span class="tk-n">1.3s</span> steps(<span class="tk-n">1</span>) infinite;</span></span><span class="line" data-file="styles.css" data-n="1604"><span class="ln">1604</span><span class="src">}</span></span><span class="line" data-file="styles.css" data-n="1605"><span class="ln">1605</span><span class="src"> </span></span><span class="line" data-file="styles.css" data-n="1606"><span class="ln">1606</span><span class="src">#cockpit .cp-blink-slow {</span></span><span class="line hl" data-file="styles.css" data-n="1607"><span class="ln">1607</span><span class="src">  <span class="tk-p">animation</span>: cp-blink <span class="tk-n">3.1s</span> steps(<span class="tk-n">1</span>) infinite;</span></span><span class="line" data-file="styles.css" data-n="1608"><span class="ln">1608</span><span class="src">}</span></span><span class="line" data-file="styles.css" data-n="1609"><span class="ln">1609</span><span class="src"> </span></span><span class="line" data-file="styles.css" data-n="1610"><span class="ln">1610</span><span class="src">@keyframes cp-blink {</span></span><span class="line" data-file="styles.css" data-n="1611"><span class="ln">1611</span><span class="src">  <span class="tk-n">50</span>% {</span></span><span class="line" data-file="styles.css" data-n="1612"><span class="ln">1612</span><span class="src">    <span class="tk-p">opacity</span>: <span class="tk-n">0.15</span>;</span></span><span class="line" data-file="styles.css" data-n="1613"><span class="ln">1613</span><span class="src">  }</span></span><span class="line" data-file="styles.css" data-n="1614"><span class="ln">1614</span><span class="src">}</span></span><span class="line" data-file="styles.css" data-n="1615"><span class="ln">1615</span><span class="src"> </span></span><span class="line" data-file="styles.css" data-n="1616"><span class="ln">1616</span><span class="src">#cockpit .cp-blink-fast {</span></span><span class="line hl" data-file="styles.css" data-n="1617"><span class="ln">1617</span><span class="src">  <span class="tk-p">animation</span>: cp-blink <span class="tk-n">0.7s</span> steps(<span class="tk-n">1</span>) infinite;</span></span><span class="line" data-file="styles.css" data-n="1618"><span class="ln">1618</span><span class="src">}</span></span><span class="line" data-file="styles.css" data-n="1619"><span class="ln">1619</span><span class="src"> </span></span><span class="line" data-file="styles.css" data-n="1620"><span class="ln">1620</span><span class="src"><span class="tk-c">/* Instrument screens: animated in a few discrete steps per second (cheap repaints) */</span></span></span><span class="line" data-file="styles.css" data-n="1621"><span class="ln">1621</span><span class="src">#cockpit .cp-scroll {</span></span><span class="line hl" data-file="styles.css" data-n="1622"><span class="ln">1622</span><span class="src">  <span class="tk-p">animation</span>: cp-scroll <span class="tk-n">2.4s</span> steps(<span class="tk-n">16</span>) infinite;</span></span><span class="line" data-file="styles.css" data-n="1623"><span class="ln">1623</span><span class="src">}</span></span><span class="line" data-file="styles.css" data-n="1624"><span class="ln">1624</span><span class="src"> </span></span><span class="line" data-file="styles.css" data-n="1625"><span class="ln">1625</span><span class="src">#cockpit .cp-flicker {</span></span><span class="line hl" data-file="styles.css" data-n="1626"><span class="ln">1626</span><span class="src">  <span class="tk-p">animation</span>: cp-flicker <span class="tk-n">1.9s</span> steps(<span class="tk-n">1</span>) infinite;</span></span><span class="line" data-file="styles.css" data-n="1627"><span class="ln">1627</span><span class="src">}</span></span><span class="line" data-file="styles.css" data-n="1628"><span class="ln">1628</span><span class="src"> </span></span><span class="line" data-file="styles.css" data-n="1629"><span class="ln">1629</span><span class="src">@keyframes cp-scroll {</span></span><span class="line" data-file="styles.css" data-n="1630"><span class="ln">1630</span><span class="src">  to {</span></span><span class="line" data-file="styles.css" data-n="1631"><span class="ln">1631</span><span class="src">    <span class="tk-p">transform</span>: translateX(-46px);</span></span><span class="line" data-file="styles.css" data-n="1632"><span class="ln">1632</span><span class="src">  }</span></span><span class="line" data-file="styles.css" data-n="1633"><span class="ln">1633</span><span class="src">}</span></span></code></pre></figure>
+<p>Blinking LEDs, scrolling wave screens and flickering bar graphs are CSS animations. The timing function <code>steps(1)</code> makes the opacity jump between two values instead of fading smoothly, which looks like a real indicator lamp <em>and</em> means the value changes only twice per cycle. The scrolling wave uses <code>steps(16)</code>: 16 jumps every 2.4 s, about 7 updates per second, instead of 60. Different durations (0.7 s, 1.3 s, 3.1 s) keep the lights from blinking in unison.</p>
+<aside class="callout why"><p class="label">Why it's done this way</p><p>Why SVG for the cockpit instead of a 3D cockpit model? A 3D cockpit would need modelling, lighting and extra draw calls every frame, and it would be clipped by the camera's near plane. A flat SVG overlay is drawn once, scales to any screen, costs almost nothing when nothing changes, and was quick to iterate on (the strut width and panel size were adjusted several times in the git history just by editing numbers).</p></aside>
+<aside class="callout alt"><p class="label">Alternatives & trade-offs</p><p>Alternatives: a single PNG with transparent windows (simplest, but blurry when scaled and can't adapt to aspect ratios); a 3D cockpit mesh parented to the camera (most immersive, parallax when you turn, much more work); or drawing gauges into a canvas (good for many fast-changing needles). For four needles at 12 Hz, SVG attributes are the simplest thing that works.</p></aside>
+
+<h2 id="pitfalls-and-weak-spots">Pitfalls and weak spots</h2>
+<aside class="callout bug"><p class="label">Weak spot / possible bug</p><ul>
+  <li><strong>One-frame-late projection</strong> of brackets and the lead pip (see above); fix with <code>camera.updateMatrixWorld()</code> before <code>hud.update</code>.</li>
+  <li><strong>Radar</strong>: square clamp for power-ups, no high-DPI scaling.</li>
+  <li><strong>Mixed update strategies</strong>: bars use <code>transform</code>, but the target HP bars inside brackets (<a class="ref" href="vscode://file/C:/Code/star-wars-starfighter/src/hud.js:448" data-file="src/hud.js" data-n="448" title="Open src/hud.js at line 448 in VS Code (GitHub link: hover menu)" data-gh="https://github.com/accessallow/star-wars-starfighter/blob/ea323e534766815bc2049c1e3c563c58619fc650/src/hud.js#L448"><code>src/hud.js:448</code></a>) and the battery still set <code>width</code>. Dirty checking keeps this rare, but it is inconsistent.</li>
+  <li><strong><code>window.innerWidth/innerHeight</code> read every frame</strong> in two places. Usually cheap, but in some browsers reading these right after DOM writes can force layout. Caching them in a <code>resize</code> listener would be safer.</li>
+  <li><strong>Hard-coded layout numbers</strong>: <code>pad = 62</code>, <code>range = 520</code>, strip sizes 92 / 42 / 40 px, the 46 px scroll distance of the CRT wave (which doesn't match the wave's period, so the loop visibly jumps once per cycle). Fine for one game, but worth naming as constants.</li>
+  <li><strong>Unused pitch argument</strong> to <code>_renderCoordinateTapes</code>.</li>
+</ul></aside>
+<aside class="callout key"><p class="label">Key idea</p><p>The patterns on this page are general and worth remembering for any browser game: <strong>look up elements once</strong>, <strong>reuse state objects</strong>, <strong>dirty-check every DOM write</strong>, <strong>animate with transform/opacity</strong>, <strong>pool nodes instead of creating and removing them</strong>, <strong>throttle what doesn't need 60 Hz</strong>, and <strong>warm up before the player needs it</strong>.</p></aside>
+
+<h2 id="recap">Recap</h2>
+<ul>
+  <li><code>HudManager</code> is a pure view: <code>_animate</code> fills one reused <code>_hudState</code> object and calls <code>hud.update(dt, state)</code> once per frame.</li>
+  <li>Every DOM write is dirty-checked; bars move with <code>transform: scaleX()</code> so the browser skips layout and paint.</li>
+  <li>Target brackets use <code>Vector3.project(camera)</code> → NDC → pixels, with a mirror fix for points behind the camera and pooled <code>&lt;div&gt;</code>s moved with <code>translate3d</code>.</li>
+  <li>The radar un-rotates world offsets with the inverse ship quaternion and draws into a small canvas; the coordinate tapes are four small canvases instead of one full-screen layer.</li>
+  <li>The HUD is painted invisibly under the menu (<code>prewarm</code>) so LAUNCH doesn't stall.</li>
+  <li><code>CockpitOverlay</code> is static SVG generated by helper functions; only four needles (12 Hz) and the hit jolt change, and lamps blink with CSS <code>steps()</code> animations.</li>
+</ul>
+
+<h2 id="where-to-look-next">Where to look next</h2>
+<ul>
+  <li><a href="03-game-loop.html">The Game Loop</a>: where <code>hud.update</code> sits in the frame.</li>
+  <li><a href="3d-math-primer.html">3D Math Primer</a>: quaternions, inverse rotations and projection matrices.</li>
+  <li><a href="14-performance.html">Performance &amp; Quality</a>: how the HUD costs were measured, and the other start-up warm-ups.</li>
+  <li><a href="10-visual-effects.html">Visual Effects</a>: the 3D side of hits and explosions that the screen flashes accompany.</li>
+</ul>
+
+</div>
+<div class="complete-row"><button type="button" class="mark-complete" data-slug="11-hud-and-cockpit">Mark this page complete</button></div>
+<nav class="pager"><a class="prev" href="10-visual-effects.html"><small>Previous</small>Visual Effects</a><a class="next" href="12-audio.html"><small>Next</small>Audio</a></nav>
+<footer class="foot">Built for the <em>star-wars-starfighter</em> codebase at commit <code>ea323e5</code>. Line numbers refer to that commit.</footer>
+</article>
+</main>
+</div>
+<script>(function () {
+  'use strict';
+  var PROGRESS_KEY = 'swsf-learn-progress-v1';
+  var THEME_KEY = 'swsf-learn-theme';
+  var root = document.documentElement;
+  // window.Academy (theme(), onTheme(), css()) is defined in <head> so inline page scripts can use it immediately
+  var themeListeners = window.Academy._listeners;
+
+  // ---------- theme ----------
+  function currentTheme() {
+    if (root.dataset.theme) return root.dataset.theme;
+    return window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  }
+  function setTheme(t) {
+    root.dataset.theme = t;
+    try { localStorage.setItem(THEME_KEY, t); } catch (e) {}
+    themeListeners.forEach(function (cb) { try { cb(t); } catch (e) {} });
+  }
+  document.querySelector('.theme-toggle').addEventListener('click', function () {
+    setTheme(currentTheme() === 'dark' ? 'light' : 'dark');
+  });
+  if (window.matchMedia) {
+    matchMedia('(prefers-color-scheme: dark)').addEventListener('change', function () {
+      if (!root.dataset.theme) themeListeners.forEach(function (cb) { cb(currentTheme()); });
+    });
+  }
+
+  // ---------- sidebar (small screens) ----------
+  var sbBtn = document.querySelector('.sb-toggle');
+  sbBtn.addEventListener('click', function () {
+    var open = document.body.classList.toggle('sb-open');
+    sbBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+  });
+  document.querySelector('.sidebar').addEventListener('click', function (e) {
+    if (e.target.closest('a')) document.body.classList.remove('sb-open');
+  });
+
+  // ---------- progress ----------
+  function loadProgress() {
+    try { return JSON.parse(localStorage.getItem(PROGRESS_KEY)) || {}; } catch (e) { return {}; }
+  }
+  function saveProgress(p) {
+    try { localStorage.setItem(PROGRESS_KEY, JSON.stringify(p)); } catch (e) {}
+    renderProgress();
+  }
+  function renderProgress() {
+    var p = loadProgress();
+    var n = 0;
+    Object.keys(p).forEach(function (k) { if (p[k]) n++; });
+    var pill = document.querySelector('.pp-n');
+    if (pill) pill.textContent = n;
+    document.querySelectorAll('.sidebar a[data-slug]').forEach(function (a) {
+      a.classList.toggle('done', !!p[a.dataset.slug]);
+    });
+    document.querySelectorAll('input[data-progress]').forEach(function (cb) {
+      cb.checked = !!p[cb.dataset.progress];
+      var card = cb.closest('.lesson-card');
+      if (card) card.classList.toggle('done', cb.checked);
+    });
+    document.querySelectorAll('.mark-complete').forEach(function (b) {
+      var done = !!p[b.dataset.slug];
+      b.classList.toggle('done', done);
+      b.textContent = done ? '✓ Completed (click to undo)' : 'Mark this page complete';
+    });
+  }
+  document.addEventListener('change', function (e) {
+    var cb = e.target.closest('input[data-progress]');
+    if (!cb) return;
+    var p = loadProgress();
+    p[cb.dataset.progress] = cb.checked;
+    saveProgress(p);
+  });
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest('.mark-complete');
+    if (!b) return;
+    var p = loadProgress();
+    p[b.dataset.slug] = !p[b.dataset.slug];
+    saveProgress(p);
+  });
+  var resetBtn = document.getElementById('reset-progress');
+  if (resetBtn) resetBtn.addEventListener('click', function () {
+    if (confirm('Clear all progress ticks?')) saveProgress({});
+  });
+  renderProgress();
+
+  // ---------- copy buttons ----------
+  document.addEventListener('click', function (e) {
+    var btn = e.target.closest('.copy');
+    if (!btn) return;
+    var fig = btn.closest('.codeblock');
+    var text = Array.prototype.map.call(fig.querySelectorAll('.line:not(.more) .src'), function (s) { return s.textContent; }).join('\n');
+    var done = function () { btn.textContent = 'Copied'; setTimeout(function () { btn.textContent = 'Copy'; }, 1200); };
+    if (navigator.clipboard) navigator.clipboard.writeText(text).then(done, function () {});
+    else { var ta = document.createElement('textarea'); ta.value = text; document.body.appendChild(ta); ta.select(); document.execCommand('copy'); ta.remove(); done(); }
+  });
+
+  // ---------- line badges: hover/click highlights the referenced line ----------
+  function linesFor(el) {
+    return document.querySelectorAll('.codeblock .line[data-file="' + el.dataset.file + '"][data-n="' + el.dataset.n + '"]');
+  }
+  document.addEventListener('mouseover', function (e) {
+    var b = e.target.closest('.lnref, a.ref');
+    if (b) linesFor(b).forEach(function (l) { l.classList.add('flash'); });
+  });
+  document.addEventListener('mouseout', function (e) {
+    var b = e.target.closest('.lnref, a.ref');
+    if (b) linesFor(b).forEach(function (l) { l.classList.remove('flash'); });
+  });
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest('.lnref');
+    if (!b) return;
+    var l = linesFor(b)[0];
+    if (l) l.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  });
+
+  // ---------- quizzes ----------
+  document.querySelectorAll('.quiz-q').forEach(function (q, qi) {
+    var correct = parseInt(q.dataset.correct, 10);
+    var items = q.querySelectorAll('.choices > li');
+    items.forEach(function (li, i) {
+      var btn = document.createElement('button');
+      btn.type = 'button';
+      btn.innerHTML = '<b>' + String.fromCharCode(65 + i) + '.</b> ' + li.innerHTML;
+      li.innerHTML = '';
+      li.appendChild(btn);
+      btn.addEventListener('click', function () {
+        if (q.classList.contains('answered')) return;
+        q.classList.add('answered');
+        q.dataset.result = i === correct ? 'right' : 'wrong';
+        btn.classList.add(i === correct ? 'correct' : 'wrong');
+        items[correct].querySelector('button').classList.add('correct');
+        q.querySelectorAll('.choices button').forEach(function (b) { b.disabled = true; });
+        updateScore(q.closest('.quiz'));
+      });
+    });
+  });
+  function updateScore(section) {
+    if (!section) return;
+    var qs = section.querySelectorAll('.quiz-q');
+    var answered = section.querySelectorAll('.quiz-q.answered');
+    var right = section.querySelectorAll('.quiz-q[data-result="right"]');
+    var out = section.querySelector('.quiz-score');
+    if (out) out.textContent = answered.length ? 'Score: ' + right.length + ' / ' + qs.length + (answered.length < qs.length ? ' (' + (qs.length - answered.length) + ' to go)' : '') : '';
+    if (answered.length === qs.length && out && !section.querySelector('.reset')) {
+      var r = document.createElement('button');
+      r.className = 'reset';
+      r.type = 'button';
+      r.textContent = 'Try again';
+      r.addEventListener('click', function () {
+        section.querySelectorAll('.quiz-q').forEach(function (q) {
+          q.classList.remove('answered');
+          delete q.dataset.result;
+          q.querySelectorAll('.choices button').forEach(function (b) { b.disabled = false; b.classList.remove('correct', 'wrong'); });
+        });
+        r.remove();
+        out.textContent = '';
+      });
+      out.after(r);
+    }
+  }
+
+  // ---------- live three.js demos ----------
+  var THREE_URL = 'https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js';
+  var ADDONS_URL = 'https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/';
+  document.querySelectorAll('.demo').forEach(function (demo, di) {
+    var src = demo.querySelector('textarea.demo-code');
+    if (!src) return;
+    var original = src.value.replace(/^\n/, '');
+    src.value = original;
+    var title = demo.dataset.title || 'Live demo';
+    var height = parseInt(demo.dataset.height || '320', 10);
+    var bar = document.createElement('div');
+    bar.className = 'demo-bar';
+    bar.innerHTML = '<span class="demo-title">▶ ' + title + '</span><span class="spacer"></span><span class="demo-note">Edit the code, then Run</span>';
+    var run = document.createElement('button'); run.type = 'button'; run.textContent = 'Run ▶';
+    var reset = document.createElement('button'); reset.type = 'button'; reset.textContent = 'Reset';
+    bar.appendChild(run); bar.appendChild(reset);
+    var body = document.createElement('div'); body.className = 'demo-body';
+    var frame = document.createElement('iframe');
+    frame.title = title;
+    frame.setAttribute('sandbox', 'allow-scripts');
+    frame.style.height = height + 'px';
+    src.style.height = height + 'px';
+    var errBox = document.createElement('div'); errBox.className = 'demo-err';
+    src.parentNode.insertBefore(body, src);
+    body.appendChild(src); body.appendChild(frame);
+    demo.insertBefore(bar, body);
+    demo.appendChild(errBox);
+    src.addEventListener('keydown', function (e) {
+      if (e.key === 'Tab') { e.preventDefault(); var s = src.selectionStart; src.setRangeText('  ', s, src.selectionEnd, 'end'); }
+      if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); go(); }
+    });
+    var id = 'demo' + di;
+    function go() {
+      errBox.classList.remove('show');
+      var code = src.value.replace(/<\/script/gi, '<\\/script');
+      frame.srcdoc = '<!doctype html><html><head><meta charset="utf-8"><style>html,body{margin:0;height:100%;overflow:hidden;background:#05070d;color:#cfe3ff;font:13px system-ui}</style>' +
+        '<script type="importmap">{"imports":{"three":"' + THREE_URL + '","three/addons/":"' + ADDONS_URL + '"}}<\/script>' +
+        '<script>function __r(m){parent.postMessage({demo:"' + id + '",error:String(m)},"*")}window.addEventListener("error",function(e){__r(e.message||"Script error (check the CDN / your internet connection)")});window.addEventListener("unhandledrejection",function(e){__r(e.reason&&e.reason.message||e.reason)});<\/script>' +
+        '</head><body><script type="module">\n' + code + '\n<\/script></body></html>';
+    }
+    window.addEventListener('message', function (e) {
+      if (e.data && e.data.demo === id && e.data.error) { errBox.textContent = '⚠ ' + e.data.error; errBox.classList.add('show'); }
+    });
+    run.addEventListener('click', go);
+    reset.addEventListener('click', function () { src.value = original; go(); });
+    // run when scrolled into view (saves work for pages with many demos)
+    if ('IntersectionObserver' in window) {
+      var io = new IntersectionObserver(function (entries) {
+        entries.forEach(function (en) { if (en.isIntersecting) { go(); io.disconnect(); } });
+      }, { rootMargin: '200px' });
+      io.observe(demo);
+    } else go();
+  });
+
+  // ---------- glossary filter ----------
+  var gf = document.getElementById('gfilter');
+  if (gf) gf.addEventListener('input', function () {
+    var q = gf.value.trim().toLowerCase();
+    document.querySelectorAll('.gentry').forEach(function (g) { g.style.display = !q || g.textContent.toLowerCase().indexOf(q) >= 0 ? '' : 'none'; });
+    document.querySelectorAll('h3.letter').forEach(function (h) { h.style.display = q ? 'none' : ''; });
+  });
+})();
+</script>
+<script type="module">import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs';
+const blocks = Array.from(document.querySelectorAll('pre.mermaid'));
+blocks.forEach((b) => { b.dataset.src = b.textContent; });
+async function render() {
+  const dark = window.Academy.theme() === 'dark';
+  mermaid.initialize({ startOnLoad: false, theme: dark ? 'dark' : 'default', securityLevel: 'strict', fontFamily: 'system-ui, Segoe UI, sans-serif', flowchart: { curve: 'basis' } });
+  blocks.forEach((b) => { b.removeAttribute('data-processed'); b.innerHTML = ''; b.textContent = b.dataset.src; });
+  try { await mermaid.run({ nodes: blocks }); } catch (e) { console.warn('Mermaid', e); }
+}
+render();
+window.Academy.onTheme(render);
+</script>
+</body>
+</html>

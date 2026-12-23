@@ -1,0 +1,50 @@
+<!--
+title: Learn Your Starfighter
+subtitle: A hands-on course about the game you built: how every part works, why it was built that way, and how to change it yourself.
+toc: no
+-->
+<div class="hero">
+  <p><b>Star Wars: Rogue Starfighter</b> is a 3D space-combat game for the browser: you fly an X-Wing against waves of TIE fighters across
+  painted space sectors, jump to hyperspace between waves and unleash a Jedi shockwave. It's written in plain JavaScript with
+  <a class="term" href="glossary.html#threejs">Three.js</a>: about 12,000 lines across 13 modules, with no framework.</p>
+  <p>This course takes you through <em>your</em> code: real snippets with exact file paths and line numbers, diagrams, live editable demos,
+  quizzes and exercises that change your actual game. No previous game-development experience needed; you just need to be able to read JavaScript.</p>
+</div>
+
+<h2>How to use this course</h2>
+<ul>
+  <li><b>Open the code alongside.</b> Every code block has a <b>VS Code</b> button that opens that exact line in your editor, and a <b>GitHub</b>
+  button that shows the same lines online. Inline chips like {{ref:src/game.js|symbol=_animate}} open VS Code too.</li>
+  <li><b>Run the game while you read.</b> In the project folder run <code>python server.py 8123</code> and open
+  <code>http://localhost:8123/?perf</code> (the <code>?perf</code> overlay shows FPS and draw calls). In the browser console the live game is available as
+  <code>starfighter</code>.</li>
+  <li><b>Try things.</b> "Try it" boxes suggest small edits to your game. Use a git branch (<code>git switch -c learning</code>) so you can always go back.</li>
+  <li><b>Track your progress.</b> Tick lessons below or press "Mark this page complete" at the end of each page. Progress is saved in this browser only.</li>
+  <li><b>Internet needed for demos.</b> Live Three.js demos and diagrams load their libraries from a CDN. Everything else works offline.</li>
+</ul>
+<aside class="callout note"><p>Line numbers match the project at commit <code>{{commit}}</code>, the commit this course was last built from. If you edit the
+game, numbers in this course may drift by a few lines; search for the function name instead.</p></aside>
+
+<h2>Recommended learning path</h2>
+<ol class="path-steps">
+  <li><b>Get the map.</b> <a href="00-big-picture.html">The Big Picture</a> shows every file, how they connect, and the life of one frame.</li>
+  <li><b>Fill gaps in the basics</b> as needed: <a href="01-web-and-js-foundations.html">Web &amp; JavaScript Foundations</a> (only what this project uses),
+  <a href="02-threejs-fundamentals.html">Three.js Fundamentals</a>, and the <a href="3d-math-primer.html">3D Math Primer</a> (vectors, rotations, quaternions, with sliders).</li>
+  <li><b>Understand the heartbeat:</b> <a href="03-game-loop.html">The Game Loop</a>. Everything else hangs off it.</li>
+  <li><b>Follow the frame's update order</b> through the system lessons: flight &amp; camera → input → enemies → weapons &amp; collisions, then how things look
+  (models, environment, effects, HUD, audio), then game flow, performance and the World Simulator.</li>
+  <li><b>Practise:</b> take the <a href="quizzes.html">quizzes</a> after each lesson and do the <a href="exercises.html">exercises</a>: easy ones as you go, hard ones at the end.</li>
+  <li><b>Keep going</b> with <a href="next-steps.html">Next Steps</a>: improvements to make and where to learn more.</li>
+</ol>
+
+<h2>All lessons</h2>
+<p class="small">Tick a box when you've finished a page. <button type="button" id="reset-progress" class="small-btn">Reset progress</button></p>
+{{lessons}}
+
+<h2>Start with these three things</h2>
+<p>If you only have an evening, understand these three parts of your codebase first. Everything else builds on them:</p>
+<ol>
+  <li><b>The frame loop</b>, {{ref:src/game.js|symbol=_animate}}: delta time, update order, render. (<a href="03-game-loop.html">Lesson 03</a>)</li>
+  <li><b>The player's flight and camera</b>, {{ref:src/game.js|symbol=_updatePlayer}} and {{ref:src/game.js|symbol=_updateCamera}}: how input becomes motion, and what you see. (<a href="04-player-flight-and-camera.html">Lesson 04</a>)</li>
+  <li><b>Enemies and their weapons</b>, {{ref:src/game.js|symbol=_updateEnemies}} and {{ref:src/game.js|symbol=_updateLasers}}: AI, firing and hit detection, where most gameplay lives. (<a href="06-enemies-and-ai.html">Lessons 06</a> and <a href="07-weapons-and-collisions.html">07</a>)</li>
+</ol>

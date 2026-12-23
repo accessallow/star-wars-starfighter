@@ -1,0 +1,394 @@
+<!--
+title: The Game Loop
+subtitle: How the game turns into a movie: one function, called ~60 times a second, that updates the world by "delta time" and then draws it.
+minutes: 40
+-->
+<h2>The idea in one picture</h2>
+<p>A game is not a program that runs once and finishes. It's a <a class="term" href="glossary.html#game-loop">game loop</a>: a function that
+runs over and over, each time producing one <a class="term" href="glossary.html#frame">frame</a> (one picture). Each run answers two questions:</p>
+<ol>
+  <li><b>Update:</b> what is true <em>now</em>? Move ships, count down timers, check hits.</li>
+  <li><b>Render:</b> what does that look like? Ask Three.js to draw the scene.</li>
+</ol>
+<aside class="callout analogy"><p>A flip-book. Each page is a frame. To make the X-Wing appear to fly, you draw it a little further along
+on every page. The game loop is the hand that flips the pages: it never stops while the game is open. "Delta time" is how much real
+time passed between two pages, so the ship moves the right distance even if some pages are flipped slower than others.</p></aside>
+<p>In this project the loop is one method: {{ref:src/game.js|symbol=_animate}}. It's about 180 lines long and works as the game's table of
+contents: every system you'll study later is called from here.</p>
+
+<h2>Starting the loop</h2>
+<p>The constructor's last lines kick it off:</p>
+{{code:src/game.js|find=this._animate = this._animate.bind(this);|before=1|after=1}}
+<p>And the very first line of <code>_animate</code> asks for the next frame:</p>
+{{code:src/game.js|find=  _animate(now) {|after=7|hl=requestAnimationFrame}}
+<ol class="annot">
+  <li>{{ln:src/game.js|find=this._animate = this._animate.bind(this);}} <b><code>bind(this)</code></b> creates a version of the method whose
+  <code>this</code> is always the game. Without it, when the browser calls the function later, <code>this</code> would be <code>undefined</code>
+  and <code>this.renderer</code> would crash. (See <a href="01-web-and-js-foundations.html">lesson 01</a> for <code>this</code>.)</li>
+  <li>{{ln:src/game.js|find=requestAnimationFrame(this._animate);|nth=2}} <b><a class="term" href="glossary.html#requestanimationframe">requestAnimationFrame</a></b>
+  asks the browser: "call this again just before you next paint the screen". It's called first, so even if something later in the frame
+  returns early, the loop keeps going. The browser passes <code>now</code>, a high-precision timestamp in milliseconds.</li>
+  <li>{{ln:src/game.js|find=if (document.hidden) {|nth=2}} <b>Hidden tab.</b> Browsers pause or slow <code>requestAnimationFrame</code> in background tabs. When you
+  come back, the gap since the last frame could be minutes. The game resets its clocks so it doesn't think one giant frame passed.</li>
+</ol>
+<aside class="callout why"><p>Why <code>requestAnimationFrame</code> and not <code>setInterval(update, 16)</code>? rAF is synchronised with the
+display's refresh (60 Hz, 120 Hz, 144 Hz…), pauses automatically in hidden tabs (saving battery), and never runs two frames in one screen refresh.
+Timers drift, can fire mid-paint, and keep burning CPU in the background.</p></aside>
+
+<h2>Walking through _animate</h2>
+<h3>1. Measuring and early exits</h3>
+{{code:src/game.js|find=const rawMs = this._lastRawTime|after=18}}
+<ol class="annot">
+  <li>{{ln:src/game.js|find=const rawMs = this._lastRawTime}} <b>Raw frame time</b> (in ms) feeds the performance overlay and the adaptive-resolution system
+  (<a href="14-performance.html">lesson 14</a>), which lowers the pixel count if frames stay slow.</li>
+  <li>{{ln:src/game.js|find=if (this.mode === 'gameover' && this._postDeathFx > 0)}} <b>Game over, but the explosion is still playing.</b> For ~2.6 s after
+  death only the particles are updated and drawn, so your X-Wing's fireball keeps burning behind the game-over screen.</li>
+  <li>{{ln:src/game.js|find=if (this.mode === 'paused' || this.mode === 'gameover') {}} <b>Paused or game over:</b> draw the frozen scene <em>once</em> (the
+  <code>_staticRendered</code> flag) and then do nothing. The loop keeps ticking but costs almost nothing.</li>
+</ol>
+
+<h3 id="delta-time-code">2. Delta time</h3>
+{{code:src/game.js|find=const dt = Math.min(0.05|after=1|hl=Math.min}}
+<p>This is the most important line in the loop. <code>(now - this._lastTime) / 1000</code> is the number of <b>seconds</b> since the previous
+frame: about 0.0167 at 60 FPS, 0.0069 at 144 FPS, 0.033 at 30 FPS. That number is <a class="term" href="glossary.html#delta-time">delta time</a>,
+<code>dt</code>, and it's passed to every update function. <code>Math.min(0.05, …)</code> caps it at 50 ms; more on that below.</p>
+
+<h3>3. Things that move even on the menu</h3>
+{{code:src/game.js|find=// Slowly rotate active planetary/station body and asteroids|after=13}}
+<p>Asteroids spin in every mode (the menu has a living background), but only <em>drift</em> while playing. Notice the pattern
+<code>rotation += speed * dt</code>: speed is "radians per second", so the spin rate is identical on every monitor.</p>
+
+<h3>4. The menu branch</h3>
+{{code:src/game.js|find=    if (this.mode === 'menu') {|after=18|hl=menuFps}}
+<ol class="annot">
+  <li>{{ln:src/game.js|find=if (this.quality.menuFps < 60) {}} <b>Throttling on weak devices.</b> On the LOW quality tier the menu only redraws 30 times a second:
+  it skips frames by accumulating <code>dt</code> until 1/30 s has passed. Nobody notices a slow, bobbing ship at 30 FPS, and the laptop stays cool.</li>
+  <li>{{ln:src/game.js|find=this._menuAngle += dt * 0.5;}} <b>The menu ship bobs</b> using <code>Math.sin</code> of an angle that grows with time.</li>
+  <li>{{ln:src/game.js|find=this.camera.lookAt(0, 0, 80);}} <b>A fixed showcase camera</b> looks at the ship; the gameplay camera logic isn't used here.</li>
+</ol>
+
+<h3 id="update-order">5. The playing branch: update order</h3>
+{{code:src/game.js|find=// Active Playing Loop|after=19}}
+<p>The order isn't random. Each step uses results of the previous ones:</p>
+<table>
+  <thead><tr><th>#</th><th>Call</th><th>Why here</th><th>Lesson</th></tr></thead>
+  <tbody>
+    <tr><td>0</td><td><code>adaptiveRes.sample</code></td><td>record how long the last frame took</td><td><a href="14-performance.html">14</a></td></tr>
+    <tr><td>1</td><td><code>_updatePlayer</code></td><td>read input, move the X-Wing: everyone else reacts to where you <em>are now</em></td><td><a href="04-player-flight-and-camera.html">04</a></td></tr>
+    <tr><td>2</td><td><code>_updateTargeting</code></td><td>pick a lock target from the new player position</td><td><a href="07-weapons-and-collisions.html">07</a></td></tr>
+    <tr><td>3</td><td><code>_updateEnemies</code></td><td>AI steers toward/away from the player, fires</td><td><a href="06-enemies-and-ai.html">06</a></td></tr>
+    <tr><td>4</td><td><code>_updateLasers</code>, <code>_updateTorpedoes</code>, <code>_updateEnemyMissiles</code></td><td>move projectiles, test hits against the moved ships</td><td><a href="07-weapons-and-collisions.html">07</a></td></tr>
+    <tr><td>5</td><td><code>_updatePowerups</code>, <code>_updateJediBlasts</code></td><td>pickups and the shockwave</td><td><a href="13-game-flow-and-levels.html">13</a></td></tr>
+    <tr><td>6</td><td><code>_updateParticles</code></td><td>advance explosions/sparks spawned this frame</td><td><a href="10-visual-effects.html">10</a></td></tr>
+    <tr><td>7</td><td><code>_updateCamera</code></td><td>last: follows the ship's <em>final</em> position this frame (no lag)</td><td><a href="04-player-flight-and-camera.html">04</a></td></tr>
+  </tbody>
+</table>
+<p>During a hyperspace jump a shorter list runs (warp, particles, camera), and while <code>'dying'</code> the player and targeting steps are
+skipped: the world keeps moving, but you no longer control the ship.</p>
+<aside class="callout warn"><p><b>Order bugs are sneaky.</b> If the camera were updated <em>before</em> the player, it would always show where
+the ship was one frame ago: a subtle lag or shimmer. If lasers moved before enemies, a bolt could be tested against an enemy's old position. When
+something feels "one frame behind", check the order in this list.</p></aside>
+
+<h3>6. Wave bookkeeping</h3>
+<p>After the systems update, the loop checks the game's progress: is the death timer done? Is a new wave due after a hyperspace jump? Were
+all enemies destroyed (time to grant a Jedi charge every 5th wave, wait for power-ups, then jump)? This is game <em>flow</em>, covered in
+<a href="13-game-flow-and-levels.html">lesson 13</a>:</p>
+{{code:src/game.js|find=      if (this.mode === 'dying') {|after=10}}
+<aside class="callout bug"><p><b>Dead code.</b> The <code>awaitingNextWave</code> branch never runs: nothing in the game ever sets
+<code>awaitingNextWave</code> to <code>true</code> (search for it: it is only ever assigned <code>false</code>). The next wave is actually
+spawned inside the hyperspace update, at 86% of the jump, so you drop straight into the fight
+({{ref:src/game.js|find=if (progress >= 0.86 && !this.warpEnemiesSpawned)}}). The branch is a leftover from an earlier design with a
+pause after warping. Harmless, but misleading, and worth deleting in a clean-up.</p></aside>
+
+<h3>7. Feeding the HUD, then drawing</h3>
+{{code:src/game.js|find=const hs = this._hudState;|after=4}}
+<p>The HUD gets a summary of the game state. Rather than building a brand-new object with ~30 properties every frame (60 objects a second for the
+garbage collector to clean up), the game refills one reused object. Then the sky follows the camera and the frame is drawn:</p>
+{{code:src/game.js|find=// Keep skybox|after=4|hl=renderer.render}}
+<p><code>renderer.render(scene, camera)</code> is where Three.js walks the scene graph and sends <a class="term" href="glossary.html#draw-call">draw calls</a> to the
+<a class="term" href="glossary.html#gpu">GPU</a>. It returns quickly; the GPU finishes the actual drawing in parallel, and the browser shows the result at
+the next screen refresh.</p>
+
+<h2>Delta time, really understood</h2>
+<p>Imagine moving the ship with <code>position.z -= 1</code> every frame. On a 60 Hz monitor it moves 60 units a second. On a 144 Hz gaming monitor it
+moves 144 units a second: the game literally runs faster on better hardware. On a struggling laptop at 30 FPS it crawls. That's
+<em>frame-rate dependence</em>, and it's one of the most common beginner bugs.</p>
+<p>The fix: express every speed per <b>second</b> and multiply by <code>dt</code>. The X-Wing does exactly this:</p>
+{{code:src/game.js|find=this.playerRoot.position.addScaledVector(this._forward, this.speed * dt);|nth=3|before=1|after=0}}
+<p><code>speed</code> is 46 units per second when cruising. At 60 FPS each frame moves 46 × 0.0167 ≈ 0.77 units; at 144 FPS 46 × 0.0069 ≈ 0.32 units.
+Either way: 46 units per second. That property is called <a class="term" href="glossary.html#frame-rate-independence">frame-rate independence</a>.</p>
+
+<div class="viz" id="viz-dt">
+  <canvas width="860" height="220"></canvas>
+  <div class="controls">
+    <label>Simulated FPS <input type="range" min="10" max="144" step="1" value="60"><output>60</output></label>
+    <button type="button" data-act="reset">Restart race</button>
+  </div>
+  <div class="readout"></div>
+</div>
+<script>(function () {
+  const root = document.getElementById('viz-dt');
+  const c = root.querySelector('canvas'), ctx = c.getContext('2d');
+  const slider = root.querySelector('input'), out = root.querySelector('output'), readout = root.querySelector('.readout');
+  let fps = 60, acc = 0, last = performance.now(), simTime = 0;
+  let a = 0, b = 0, aDone = null, bDone = null;
+  const W = c.width, TRACK = W - 120, PX_PER_FRAME = 4, PX_PER_SEC = 240;
+  slider.addEventListener('input', () => { fps = +slider.value; out.textContent = fps; });
+  root.querySelector('[data-act=reset]').addEventListener('click', reset);
+  function reset() { a = b = 0; aDone = bDone = null; simTime = 0; }
+  function step(dt) {
+    simTime += dt;
+    if (a < TRACK) { a += PX_PER_FRAME; if (a >= TRACK) aDone = simTime; }
+    if (b < TRACK) { b += PX_PER_SEC * dt; if (b >= TRACK) bDone = simTime; }
+    if (aDone !== null && bDone !== null && simTime > Math.max(aDone, bDone) + 1) reset();
+  }
+  function ship(x, y, color, label) {
+    ctx.fillStyle = color; ctx.beginPath(); ctx.moveTo(60 + x + 16, y); ctx.lineTo(60 + x - 10, y - 9); ctx.lineTo(60 + x - 4, y); ctx.lineTo(60 + x - 10, y + 9); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = Academy.css('--muted'); ctx.font = '13px system-ui'; ctx.fillText(label, 8, y - 18);
+  }
+  function draw() {
+    ctx.clearRect(0, 0, W, c.height);
+    ctx.strokeStyle = Academy.css('--border'); ctx.lineWidth = 1;
+    [70, 160].forEach((y) => { ctx.beginPath(); ctx.moveTo(60, y); ctx.lineTo(60 + TRACK + 16, y); ctx.stroke(); });
+    ctx.strokeStyle = Academy.css('--try'); ctx.setLineDash([5, 5]); ctx.beginPath(); ctx.moveTo(60 + TRACK + 16, 40); ctx.lineTo(60 + TRACK + 16, 190); ctx.stroke(); ctx.setLineDash([]);
+    ship(a, 70, Academy.css('--bug'), 'Per frame: x += 4 px every frame (frame-rate DEPENDENT)');
+    ship(b, 160, Academy.css('--accent-2'), 'Per second: x += 240 px/s × dt (frame-rate INDEPENDENT)');
+    const fmt = (t) => (t === null ? '…' : t.toFixed(2) + ' s');
+    readout.textContent = `At ${fps} FPS → per-frame ship finishes in ${fmt(aDone)}, dt ship finishes in ${fmt(bDone)} (should always be ≈ ${(TRACK / PX_PER_SEC).toFixed(2)} s)`;
+  }
+  function loop(now) {
+    const real = Math.min(0.1, (now - last) / 1000); last = now; acc += real;
+    while (acc >= 1 / fps) { acc -= 1 / fps; step(1 / fps); }
+    draw(); requestAnimationFrame(loop);
+  }
+  requestAnimationFrame(loop);
+})();</script>
+<aside class="callout try"><p>Drag the FPS slider down to 15 and up to 144. The red ship's finishing time changes wildly; the blue ship always finishes in
+the same time, just with choppier or smoother motion. That's the whole reason <code>dt</code> exists.</p></aside>
+
+<h3>dt everywhere: timers, decay and smoothing</h3>
+<p>Once you look for it, <code>dt</code> appears all over the code. Three patterns cover almost all of it:</p>
+<table>
+  <thead><tr><th>Pattern</th><th>Example in this game</th><th>Code</th></tr></thead>
+  <tbody>
+    <tr><td><b>Move by rate × dt</b></td><td>ship moves <code>speed * dt</code></td><td>{{ref:src/game.js|find=this.playerRoot.position.addScaledVector(this._forward, this.speed * dt);|nth=3}}</td></tr>
+    <tr><td><b>Count timers down by dt</b></td><td>each TIE's <code>fireTimer -= dt</code>; it fires when it reaches 0</td><td>{{ref:src/game.js|find=e.fireTimer -= dt}}</td></tr>
+    <tr><td><b>Decay with <code>Math.pow(base, dt)</code></b></td><td>camera shake shrinks to 4% per second: <code>cameraShake *= Math.pow(0.04, dt)</code></td><td>{{ref:src/game.js|find=this.cameraShake *= Math.pow(0.04, dt)}}</td></tr>
+    <tr><td><b>Smooth with <code>1 - Math.exp(-k·dt)</code></b></td><td>the chase camera catches up with the ship</td><td>{{ref:src/game.js|find=1 - Math.exp(-30 * dt)}}</td></tr>
+    <tr><td><b>Emit at a fixed rate</b></td><td>torpedo sparkles: an accumulator <code>trailAcc += dt * 16</code>, spawn one per whole unit</td><td>{{ref:src/game.js|find=t.trailAcc += dt}}</td></tr>
+  </tbody>
+</table>
+{{code:src/game.js|find=t.trailAcc += dt|before=1|after=5|title=A fixed-rate emitter: frame-rate independent}}
+<aside class="callout bug"><p><b>A real frame-rate bug that was fixed.</b> The chase camera used to do <code>camera.position.lerp(target, dt * 24)</code>.
+That looks dt-aware, but a lerp factor of <code>dt * 24</code> isn't truly frame-rate independent: the camera's lag behind the ship changed with every
+frame's length, so tiny frame-time jitter made the X-Wing visibly <em>shake</em> on screen. The fix smooths the offset with
+<code>1 - Math.exp(-30 * dt)</code>, which gives the same result whether you take one 33 ms step or two 16.7 ms steps. Details in
+<a href="04-player-flight-and-camera.html">lesson 04</a>. Similarly, particle trails used to spawn "on 70% of frames", so a 144 Hz monitor got 2.4× as many
+particles; they now use the accumulator shown above.</p></aside>
+<aside class="callout note"><p>One subtle thing remains: camera shake picks a new random offset <em>every frame</em> ({{ref:src/game.js|find=this.camera.position.x += (Math.random() - 0.5) * this.cameraShake}}).
+Its size decays correctly with dt, but its jitter <em>frequency</em> is the frame rate: on a 144 Hz monitor shakes look buzzier than at 60 Hz. Harmless, and
+a nice example of how hard perfect frame-rate independence is.</p></aside>
+
+<h2 id="dt-clamp">Why clamp dt to 50 ms?</h2>
+<p>Sometimes a frame takes far longer than normal: a <a class="term" href="glossary.html#hitch">hitch</a>. Shader compilation, a big texture upload,
+the garbage collector, or another app hogging the CPU can stall one frame for 200 ms. If <code>dt</code> were 0.2, a torpedo flying 195 units/s would
+jump 39 units in one step, possibly <em>through</em> a TIE without ever overlapping it (this is called tunnelling; <a href="07-weapons-and-collisions.html">lesson 07</a>
+explains the swept tests that also guard against it). Timers would expire all at once and the AI would make one enormous turn.</p>
+<p><code>Math.min(0.05, …)</code> says: "never simulate more than 50 ms in one frame". After a 200 ms stall, the game advances only 50 ms: the world
+briefly runs in slow motion instead of teleporting.</p>
+<div class="viz" id="viz-clamp">
+  <canvas width="860" height="230"></canvas>
+  <div class="controls">
+    <label><input type="checkbox" checked> Clamp dt to 0.05 s</label>
+    <button type="button" data-act="hitch">Cause a 250 ms hitch</button>
+  </div>
+  <div class="readout"></div>
+</div>
+<script>(function () {
+  const root = document.getElementById('viz-clamp');
+  const c = root.querySelector('canvas'), ctx = c.getContext('2d');
+  const clampBox = root.querySelector('input'), readout = root.querySelector('.readout');
+  const W = c.width, H = c.height, SPEED = 260, WALL = W * 0.62;
+  let x = 40, last = performance.now(), pendingHitch = false, log = [], passed = false, hits = 0;
+  root.querySelector('[data-act=hitch]').addEventListener('click', () => { pendingHitch = true; });
+  function loop(now) {
+    if (pendingHitch) { pendingHitch = false; const t0 = performance.now(); while (performance.now() - t0 < 250) {} }
+    const raw = (now - last) / 1000; last = now;
+    const dt = clampBox.checked ? Math.min(0.05, raw) : Math.min(raw, 1);
+    const prev = x; x += SPEED * dt;
+    if (prev < WALL - 14 && x > WALL + 14) passed = true;          // jumped over the wall in one step
+    if (prev < WALL && x >= WALL - 14 && x <= WALL + 14) hits++;    // landed on it: a "hit"
+    if (x > W - 30) { x = 40; passed = false; }
+    log.push(raw * 1000); if (log.length > 120) log.shift();
+    draw(raw, dt); requestAnimationFrame(loop);
+  }
+  function draw(raw, dt) {
+    ctx.clearRect(0, 0, W, H);
+    ctx.fillStyle = Academy.css('--bug'); ctx.fillRect(WALL - 6, 30, 12, 80);
+    ctx.fillStyle = Academy.css('--muted'); ctx.font = '12px system-ui'; ctx.fillText('target (28 px wide)', WALL - 50, 24);
+    ctx.fillStyle = Academy.css('--accent-2'); ctx.beginPath(); ctx.arc(x, 70, 8, 0, Math.PI * 2); ctx.fill();
+    // frame time graph
+    const gy = H - 10, gh = 90;
+    ctx.strokeStyle = Academy.css('--border'); ctx.beginPath(); ctx.moveTo(0, gy - gh * (50 / 260)); ctx.lineTo(W, gy - gh * (50 / 260)); ctx.stroke();
+    ctx.fillStyle = Academy.css('--muted'); ctx.fillText('50 ms cap', 6, gy - gh * (50 / 260) - 4);
+    ctx.strokeStyle = Academy.css('--accent'); ctx.beginPath();
+    log.forEach((v, i) => { const px = (i / 120) * W, py = gy - Math.min(260, v) / 260 * gh; i ? ctx.lineTo(px, py) : ctx.moveTo(px, py); });
+    ctx.stroke();
+    readout.textContent = `last frame ${(raw * 1000).toFixed(1)} ms → simulated dt ${(dt * 1000).toFixed(1)} ms` + (passed ? '  ⚠ the ball skipped clean over the target!' : '');
+  }
+  requestAnimationFrame(loop);
+})();</script>
+<aside class="callout try"><p>Uncheck the clamp and press "Cause a 250 ms hitch" while the ball is just left of the target: it teleports past it.
+With the clamp on, the ball only moves 13 px during the hitch. (The page genuinely freezes for 250 ms; that's what a hitch feels like.)</p></aside>
+<aside class="callout alt"><p><b>The alternative: a fixed timestep.</b> Many physics-heavy games advance the simulation in equal steps (say exactly 1/60 s),
+running zero, one or several steps per rendered frame depending on how much time has passed, and interpolating the drawing between steps. It gives
+perfectly repeatable physics (great for replays, networking and stable collisions) at the cost of more code. This game uses a <em>variable, clamped</em>
+timestep, which is simpler and fine for arcade flight.</p>
+<pre class="code" data-lang="js" data-title="Sketch of a fixed-timestep loop (not used in this game)">
+const STEP = 1 / 60;
+let acc = 0, last = performance.now();
+function frame(now) {
+  requestAnimationFrame(frame);
+  acc += Math.min(0.25, (now - last) / 1000);
+  last = now;
+  while (acc &gt;= STEP) {   // catch up in equal steps
+    update(STEP);
+    acc -= STEP;
+  }
+  render(acc / STEP);    // optional: interpolate between the last two states
+}
+</pre></aside>
+
+<h2>A frame on the timeline</h2>
+<p>Your monitor refreshes at a fixed rhythm (every 16.7 ms at 60 Hz). Each frame, the CPU runs your JavaScript (update, HUD, building the draw list)
+and the GPU then draws. If both finish before the next refresh, you get a smooth 60 FPS and some idle time. If a frame overruns, the screen shows the
+old picture again and you've dropped a frame. Measured on an Intel Iris Xe laptop during the performance work, the game spends roughly 4 ms of JavaScript and 3 ms of GPU
+time per frame in a fight: comfortably inside the 16.7 ms budget.</p>
+<div class="viz" id="viz-timeline">
+  <canvas width="860" height="250"></canvas>
+  <div class="controls">
+    <button type="button" data-act="play">⏸ Pause</button>
+    <button type="button" data-act="hitch">Inject a 70 ms hitch (shader compile)</button>
+    <label>JS work per frame <input type="range" min="2" max="20" step="1" value="5"><output>5</output> ms</label>
+  </div>
+  <div class="readout"></div>
+</div>
+<script>(function () {
+  const root = document.getElementById('viz-timeline');
+  const c = root.querySelector('canvas'), ctx = c.getContext('2d');
+  const playBtn = root.querySelector('[data-act=play]'), slider = root.querySelector('input'), out = root.querySelector('output');
+  const readout = root.querySelector('.readout');
+  const W = c.width, H = c.height, VSYNC = 16.67, PX_PER_MS = 6.2;
+  let playing = true, t = 0, last = performance.now(), jsMs = 5, hitchNext = false;
+  let frames = [], cursor = 0, dropped = 0;
+  slider.addEventListener('input', () => { jsMs = +slider.value; out.textContent = jsMs; });
+  playBtn.addEventListener('click', () => { playing = !playing; playBtn.textContent = playing ? '⏸ Pause' : '▶ Play'; });
+  root.querySelector('[data-act=hitch]').addEventListener('click', () => { hitchNext = true; });
+  function schedule() {
+    // produce frames up to t + window
+    while (cursor < t + 400) {
+      const start = Math.ceil(cursor / VSYNC) * VSYNC;
+      const hitch = hitchNext ? 70 : 0; hitchNext = false;
+      const js = jsMs * (0.85 + Math.random() * 0.3) + hitch, hud = 0.7, submit = 1.0, gpu = 3 + Math.random();
+      const end = start + js + hud + submit + gpu;
+      const shownAt = Math.ceil(end / VSYNC) * VSYNC;
+      const missed = Math.round((shownAt - start) / VSYNC) - 1;
+      if (missed > 0) dropped += missed;
+      frames.push({ start, js, hud, submit, gpu, end, missed });
+      cursor = shownAt;
+    }
+    frames = frames.filter((f) => f.end > t - 200);
+  }
+  function draw() {
+    ctx.clearRect(0, 0, W, H);
+    const x0 = (ms) => (ms - (t - 60)) * PX_PER_MS;
+    // vsync lines
+    ctx.font = '11px system-ui';
+    for (let v = Math.floor((t - 60) / VSYNC) * VSYNC; x0(v) < W; v += VSYNC) {
+      ctx.strokeStyle = Academy.css('--border'); ctx.beginPath(); ctx.moveTo(x0(v), 20); ctx.lineTo(x0(v), H - 30); ctx.stroke();
+    }
+    ctx.fillStyle = Academy.css('--muted'); ctx.fillText('screen refreshes every 16.7 ms (60 Hz) ↓', 8, 14);
+    const rows = [['CPU: update (input, AI, physics)', '--accent', 'js', 50], ['CPU: HUD', '--why', 'hud', 50], ['CPU: render() builds draw calls', '--accent-2', 'submit', 50], ['GPU: draws pixels', '--try', 'gpu', 120]];
+    frames.forEach((f) => {
+      let s = f.start;
+      const segs = [['js', '--accent', 50], ['hud', '--why', 50], ['submit', '--accent-2', 50], ['gpu', '--try', 120]];
+      segs.forEach(([k, col, y]) => { ctx.fillStyle = Academy.css(col); ctx.fillRect(x0(s), y, Math.max(1, f[k] * PX_PER_MS - 1), y === 120 ? 34 : 34); s += f[k]; });
+      if (f.missed > 0) { ctx.fillStyle = Academy.css('--bug'); ctx.fillText(`⚠ ${f.missed} dropped`, x0(f.start), 175); }
+    });
+    // now cursor
+    ctx.strokeStyle = Academy.css('--text'); ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(x0(t), 20); ctx.lineTo(x0(t), H - 30); ctx.stroke(); ctx.lineWidth = 1;
+    // legend
+    let lx = 8; [['update', '--accent'], ['HUD', '--why'], ['render() submit', '--accent-2'], ['GPU', '--try']].forEach(([n, col]) => { ctx.fillStyle = Academy.css(col); ctx.fillRect(lx, H - 20, 12, 12); ctx.fillStyle = Academy.css('--text'); ctx.fillText(n, lx + 16, H - 10); lx += 120; });
+    readout.textContent = `CPU work ≈ ${(jsMs + 1.7).toFixed(1)} ms + GPU ≈ 3.5 ms per frame · budget 16.7 ms · dropped frames so far: ${dropped}`;
+  }
+  function loop(now) {
+    const real = now - last; last = now;
+    if (playing) { t += real * 0.12; schedule(); }
+    draw(); requestAnimationFrame(loop);
+  }
+  requestAnimationFrame(loop);
+})();</script>
+<aside class="callout try"><p>Slide "JS work per frame" above ~12 ms and watch frames start missing refreshes. Then inject a hitch: one frame
+blocks four or five screen refreshes. That single long frame is exactly what you feel as a stutter, and why the performance work in
+<a href="14-performance.html">lesson 14</a> chased every one of them (shader compiles, texture uploads, the LAUNCH click).</p></aside>
+
+<h2>Try it: a loop of your own</h2>
+<p>This live demo is a miniature of the game's loop: <code>requestAnimationFrame</code>, delta time with the same 0.05 clamp, update, then render.
+Edit the speed or remove <code>* dt</code> and press Run.</p>
+<div class="demo" data-title="Miniature game loop" data-height="320"><textarea class="demo-code" spellcheck="false">
+import * as THREE from 'three';
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setSize(innerWidth, innerHeight);
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(68, innerWidth / innerHeight, 0.2, 1000);
+camera.position.set(0, 3, 10);
+camera.lookAt(0, 0, 0);
+scene.add(new THREE.DirectionalLight(0xffffff, 2), new THREE.AmbientLight(0x404060, 1));
+
+const ship = new THREE.Mesh(new THREE.ConeGeometry(0.5, 2, 12), new THREE.MeshStandardMaterial({ color: 0xdde3ea }));
+ship.rotation.x = -Math.PI / 2;           // point the cone down -Z, like the X-Wing
+scene.add(ship);
+
+const speed = 4;                           // units per SECOND
+let last = performance.now();
+
+function animate(now) {
+  requestAnimationFrame(animate);          // 1. ask for the next frame first
+  const dt = Math.min(0.05, (now - last) / 1000);  // 2. delta time, clamped like the game
+  last = now;
+
+  ship.position.z -= speed * dt;           // 3. update (try removing "* dt"!)
+  if (ship.position.z &lt; -12) ship.position.z = 8;
+  ship.rotation.z += 1.5 * dt;             //    roll at 1.5 radians per second
+
+  renderer.render(scene, camera);          // 4. render
+}
+requestAnimationFrame(animate);
+</textarea></div>
+
+<h2>Pitfalls &amp; weak spots</h2>
+<aside class="callout warn"><p><b>Slow motion on slow machines.</b> Because dt is capped at 50 ms, a device that can only manage 15 FPS (67 ms frames)
+simulates only 50 ms per frame: the whole game runs at 75% speed. That's a deliberate trade-off (fairness and collision safety over real-time accuracy),
+and the quality tiers exist so that slow devices rarely get there.</p></aside>
+<aside class="callout bug"><p><b>One giant function.</b> <code>_animate</code> mixes timing, mode handling, wave rules and HUD packing. A cleaner design
+splits it into <code>update(dt)</code> per mode (a state pattern) and keeps game-flow rules in their own module, so the loop reads like the table in
+the "update order" section above.</p></aside>
+<aside class="callout warn"><p><b>Everything is on the main thread.</b> JavaScript, HUD layout and Three.js's draw-call preparation all share one CPU
+thread with the browser's own work. A long synchronous task anywhere (a big JSON parse, a heavy loop) delays the next frame. That's why the performance
+pass moved texture decoding off-thread (<code>createImageBitmap</code>) and pre-compiled shaders during the menu.</p></aside>
+<aside class="callout note"><p>Three.js also offers <code>renderer.setAnimationLoop(fn)</code>, a wrapper around requestAnimationFrame that's required for
+WebXR (VR/AR). This game calls requestAnimationFrame directly, which is equivalent for a normal screen.</p></aside>
+
+<h2>Recap</h2>
+<ul>
+  <li><code>_animate</code> runs once per screen refresh via <code>requestAnimationFrame</code>, bound to the game with <code>bind(this)</code>.</li>
+  <li>It computes <b>delta time</b> in seconds, capped at 0.05 s, and passes it to every update.</li>
+  <li>Branches by mode: paused/game-over draw once; menu shows a showcase; playing runs the systems in a careful order, then the HUD, then <code>render</code>.</li>
+  <li>Use rate × dt for movement, <code>timer -= dt</code> for countdowns, <code>Math.pow(base, dt)</code> / <code>1 - Math.exp(-k·dt)</code> for decay and smoothing.</li>
+  <li>The 50 ms clamp trades slow-motion on hitches for not teleporting through things.</li>
+</ul>
+<p><b>Where to look next:</b> the first system in the update order is the player: <a href="04-player-flight-and-camera.html">Player Flight &amp; Camera</a>.
+If quaternions or <code>applyQuaternion</code> look mysterious there, keep the <a href="3d-math-primer.html">3D Math Primer</a> open alongside.</p>

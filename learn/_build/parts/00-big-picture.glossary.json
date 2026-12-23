@@ -1,0 +1,21 @@
+[
+  {"term": "ES module", "id": "es-module", "def": "A JavaScript file that shares code with <code>export</code> and pulls code in with <code>import</code>. Browsers load them natively with <code>&lt;script type=\"module\"&gt;</code>; this game has no bundler for its own code.", "lesson": "00-big-picture"},
+  {"term": "Import map", "id": "import-map", "def": "A <code>&lt;script type=\"importmap\"&gt;</code> block that tells the browser where a bare name like <code>'three'</code> lives (here: <code>./vendor/three/three.module.min.js</code>).", "lesson": "00-big-picture"},
+  {"term": "Three.js", "id": "threejs", "def": "A JavaScript 3D library that wraps WebGL. You describe a scene (objects, lights, a camera) and it draws it on a canvas.", "lesson": "00-big-picture"},
+  {"term": "WebGL", "id": "webgl", "def": "The browser API for drawing with the GPU. Three.js talks to WebGL so you rarely have to.", "lesson": "00-big-picture"},
+  {"term": "GPU", "id": "gpu", "def": "Graphics Processing Unit: the chip that draws pixels and runs shaders in parallel. The CPU runs your JavaScript; the GPU draws.", "lesson": "00-big-picture"},
+  {"term": "Scene graph", "id": "scene-graph", "def": "The tree of objects in a Three.js <code>Scene</code>. Children move with their parents (a TIE's wings move with its cockpit).", "lesson": "00-big-picture"},
+  {"term": "Mesh", "id": "mesh", "def": "A visible 3D object in Three.js: a <em>geometry</em> (shape) plus a <em>material</em> (look).", "lesson": "00-big-picture"},
+  {"term": "Geometry", "id": "geometry", "def": "The shape of a mesh: a list of vertices (points) and triangles, e.g. <code>BoxGeometry</code>, <code>SphereGeometry</code>.", "lesson": "00-big-picture"},
+  {"term": "Material", "id": "material", "def": "How a mesh's surface looks: colour, shininess, transparency, or custom shader code.", "lesson": "00-big-picture"},
+  {"term": "Shader", "id": "shader", "def": "A small program (written in GLSL) that runs on the GPU for every vertex or every pixel. Three.js materials are shaders under the hood.", "lesson": "00-big-picture"},
+  {"term": "Draw call", "id": "draw-call", "def": "One request from the CPU to the GPU to draw something. Each visible mesh normally costs one. Fewer draw calls = faster on weak devices.", "lesson": "00-big-picture"},
+  {"term": "God class", "id": "god-class", "def": "A single class that knows and does almost everything. <code>StarfighterGame</code> in <code>src/game.js</code> (~3,400 lines) is one: convenient to start with, hard to maintain.", "lesson": "00-big-picture"},
+  {"term": "Magic number", "id": "magic-number", "def": "An unexplained literal value in code (like <code>46</code> or <code>0.025</code>). Fine for tuning, but naming them as constants makes intent clear.", "lesson": "00-big-picture"},
+  {"term": "Entity", "id": "entity", "def": "Any thing in the game world that has state and behaviour: an enemy, a laser bolt, a torpedo, a power-up. Here entities are plain objects kept in arrays.", "lesson": "00-big-picture"},
+  {"term": "State machine", "id": "state-machine", "def": "Code that is always in exactly one named state (e.g. <code>'menu'</code>, <code>'playing'</code>, <code>'paused'</code>) and switches between states on events. Used for the game mode and for enemy AI.", "lesson": "00-big-picture"},
+  {"term": "HUD", "id": "hud", "def": "Heads-Up Display: the score, bars, radar and target brackets drawn over the 3D view. Here it is HTML/CSS plus small canvases.", "lesson": "00-big-picture"},
+  {"term": "DOM", "id": "dom", "def": "Document Object Model: the live tree of HTML elements in the page that JavaScript can read and change.", "lesson": "00-big-picture"},
+  {"term": "Web Audio API", "id": "web-audio", "def": "The browser API for generating and mixing sound in real time (oscillators, noise, filters, gains). The game synthesises most of its sounds with it.", "lesson": "00-big-picture"},
+  {"term": "localStorage", "id": "localstorage", "def": "A small key-value store in the browser that survives page reloads. The game keeps the high score and quality setting there.", "lesson": "00-big-picture"}
+]

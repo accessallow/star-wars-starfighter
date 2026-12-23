@@ -1,0 +1,42 @@
+<article class="exercise" data-level="easy">
+  <h3>Make the menu ship bob faster</h3>
+  <p>The menu animation advances an angle by <code>dt * 0.5</code> each frame ({{ref:src/game.js|find=this._menuAngle += dt * 0.5;}}). Make the bobbing three times faster,
+  then explain why it's still the same speed on a 144 Hz monitor.</p>
+  <details class="hint"><summary>Hint</summary><p>0.5 is "radians per second". Multiply it.</p></details>
+  <details class="solution"><summary>Show solution</summary><pre class="code" data-lang="js">this._menuAngle += dt * 1.5;</pre>
+  <p>Because the change is "per second × seconds elapsed", the total change per real second is 1.5 radians whatever the frame rate.</p></details>
+</article>
+<article class="exercise" data-level="medium">
+  <h3>Add a slow-motion (bullet-time) key</h3>
+  <p>Add a <code>timeScale</code> to the game. Pressing <kbd>T</kbd> is already taken (auto-target), so use <kbd>Y</kbd> to toggle between 1 and 0.3.
+  Every system should slow down, but the HUD should keep working. Key handling lives in {{ref:src/game.js|symbol=_bindEvents}}; dt is computed at
+  {{ref:src/game.js|find=const dt = Math.min(0.05}}.</p>
+  <details class="hint"><summary>Hint 1</summary><p>You only need to change dt in one place: everything downstream receives it as a parameter.</p></details>
+  <details class="hint"><summary>Hint 2</summary><p><code>dt</code> is a <code>const</code>; compute the scaled value in the same line. Initialise <code>this.timeScale = 1</code> in the constructor.</p></details>
+  <details class="solution"><summary>Show solution</summary>
+<pre class="code" data-lang="js" data-title="constructor">this.timeScale = 1;</pre>
+<pre class="code" data-lang="js" data-title="_animate">const dt = Math.min(0.05, (now - this._lastTime) / 1000) * this.timeScale;</pre>
+<pre class="code" data-lang="js" data-title="_bindEvents, next to the other key checks">if (code === 'KeyY' &amp;&amp; this.mode === 'playing') {
+  this.timeScale = this.timeScale === 1 ? 0.3 : 1;
+}</pre>
+  <p>Fly into a dogfight and press Y: ships, lasers, explosions and timers all slow down together, because they all use dt. Music doesn't slow down (it isn't driven by dt): a nice demonstration of which systems are frame-driven.</p></details>
+</article>
+<article class="exercise" data-level="hard">
+  <h3>Run the playing branch on a fixed timestep</h3>
+  <p>Change <code>_animate</code> so that, while playing, the update systems advance in equal steps of 1/60 s (as many steps as needed), while
+  <code>renderer.render</code> still runs once per frame. Keep the 0.05 s safety cap on the total time added per frame.</p>
+  <details class="hint"><summary>Hint 1</summary><p>Keep an accumulator field (<code>this._acc</code>). Add the clamped dt to it, then <code>while (this._acc &gt;= STEP) { …updates…(STEP); this._acc -= STEP; }</code>.</p></details>
+  <details class="hint"><summary>Hint 2</summary><p>Move the block of <code>_update…</code> calls (from <code>_updatePlayer</code> to <code>_updateCamera</code>) into a helper <code>_stepPlaying(dt)</code> so the loop body stays readable. Mouse deltas are consumed in <code>_updatePlayer</code>: with 2 steps in one frame the second step sees zero mouse movement. Is that OK?</p></details>
+  <details class="solution"><summary>Show solution</summary>
+<pre class="code" data-lang="js">const STEP = 1 / 60;
+// in _animate, replacing the playing-branch update calls:
+this._acc = (this._acc || 0) + dt;
+let steps = 0;
+while (this._acc &gt;= STEP &amp;&amp; steps &lt; 4) {   // max 4 steps: never spiral if the device is too slow
+  this._stepPlaying(STEP);
+  this._acc -= STEP;
+  steps++;
+}</pre>
+  <p>Trade-offs you'll notice: on a 144 Hz monitor some frames run zero steps (motion looks less smooth unless you interpolate positions for rendering), and
+  input gathered per frame must be split sensibly across steps. That's why the game uses a simpler variable timestep. Revert after experimenting, or keep it on a branch.</p></details>
+</article>

@@ -1,0 +1,76 @@
+<div class="quiz-q" data-correct="1">
+  <p class="prompt">Every frame the game copies the camera's <em>position</em> (not its rotation) into <code>env.deepSpaceGroup</code> and <code>env.stars</code>. Why?</p>
+  <ul class="choices">
+    <li>So the sky rotates with the ship and the horizon stays level</li>
+    <li>So you can never get closer to the sky: it shows no parallax and looks infinitely far away, while turning still moves the stars across the screen</li>
+    <li>Because Three.js cannot render objects farther than 9000 units</li>
+    <li>To keep the asteroids centred on the player</li>
+  </ul>
+  <div class="explain">Following the position removes parallax. Copying the rotation as well would glue the sky to the screen and you would lose all sense of turning. The asteroids are real world objects and deliberately do <em>not</em> follow.</div>
+</div>
+
+<div class="quiz-q" data-correct="3">
+  <p class="prompt">In the dome shader, <code>az = atan(dir.x, -dir.z)</code>. What is azimuth 0, and where does it land in the equirectangular texture?</p>
+  <ul class="choices">
+    <li>Straight up; at v = 1</li>
+    <li>Looking down +X; at u = 0</li>
+    <li>Looking down +Z (behind); at u = 0.5</li>
+    <li>Looking down −Z (the game's forward); at u = 0.5, the middle of the image</li>
+  </ul>
+  <div class="explain">With <code>-dir.z</code>, a direction of (0, 0, −1) gives atan(0, 1) = 0. Then <code>u = fract(0.5 + az / 2π)</code> = 0.5. Behind you (±π) maps to the left and right edges, where the texture wraps.</div>
+</div>
+
+<div class="quiz-q" data-correct="0">
+  <p class="prompt">Why were the nebula and cloud noise moved from live shader code into the PNGs in <code>assets/sky/</code>?</p>
+  <ul class="choices">
+    <li>The noise depends only on direction, never on time, so it can be computed once offline. This cut start-up shader compile from 3.45 s to 1.11 s and removed per-pixel noise work</li>
+    <li>PNG noise looks sharper than shader noise</li>
+    <li>WebGL2 does not support noise functions</li>
+    <li>So that each sector can have its own noise pattern</li>
+  </ul>
+  <div class="explain">Big FBM shaders are slow to compile and expensive per pixel. Since the result never changes, <code>tools/bake-sky-noise.html</code> renders it once, and the game just samples a texture. Sector colours are still applied live through uniforms.</div>
+</div>
+
+<div class="quiz-q" data-correct="2">
+  <p class="prompt">A 1344 × 756 backdrop with mipmaps takes about 5.4 MB of GPU memory. What does the game do to keep this in check?</p>
+  <ul class="choices">
+    <li>It compresses textures to JPEG on the GPU</li>
+    <li>It loads all 18 backdrops at start-up so it never has to load again</li>
+    <li>It keeps only the current and the queued-next backdrop on the GPU, calls <code>dispose()</code> on the others, and keeps at most 4 decoded images in an LRU cache in RAM</li>
+    <li>It halves the resolution of every backdrop</li>
+  </ul>
+  <div class="explain"><code>trimBackdropGpu</code> frees GPU copies of everything but the current and queued textures (instead of ~97 MB for all 18), and evicts the least recently used decoded images beyond <code>MAX_DECODED_BACKDROPS = 4</code>.</div>
+</div>
+
+<div class="quiz-q" data-correct="1">
+  <p class="prompt">What problem does <code>const token = ++activeLoadToken;</code> in <code>applyTheme</code> solve?</p>
+  <ul class="choices">
+    <li>It counts how many sectors the player has visited, for the score</li>
+    <li>A slow download from an earlier sector switch could finish late and overwrite the newer sector's backdrop. Only the latest request's result is applied</li>
+    <li>It prevents two textures from being uploaded in the same frame</li>
+    <li>It limits how many backdrops can be downloading at once</li>
+  </ul>
+  <div class="explain">Async results can arrive out of order. Each call takes a fresh token, and the <code>.then</code> callback checks <code>token !== activeLoadToken</code> and bails out if a newer switch happened meanwhile.</div>
+</div>
+
+<div class="quiz-q" data-correct="3">
+  <p class="prompt">The 42 asteroids are drawn with 4 <code>InstancedMesh</code>es. How does the game hide one destroyed asteroid?</p>
+  <ul class="choices">
+    <li>It sets <code>instancedMesh.visible = false</code></li>
+    <li>It removes the instance and rebuilds the InstancedMesh</li>
+    <li>It moves the asteroid behind the camera</li>
+    <li>The game sets the proxy's <code>visible = false</code>, and <code>syncAsteroids</code> then writes a zero-scale matrix for that instance</li>
+  </ul>
+  <div class="explain">Instances have no visibility flag of their own; <code>visible</code> on the InstancedMesh would hide all of them. A matrix that scales to zero turns that one instance into nothing. Game code keeps using the familiar <code>ast.mesh.visible</code> on the proxy.</div>
+</div>
+
+<div class="quiz-q" data-correct="2">
+  <p class="prompt">Why does the game call <code>prepareQueuedBackdrop()</code> when the post-wave hyperspace sequence begins?</p>
+  <ul class="choices">
+    <li>To download the image for the first time</li>
+    <li>To pick which sector comes next</li>
+    <li>To upload the already-decoded next backdrop to the GPU (<code>renderer.initTexture</code>) at a calm moment, so the actual sector swap mid-warp doesn't stall a frame</li>
+    <li>To fade the sky to black</li>
+  </ul>
+  <div class="explain">The next sector was chosen and downloaded one sector ahead. What remains is the GPU upload, which can cause a hitch, so it's done when there's no combat. Fading is <code>setWarpFade</code>'s job.</div>
+</div>

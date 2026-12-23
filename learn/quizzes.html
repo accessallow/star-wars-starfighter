@@ -1,0 +1,1455 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Quizzes · Starfighter Academy</title>
+<meta name="color-scheme" content="light dark">
+<script>(function(){var r=document.documentElement;try{var t=localStorage.getItem('swsf-learn-theme');if(t)r.dataset.theme=t;}catch(e){}
+var ls=[];window.Academy={theme:function(){return r.dataset.theme||(window.matchMedia&&matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');},
+onTheme:function(cb){ls.push(cb);},_listeners:ls,css:function(n){return getComputedStyle(r).getPropertyValue(n).trim();}};})();</script>
+<style>:root {
+  --bg: #f6f7fb; --panel: #ffffff; --panel-2: #eef1f7; --text: #1b2230; --muted: #5b6577; --border: #d9dee8;
+  --accent: #c48a00; --accent-2: #0a7ea4; --link: #0a6c8f; --code-bg: #f3f5f9; --code-text: #1f2633;
+  --hl-bg: rgba(255, 200, 40, 0.22); --shadow: 0 1px 2px rgba(16, 24, 40, 0.06), 0 4px 16px rgba(16, 24, 40, 0.06);
+  --tk-k: #8a2fb8; --tk-s: #0b7a3e; --tk-n: #b15a00; --tk-c: #7a8494; --tk-f: #1c5fd6; --tk-t: #a3157a; --tk-p: #0f6f8a; --tk-lib: #c0392b;
+  --key: #0a7ea4; --warn: #c27c00; --try: #18864b; --why: #6b4fd6; --bug: #c43c3c; --analogy: #b35b9e; --alt: #4f6bd6; --note: #5b6577;
+  --radius: 10px; --sidebar-w: 270px; --font: system-ui, -apple-system, 'Segoe UI', Roboto, Ubuntu, sans-serif;
+  --mono: 'Cascadia Code', 'JetBrains Mono', Consolas, 'SF Mono', Menlo, monospace;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0b0f17; --panel: #121826; --panel-2: #182033; --text: #e3e8f2; --muted: #95a0b5; --border: #263049;
+    --accent: #ffcc33; --accent-2: #4fd1ff; --link: #6cc8ff; --code-bg: #0e1422; --code-text: #dde4f0;
+    --hl-bg: rgba(255, 204, 51, 0.16); --shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 6px 20px rgba(0, 0, 0, 0.35);
+    --tk-k: #c792ea; --tk-s: #a5e075; --tk-n: #f7a35c; --tk-c: #6b7790; --tk-f: #82aaff; --tk-t: #ffcb6b; --tk-p: #89ddff; --tk-lib: #ff7a7a;
+    --key: #4fc3f7; --warn: #ffb74d; --try: #66d18f; --why: #b39dff; --bug: #ff7b7b; --analogy: #f48fd6; --alt: #8fa8ff; --note: #95a0b5;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0b0f17; --panel: #121826; --panel-2: #182033; --text: #e3e8f2; --muted: #95a0b5; --border: #263049;
+  --accent: #ffcc33; --accent-2: #4fd1ff; --link: #6cc8ff; --code-bg: #0e1422; --code-text: #dde4f0;
+  --hl-bg: rgba(255, 204, 51, 0.16); --shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 6px 20px rgba(0, 0, 0, 0.35);
+  --tk-k: #c792ea; --tk-s: #a5e075; --tk-n: #f7a35c; --tk-c: #6b7790; --tk-f: #82aaff; --tk-t: #ffcb6b; --tk-p: #89ddff; --tk-lib: #ff7a7a;
+  --key: #4fc3f7; --warn: #ffb74d; --try: #66d18f; --why: #b39dff; --bug: #ff7b7b; --analogy: #f48fd6; --alt: #8fa8ff; --note: #95a0b5;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+html { scroll-padding-top: 72px; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.65 var(--font); -webkit-font-smoothing: antialiased; }
+a { color: var(--link); text-underline-offset: 2px; }
+a:hover { text-decoration-thickness: 2px; }
+.skip { position: absolute; left: -999px; top: 8px; background: var(--panel); padding: 6px 12px; z-index: 100; }
+.skip:focus { left: 8px; }
+:focus-visible { outline: 2px solid var(--accent-2); outline-offset: 2px; border-radius: 4px; }
+
+/* ---------- top bar ---------- */
+.topbar { position: sticky; top: 0; z-index: 30; display: flex; align-items: center; gap: 12px; height: 56px; padding: 0 16px;
+  background: color-mix(in srgb, var(--panel) 88%, transparent); backdrop-filter: blur(8px); border-bottom: 1px solid var(--border); }
+.brand { font-weight: 800; letter-spacing: 0.02em; color: var(--text); text-decoration: none; white-space: nowrap; }
+.brand .logo { color: var(--accent); }
+.crumb { color: var(--muted); font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.crumb::before { content: '/'; margin-right: 10px; opacity: 0.5; }
+.spacer { flex: 1; }
+.progress-pill { font-size: 13px; color: var(--muted); border: 1px solid var(--border); border-radius: 999px; padding: 2px 10px; white-space: nowrap; }
+.progress-pill .pp-n { color: var(--accent); font-weight: 700; }
+.theme-toggle, .sb-toggle { background: var(--panel-2); color: var(--text); border: 1px solid var(--border); border-radius: 8px; width: 36px; height: 34px; cursor: pointer; font-size: 16px; }
+.sb-toggle { display: none; }
+
+/* ---------- layout ---------- */
+.layout { display: grid; grid-template-columns: var(--sidebar-w) minmax(0, 1fr); }
+.sidebar { position: sticky; top: 56px; height: calc(100vh - 56px); overflow-y: auto; padding: 18px 12px 40px; border-right: 1px solid var(--border); background: var(--panel); }
+.sidebar ul { list-style: none; margin: 0 0 6px; padding: 0; }
+.sidebar a { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: 8px; color: var(--text); text-decoration: none; font-size: 14px; line-height: 1.35; }
+.sidebar a:hover { background: var(--panel-2); }
+.sidebar a[aria-current="page"] { background: color-mix(in srgb, var(--accent) 16%, transparent); font-weight: 650; }
+.sb-num { color: var(--muted); font: 12px var(--mono); min-width: 18px; }
+.sb-done { margin-left: auto; color: var(--try); font-weight: 800; opacity: 0; }
+.sidebar a.done .sb-done { opacity: 1; }
+.sb-group { margin: 16px 10px 6px; font-size: 11px; text-transform: uppercase; letter-spacing: 0.12em; color: var(--muted); font-weight: 700; }
+main { min-width: 0; }
+.page { max-width: 900px; margin: 0 auto; padding: 32px 28px 60px; }
+.page-head h1 { font-size: clamp(28px, 4vw, 40px); line-height: 1.15; margin: 4px 0 10px; letter-spacing: -0.01em; }
+.eyebrow { margin: 0; color: var(--accent); font-weight: 700; font-size: 13px; text-transform: uppercase; letter-spacing: 0.12em; }
+.lede { font-size: 19px; color: var(--muted); margin: 0 0 18px; }
+.content h2 { font-size: 26px; margin: 46px 0 12px; padding-top: 6px; border-top: 1px solid var(--border); letter-spacing: -0.01em; }
+.content h3 { font-size: 20px; margin: 30px 0 8px; }
+.content h4 { font-size: 16px; margin: 22px 0 6px; }
+.content p, .content li { max-width: 74ch; }
+.content img, .content svg { max-width: 100%; }
+.content table { border-collapse: collapse; width: 100%; margin: 14px 0 20px; font-size: 15px; }
+.content th, .content td { border: 1px solid var(--border); padding: 7px 10px; text-align: left; vertical-align: top; }
+.content th { background: var(--panel-2); }
+.content code { font: 0.88em var(--mono); background: var(--code-bg); border: 1px solid var(--border); border-radius: 5px; padding: 1px 5px; }
+kbd { font: 12px var(--mono); border: 1px solid var(--border); border-bottom-width: 2px; border-radius: 5px; padding: 1px 6px; background: var(--panel); }
+.small { font-size: 14px; font-weight: 400; }
+hr { border: 0; border-top: 1px solid var(--border); margin: 30px 0; }
+
+/* ---------- table of contents ---------- */
+.toc { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: 12px 18px; margin: 10px 0 24px; box-shadow: var(--shadow); }
+.toc-title { margin: 0 0 4px; font-weight: 700; font-size: 13px; text-transform: uppercase; letter-spacing: 0.1em; color: var(--muted); }
+.toc ol { margin: 0; padding-left: 20px; columns: 2; column-gap: 28px; font-size: 15px; }
+.toc li { break-inside: avoid; }
+
+/* ---------- code ---------- */
+.codeblock { margin: 16px 0 22px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--code-bg); overflow: hidden; box-shadow: var(--shadow); }
+.codeblock figcaption { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 7px 12px; font-size: 13px; border-bottom: 1px solid var(--border); background: var(--panel-2); }
+.codeblock .path { font: 600 13px var(--mono); color: var(--accent-2); }
+.codeblock .range { color: var(--muted); font: 12px var(--mono); }
+.codeblock .ctitle { font-weight: 600; }
+.codeblock .ext { font-size: 12px; color: var(--muted); text-decoration: none; border: 1px solid var(--border); border-radius: 6px; padding: 1px 7px; }
+.codeblock .ext:hover { color: var(--text); }
+.copy { font-size: 12px; background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 2px 9px; cursor: pointer; }
+.codeblock pre { margin: 0; padding: 10px 0; overflow-x: auto; max-height: 560px; }
+.content .codeblock code, .codeblock code { font: 13.5px/1.55 var(--mono); color: var(--code-text); display: block; min-width: max-content; border: 0; padding: 0; background: none; border-radius: 0; }
+.codeblock .line { display: block; padding: 0 14px 0 0; }
+.codeblock .line .ln { display: inline-block; width: 4.2em; padding-right: 1em; text-align: right; color: var(--tk-c); user-select: none; opacity: 0.8; }
+.codeblock.snippet .line { padding-left: 14px; }
+.codeblock .line.hl { background: var(--hl-bg); box-shadow: inset 3px 0 0 var(--accent); }
+.codeblock .line.flash { background: color-mix(in srgb, var(--accent-2) 22%, transparent); }
+.tk-k { color: var(--tk-k); } .tk-s { color: var(--tk-s); } .tk-n { color: var(--tk-n); } .tk-c { color: var(--tk-c); font-style: italic; }
+.tk-f { color: var(--tk-f); } .tk-t { color: var(--tk-t); } .tk-p { color: var(--tk-p); } .tk-lib { color: var(--tk-lib); font-weight: 600; }
+a.ref { text-decoration: none; }
+a.ref code { color: var(--accent-2); }
+.lnref { font: 600 12px var(--mono); color: var(--panel); background: var(--accent-2); border-radius: 5px; padding: 1px 6px; cursor: pointer; white-space: nowrap; }
+.annot { list-style: none; padding: 0; margin: 8px 0 22px; }
+.annot li { margin: 8px 0; padding-left: 4px; }
+.build-error { color: #fff; background: #c43c3c; padding: 4px 8px; border-radius: 6px; font: 13px var(--mono); }
+
+/* ---------- callouts ---------- */
+.callout { --c: var(--note); margin: 18px 0; padding: 12px 16px 12px 18px; border: 1px solid color-mix(in srgb, var(--c) 40%, var(--border)); border-left: 4px solid var(--c); border-radius: var(--radius); background: color-mix(in srgb, var(--c) 8%, var(--panel)); }
+.callout > .label { margin: 0 0 4px; font-weight: 800; font-size: 13px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--c); }
+.callout > :last-child { margin-bottom: 0; }
+.callout.key { --c: var(--key); } .callout.warn { --c: var(--warn); } .callout.try { --c: var(--try); } .callout.why { --c: var(--why); }
+.callout.bug { --c: var(--bug); } .callout.analogy { --c: var(--analogy); } .callout.alt { --c: var(--alt); }
+.callout.key .label::before { content: '💡 '; } .callout.warn .label::before { content: '⚠️ '; } .callout.try .label::before { content: '🧪 '; }
+.callout.why .label::before { content: '🤔 '; } .callout.bug .label::before { content: '🐞 '; } .callout.analogy .label::before { content: '🔭 '; }
+.callout.alt .label::before { content: '⚖️ '; }
+
+/* ---------- diagrams & figures ---------- */
+.diagram { margin: 18px 0 24px; padding: 14px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); box-shadow: var(--shadow); overflow-x: auto; }
+.diagram figcaption, .diagram .cap { font-size: 14px; color: var(--muted); margin-top: 8px; text-align: center; }
+pre.mermaid { background: transparent; border: 0; margin: 0; text-align: center; font-family: var(--font); }
+pre.mermaid:not([data-processed]) { color: var(--muted); font: 13px var(--mono); white-space: pre; text-align: left; }
+.viz { margin: 18px 0 24px; padding: 16px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); box-shadow: var(--shadow); }
+.viz canvas { width: 100%; display: block; border-radius: 8px; background: var(--code-bg); }
+.viz .controls { display: flex; flex-wrap: wrap; gap: 10px 20px; align-items: center; margin-top: 12px; font-size: 14px; }
+.viz label { display: inline-flex; align-items: center; gap: 8px; }
+.viz input[type=range] { width: 160px; accent-color: var(--accent); }
+.viz output, .viz .val { font: 13px var(--mono); color: var(--accent-2); min-width: 4ch; display: inline-block; }
+.viz button, .demo button, .quiz button.reset { font: 14px var(--font); background: var(--panel-2); color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 5px 12px; cursor: pointer; }
+.viz button:hover, .demo button:hover { border-color: var(--accent); }
+.viz .readout { font: 13px var(--mono); color: var(--muted); white-space: pre-wrap; margin-top: 8px; }
+
+/* ---------- live three.js demos ---------- */
+.demo { margin: 18px 0 26px; border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; background: var(--panel); box-shadow: var(--shadow); }
+.demo .demo-bar { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--border); background: var(--panel-2); font-size: 14px; flex-wrap: wrap; }
+.demo .demo-title { font-weight: 700; }
+.demo .demo-body { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); }
+.demo textarea { width: 100%; min-height: 300px; resize: vertical; border: 0; border-right: 1px solid var(--border); padding: 12px; font: 13px/1.5 var(--mono); background: var(--code-bg); color: var(--code-text); tab-size: 2; }
+.demo iframe { width: 100%; height: 100%; min-height: 300px; border: 0; background: #05070d; display: block; }
+.demo .demo-err { display: none; padding: 8px 12px; background: color-mix(in srgb, var(--bug) 15%, var(--panel)); color: var(--bug); font: 13px var(--mono); border-top: 1px solid var(--border); }
+.demo .demo-err.show { display: block; }
+.demo .demo-note { color: var(--muted); font-size: 13px; }
+
+/* ---------- details / exercises ---------- */
+details { margin: 10px 0; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); }
+details > summary { cursor: pointer; padding: 9px 14px; font-weight: 600; list-style: none; }
+details > summary::before { content: '▸ '; color: var(--accent); }
+details[open] > summary::before { content: '▾ '; }
+details > :not(summary) { margin-left: 14px; margin-right: 14px; }
+details[open] { padding-bottom: 6px; }
+details.solution > summary { color: var(--try); }
+.exercise { border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); padding: 4px 18px 14px; margin: 18px 0; box-shadow: var(--shadow); }
+.exercise h3 { margin-top: 14px; }
+.exercise .tag { font-size: 12px; font-weight: 600; text-decoration: none; border: 1px solid var(--border); border-radius: 999px; padding: 2px 8px; margin-right: 6px; vertical-align: middle; }
+.lvl { font-size: 14px; border-radius: 999px; padding: 3px 12px; vertical-align: middle; color: #fff; }
+.lvl-easy { background: #2e9e5b; } .lvl-medium { background: #c98a00; } .lvl-hard { background: #c84141; }
+.ex-level h2 small { font-size: 15px; color: var(--muted); font-weight: 400; margin-left: 8px; }
+
+/* ---------- quizzes ---------- */
+.quiz { margin: 10px 0 30px; }
+.quiz-q { border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); padding: 12px 16px; margin: 14px 0; box-shadow: var(--shadow); }
+.quiz-q .prompt { font-weight: 650; margin: 0 0 8px; }
+.quiz-q .choices { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; }
+.quiz-q .choices button { width: 100%; text-align: left; font: 15px/1.45 var(--font); color: var(--text); background: var(--panel-2); border: 1px solid var(--border); border-radius: 8px; padding: 8px 12px; cursor: pointer; }
+.quiz-q .choices button:hover:not(:disabled) { border-color: var(--accent); }
+.quiz-q .choices button.correct { border-color: var(--try); background: color-mix(in srgb, var(--try) 16%, var(--panel)); }
+.quiz-q .choices button.wrong { border-color: var(--bug); background: color-mix(in srgb, var(--bug) 14%, var(--panel)); }
+.quiz-q .explain { display: none; margin-top: 10px; padding: 8px 12px; border-left: 3px solid var(--accent-2); background: var(--panel-2); border-radius: 6px; font-size: 15px; }
+.quiz-q.answered .explain { display: block; }
+.quiz-score { font-weight: 700; color: var(--accent); min-height: 1.2em; }
+
+/* ---------- index ---------- */
+.lesson-grid { list-style: none; padding: 0; margin: 10px 0 24px; display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 12px; }
+.lesson-card { position: relative; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); box-shadow: var(--shadow); }
+.lesson-card a { display: grid; grid-template-columns: auto 1fr; grid-template-areas: 'num t' 'num sub' 'num mins'; column-gap: 12px; padding: 14px 40px 14px 14px; text-decoration: none; color: var(--text); height: 100%; }
+.lesson-card .num { grid-area: num; font: 700 20px var(--mono); color: var(--accent); }
+.lesson-card .t { grid-area: t; font-weight: 700; line-height: 1.3; }
+.lesson-card .sub { grid-area: sub; color: var(--muted); font-size: 14px; line-height: 1.4; margin-top: 3px; }
+.lesson-card .mins { grid-area: mins; color: var(--muted); font-size: 12px; margin-top: 6px; }
+.lesson-card .check { position: absolute; top: 12px; right: 12px; z-index: 2; }
+.lesson-card input { width: 18px; height: 18px; accent-color: var(--try); cursor: pointer; }
+.lesson-card.done { border-color: color-mix(in srgb, var(--try) 50%, var(--border)); }
+h3.group { margin-top: 28px; }
+.path-steps { counter-reset: step; list-style: none; padding: 0; }
+.path-steps li { counter-increment: step; position: relative; padding: 4px 0 10px 44px; }
+.path-steps li::before { content: counter(step); position: absolute; left: 0; top: 2px; width: 30px; height: 30px; border-radius: 50%; background: var(--accent); color: #111; font-weight: 800; display: grid; place-items: center; }
+.hero { border: 1px solid var(--border); border-radius: 14px; padding: 18px 20px; background: linear-gradient(135deg, color-mix(in srgb, var(--accent) 12%, var(--panel)), color-mix(in srgb, var(--accent-2) 10%, var(--panel))); box-shadow: var(--shadow); }
+
+/* ---------- glossary ---------- */
+.az { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 14px; position: sticky; top: 60px; background: var(--bg); padding: 6px 0; z-index: 5; }
+.az a { font: 700 14px var(--mono); text-decoration: none; border: 1px solid var(--border); border-radius: 6px; padding: 2px 8px; background: var(--panel); }
+.glossary-filter input { width: 100%; max-width: 420px; padding: 8px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--panel); color: var(--text); font: 15px var(--font); }
+dl.glossary { margin: 0; }
+.letter { color: var(--accent); }
+.gentry { border-bottom: 1px solid var(--border); padding: 10px 0; }
+.gentry:target { background: var(--hl-bg); border-radius: 8px; padding-left: 8px; }
+.gentry dt { font-weight: 750; }
+.gentry dd { margin: 2px 0 0; }
+.gentry .seen { font-size: 13px; color: var(--muted); margin-top: 4px; }
+a.term { color: inherit; text-decoration: underline dotted var(--accent-2); text-underline-offset: 3px; }
+
+/* ---------- footer, pager ---------- */
+.complete-row { margin: 40px 0 10px; text-align: center; }
+.mark-complete { font: 600 15px var(--font); padding: 10px 20px; border-radius: 999px; border: 1px solid var(--try); background: transparent; color: var(--try); cursor: pointer; }
+.mark-complete.done { background: var(--try); color: #fff; }
+.pager { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 24px; }
+.pager a { display: block; padding: 12px 16px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); text-decoration: none; color: var(--text); font-weight: 650; }
+.pager a small { display: block; color: var(--muted); font-weight: 400; font-size: 12px; text-transform: uppercase; letter-spacing: 0.1em; }
+.pager .next { text-align: right; }
+.pager a:hover { border-color: var(--accent); }
+.foot { margin-top: 40px; color: var(--muted); font-size: 13px; text-align: center; }
+
+/* ---------- small screens ---------- */
+@media (max-width: 960px) {
+  .layout { grid-template-columns: 1fr; }
+  .sb-toggle { display: inline-block; }
+  .sidebar { position: fixed; left: 0; top: 56px; width: min(86vw, 320px); z-index: 25; transform: translateX(-105%); transition: transform 0.2s; box-shadow: var(--shadow); }
+  body.sb-open .sidebar { transform: none; }
+  .crumb { display: none; }
+  .demo .demo-body { grid-template-columns: 1fr; }
+  .demo textarea { border-right: 0; border-bottom: 1px solid var(--border); }
+  .toc ol { columns: 1; }
+  .page { padding: 22px 16px 50px; }
+}
+@media print {
+  .topbar, .sidebar, .pager, .complete-row, .toc { display: none; }
+  .layout { display: block; }
+}
+
+.small-btn { font-size: 12px; background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 2px 9px; cursor: pointer; margin-left: 6px; }
+</style>
+</head>
+<body data-slug="quizzes">
+<a class="skip" href="#main">Skip to content</a>
+<header class="topbar">
+  <button class="sb-toggle" type="button" aria-label="Toggle course menu" aria-expanded="false">☰</button>
+  <a class="brand" href="index.html"><span class="logo" aria-hidden="true">✦</span> Starfighter Academy</a>
+  <span class="crumb">Quizzes</span>
+  <span class="spacer"></span>
+  <span class="progress-pill" title="Pages marked complete"><span class="pp-n">0</span>/21</span>
+  <button class="theme-toggle" type="button" aria-label="Switch light/dark mode">◐</button>
+</header>
+<div class="layout">
+<aside class="sidebar" aria-label="Course navigation"><ul><li><a href="index.html" data-slug="index"><span class="sb-num"></span>Course Home<span class="sb-done" aria-hidden="true">✓</span></a></li></ul><p class="sb-group">Foundations</p><ul><li><a href="00-big-picture.html" data-slug="00-big-picture"><span class="sb-num">00</span>The Big Picture<span class="sb-done" aria-hidden="true">✓</span></a></li><li><a href="01-web-and-js-foundations.html" data-slug="01-web-and-js-foundations"><span class="sb-num">01</span>Web &amp; JavaScript Foundations<span class="sb-done" aria-hidden="true">✓</span></a></li><li><a href="02-threejs-fundamentals.html" data-slug="02-threejs-fundamentals"><span class="sb-num">02</span>Three.js Fundamentals<span class="sb-done" aria-hidden="true">✓</span></a></li><li><a href="3d-math-primer.html" data-slug="3d-math-primer"><span class="sb-num"></span>3D Math Primer<span class="sb-done" aria-hidden="true">✓</span></a></li><li><a href="03-game-loop.html" data-slug="03-game-loop"><span class="sb-num">03</span>The Game Loop<span class="sb-done" aria-hidden="true">✓</span></a></li></ul><p class="sb-group">Systems</p><ul><li><a href="04-player-flight-and-camera.html" data-slug="04-player-flight-and-camera"><span class="sb-num">04</span>Player Flight &amp; Camera<span class="sb-done" aria-hidden="true">✓</span></a></li><li><a href="05-input-and-controls.html" data-slug="05-input-and-controls"><span class="sb-num">05</span>Input &amp; Controls<span class="sb-done" aria-hidden="true">✓</span></a></li><li><a href="06-enemies-and-ai.html" data-slug="06-enemies-and-ai"><span class="sb-num">06</span>Enemies &amp; AI<span class="sb-done" aria-hidden="true">✓</span></a></li><li><a href="07-weapons-and-collisions.html" data-slug="07-weapons-and-collisions"><span class="sb-num">07</span>Weapons &amp; Collisions<span class="sb-done" aria-hidden="true">✓</span></a></li><li><a href="08-procedural-models.html" data-slug="08-procedural-models"><span class="sb-num">08</span>Procedural Models<span class="sb-done" aria-hidden="true">✓</span></a></li><li><a href="09-environment-and-sky.html" data-slug="09-environment-and-sky"><span class="sb-num">09</span>Environment &amp; Sky<span class="sb-done" aria-hidden="true">✓</span></a></li><li><a href="10-visual-effects.html" data-slug="10-visual-effects"><span class="sb-num">10</span>Visual Effects<span class="sb-done" aria-hidden="true">✓</span></a></li><li><a href="11-hud-and-cockpit.html" data-slug="11-hud-and-cockpit"><span class="sb-num">11</span>HUD &amp; Cockpit<span class="sb-done" aria-hidden="true">✓</span></a></li><li><a href="12-audio.html" data-slug="12-audio"><span class="sb-num">12</span>Audio<span class="sb-done" aria-hidden="true">✓</span></a></li><li><a href="13-game-flow-and-levels.html" data-slug="13-game-flow-and-levels"><span class="sb-num">13</span>Game Flow &amp; Levels<span class="sb-done" aria-hidden="true">✓</span></a></li><li><a href="14-performance.html" data-slug="14-performance"><span class="sb-num">14</span>Performance &amp; Quality<span class="sb-done" aria-hidden="true">✓</span></a></li><li><a href="15-world-simulator.html" data-slug="15-world-simulator"><span class="sb-num">15</span>World Simulator &amp; Builder<span class="sb-done" aria-hidden="true">✓</span></a></li></ul><p class="sb-group">Practice</p><ul><li><a href="exercises.html" data-slug="exercises"><span class="sb-num"></span>Exercises<span class="sb-done" aria-hidden="true">✓</span></a></li><li><a href="quizzes.html" aria-current="page" data-slug="quizzes"><span class="sb-num"></span>Quizzes<span class="sb-done" aria-hidden="true">✓</span></a></li></ul><p class="sb-group">Reference</p><ul><li><a href="glossary.html" data-slug="glossary"><span class="sb-num"></span>Glossary<span class="sb-done" aria-hidden="true">✓</span></a></li><li><a href="next-steps.html" data-slug="next-steps"><span class="sb-num"></span>Next Steps<span class="sb-done" aria-hidden="true">✓</span></a></li></ul></aside>
+<main id="main">
+<article class="page">
+<header class="page-head">
+  <p class="eyebrow">Practice</p>
+  <h1>Quizzes</h1>
+  <p class="lede">Quick multiple-choice checks for every lesson, with instant feedback and an explanation for each answer.</p>
+</header>
+<nav class="toc" aria-label="On this page"><p class="toc-title">On this page</p><ol><li><a href="#the-big-picture-lesson">The Big Picture (lesson)</a></li><li><a href="#web-javascript-foundations-lesson">Web &amp; JavaScript Foundations (lesson)</a></li><li><a href="#three-js-fundamentals-lesson">Three.js Fundamentals (lesson)</a></li><li><a href="#3d-math-primer-lesson">3D Math Primer (lesson)</a></li><li><a href="#the-game-loop-lesson">The Game Loop (lesson)</a></li><li><a href="#player-flight-camera-lesson">Player Flight &amp; Camera (lesson)</a></li><li><a href="#input-controls-lesson">Input &amp; Controls (lesson)</a></li><li><a href="#enemies-ai-lesson">Enemies &amp; AI (lesson)</a></li><li><a href="#weapons-collisions-lesson">Weapons &amp; Collisions (lesson)</a></li><li><a href="#procedural-models-lesson">Procedural Models (lesson)</a></li><li><a href="#environment-sky-lesson">Environment &amp; Sky (lesson)</a></li><li><a href="#visual-effects-lesson">Visual Effects (lesson)</a></li><li><a href="#hud-cockpit-lesson">HUD &amp; Cockpit (lesson)</a></li><li><a href="#audio-lesson">Audio (lesson)</a></li><li><a href="#game-flow-levels-lesson">Game Flow &amp; Levels (lesson)</a></li><li><a href="#performance-quality-lesson">Performance &amp; Quality (lesson)</a></li><li><a href="#world-simulator-builder-lesson">World Simulator &amp; Builder (lesson)</a></li></ol></nav>
+<div class="content">
+
+<p>Click an answer to lock it in; the correct answer and an explanation appear straight away. Your score for each lesson shows at the top of its
+section, and you can retry once you've answered everything. Nothing is saved; take them as often as you like.</p>
+<section class="quiz" id="quiz-00-big-picture" data-lesson="00-big-picture"><h2 id="the-big-picture-lesson">The Big Picture <a class="small" href="00-big-picture.html">(lesson)</a></h2><div class="quiz-score" aria-live="polite"></div><div class="quiz-q" data-correct="2">
+  <p class="prompt">Which line actually starts the game's JavaScript?</p>
+  <ul class="choices">
+    <li>The <code>&lt;link rel="modulepreload"&gt;</code> tags in the <code>&lt;head&gt;</code></li>
+    <li>The import map</li>
+    <li><code>&lt;script type="module" src="./src/main.js"&gt;</code> at the bottom of <code>index.html</code></li>
+    <li><code>server.py</code></li>
+  </ul>
+  <div class="explain"><code>main.js</code> is the entry point: it creates <code>new StarfighterGame(canvas)</code>. Modulepreload only <em>downloads</em> files early, and the import map only tells the browser where <code>'three'</code> lives. <code>server.py</code> just serves files.</div>
+</div>
+<div class="quiz-q" data-correct="0">
+  <p class="prompt">What does the import map in <code>index.html</code> do?</p>
+  <ul class="choices">
+    <li>Maps the bare name <code>'three'</code> to the file <code>./vendor/three/three.module.min.js</code></li>
+    <li>Bundles all <code>src/</code> files into one</li>
+    <li>Lists which images to preload</li>
+    <li>Decides which page (game or simulator) to open</li>
+  </ul>
+  <div class="explain">Without it, <code>import * as THREE from 'three'</code> would fail in the browser, which doesn't know where a bare module name points.</div>
+</div>
+<div class="quiz-q" data-correct="3">
+  <p class="prompt">Where does most of the game's state (score, shields, the list of enemies…) live?</p>
+  <ul class="choices">
+    <li>In a separate <code>store.js</code> module</li>
+    <li>In <code>localStorage</code></li>
+    <li>In the HTML elements of the HUD</li>
+    <li>In fields of the single <code>StarfighterGame</code> object (<code>this.score</code>, <code>this.enemies</code>…)</li>
+  </ul>
+  <div class="explain">One object owns nearly everything. localStorage only keeps the high score and settings between visits; the HUD just displays values it's given each frame.</div>
+</div>
+<div class="quiz-q" data-correct="1">
+  <p class="prompt">In the module dependency graph, which statement is true?</p>
+  <ul class="choices">
+    <li><code>fx.js</code> imports <code>game.js</code> so effects can read the score</li>
+    <li>Low-level modules like <code>fx.js</code> and <code>models.js</code> never import <code>game.js</code>, so they can be reused (the simulator does)</li>
+    <li>Every module imports every other module</li>
+    <li><code>main.js</code> is imported by <code>game.js</code></li>
+  </ul>
+  <div class="explain">Dependencies flow one way: game → helpers. That's why <code>simulator.js</code> can reuse environment, HUD, models and effects.</div>
+</div>
+<div class="quiz-q" data-correct="2">
+  <p class="prompt">Why was storing <code>this._tmpVec</code> as an enemy bolt's velocity a bug?</p>
+  <ul class="choices">
+    <li><code>_tmpVec</code> is read-only</li>
+    <li>Vectors can't be stored in arrays</li>
+    <li>It's one shared object that other code overwrites every frame, so every bolt's velocity kept changing</li>
+    <li>It made the game run out of memory</li>
+  </ul>
+  <div class="explain">Objects are shared by reference. A scratch vector is meant to be used and forgotten within one function; keeping it means sharing it with everyone else who uses it. The fix is to store a copy: <code>dir.clone()</code>.</div>
+</div>
+<div class="quiz-q" data-correct="0">
+  <p class="prompt">What happens on each frame, in order?</p>
+  <ul class="choices">
+    <li>Compute delta time → update systems → update HUD → render</li>
+    <li>Render → read input → update systems</li>
+    <li>Update HUD → render → compute delta time</li>
+    <li>Load assets → render → update</li>
+  </ul>
+  <div class="explain">Update everything first (so the frame shows a consistent "now"), then hand a summary to the HUD, then draw.</div>
+</div>
+</section>
+<section class="quiz" id="quiz-01-web-and-js-foundations" data-lesson="01-web-and-js-foundations"><h2 id="web-javascript-foundations-lesson">Web &amp; JavaScript Foundations <a class="small" href="01-web-and-js-foundations.html">(lesson)</a></h2><div class="quiz-score" aria-live="polite"></div><div class="quiz-q" data-correct="2">
+  <p class="prompt">The constructor ends with <code>this._animate = this._animate.bind(this)</code> before calling <code>requestAnimationFrame(this._animate)</code>. What would happen without the <code>bind</code>?</p>
+  <ul class="choices">
+    <li>Nothing: <code>requestAnimationFrame</code> always calls methods on the object they came from.</li>
+    <li>The loop would run twice per frame.</li>
+    <li>The browser would call the function with <code>this</code> undefined, so the first <code>this._lastTime</code> access would throw.</li>
+    <li>Delta time would be measured in seconds instead of milliseconds.</li>
+  </ul>
+  <div class="explain"><code>this</code> is decided by how a function is called. <code>requestAnimationFrame</code> receives only the function and later calls it as a plain function; in strict code (modules, classes) <code>this</code> is then <code>undefined</code>. <code>bind</code> creates a version whose <code>this</code> is permanently the game.</div>
+</div>
+<div class="quiz-q" data-correct="0">
+  <p class="prompt">What does the <code>&lt;script type="importmap"&gt;</code> block in <code>index.html</code> do?</p>
+  <ul class="choices">
+    <li>It tells the browser that the bare name <code>'three'</code> in <code>import … from 'three'</code> means <code>./vendor/three/three.module.min.js</code>.</li>
+    <li>It downloads Three.js from a CDN.</li>
+    <li>It bundles all <code>src/*.js</code> files into one file.</li>
+    <li>It lets the game run from a <code>file://</code> URL.</li>
+  </ul>
+  <div class="explain">Browsers only understand relative or absolute URLs in imports. The import map translates the bare specifier <code>'three'</code> to the vendored copy in the repo. Nothing is bundled, nothing comes from a CDN, and modules still need an HTTP server (<code>server.py</code>).</div>
+</div>
+<div class="quiz-q" data-correct="3">
+  <p class="prompt">Why did enemy laser bolts in the original code almost never hit (about 0.4% of shots)?</p>
+  <ul class="choices">
+    <li>The bolts were too slow to reach the player within their 2.2 s life.</li>
+    <li>Collision detection only checked the bolt's end point, so fast bolts tunnelled through the ship.</li>
+    <li>The aim spread was multiplied by <code>ENEMY_AIM_SPREAD_SCALE</code>.</li>
+    <li>Every bolt's velocity was the shared scratch vector <code>this._tmpVec</code>, which other code (including the laser loop's own <code>prevPos</code>) kept overwriting.</li>
+  </ul>
+  <div class="explain"><code>leadPos.sub(startPos).normalize()</code> returns the same object (<code>this._tmpVec</code>), and so does <code>dir.multiplyScalar(lSpeed)</code>, so all bolts stored one velocity object that was constantly rewritten. The fix is <code>dir.clone()</code>. The spread scale was added <em>after</em> the fix, to rebalance.</div>
+</div>
+<div class="quiz-q" data-correct="1">
+  <p class="prompt">In <code>_bindEvents</code>, why are the handlers written as arrow functions, e.g. <code>window.addEventListener('keydown', (e) =&gt; { … this.keys.add(code); … })</code>?</p>
+  <ul class="choices">
+    <li>Arrow functions run faster than normal functions.</li>
+    <li>An arrow function uses the surrounding <code>this</code> (the game), whereas a normal <code>function</code> handler would get <code>this</code> = the object the listener is on.</li>
+    <li>Only arrow functions can receive the event object <code>e</code>.</li>
+    <li>Arrow functions are removed automatically when the page closes.</li>
+  </ul>
+  <div class="explain">Arrow functions don't have their own <code>this</code>. Inside <code>_bindEvents</code>, <code>this</code> is the game, so the handler can reach <code>this.keys</code>. With <code>function (e) { … }</code>, <code>this</code> would be <code>window</code> and <code>this.keys</code> would be undefined.</div>
+</div>
+<div class="quiz-q" data-correct="2">
+  <p class="prompt">Why does the game keep held keys in a <code>Set</code> (<code>this.keys</code>) instead of reacting only inside the <code>keydown</code> handler?</p>
+  <ul class="choices">
+    <li>Because <code>keydown</code> doesn't tell you which key was pressed.</li>
+    <li>Because a Set is required by the Pointer Lock API.</li>
+    <li>So continuous actions (turning, throttle, firing) can be polled once per frame with <code>keys.has(…)</code>, while one-shot actions run in the handler.</li>
+    <li>So keys stay pressed even after the window loses focus.</li>
+  </ul>
+  <div class="explain"><code>keydown</code> fires once (plus OS auto-repeat), but steering must act every frame for as long as the key is held. The Set records "what's down right now" for <code>_updatePlayer</code> to read. Keys sticking after losing focus is a weak spot, not a goal.</div>
+</div>
+<div class="quiz-q" data-correct="0">
+  <p class="prompt">What is the main reason <code>BillboardBatch</code> stores particles in <code>Float32Array</code>s rather than an array of <code>{x, y, z, age}</code> objects?</p>
+  <ul class="choices">
+    <li>The data is allocated once and reused (no garbage-collection stutters) and is already in the format uploaded to the GPU.</li>
+    <li>Normal arrays cannot hold decimal numbers.</li>
+    <li>Typed arrays can grow automatically when more particles spawn.</li>
+    <li>Three.js refuses to render objects created with object literals.</li>
+  </ul>
+  <div class="explain">Typed arrays have a fixed size (so they can't grow), hold raw floats, and can be handed to <code>InstancedBufferAttribute</code> directly. Reusing slots instead of creating thousands of objects avoids GC pauses.</div>
+</div>
+<div class="quiz-q" data-correct="3">
+  <p class="prompt">Why does the LAUNCH button's click handler in <code>main.js</code> call <code>game.sound.init()</code> and <code>game.enterFullscreen()</code> itself?</p>
+  <ul class="choices">
+    <li>To make the click handler a closure.</li>
+    <li>Because those functions are not exported from <code>game.js</code>.</li>
+    <li>Because they return promises, which only work inside click handlers.</li>
+    <li>Browsers allow fullscreen and audio playback only in response to a user gesture such as a click.</li>
+  </ul>
+  <div class="explain">"User activation" rules: fullscreen, pointer lock and resuming an <code>AudioContext</code> must happen inside an input event handler. That's also why the audio context is created early but left suspended until the click.</div>
+</div>
+</section>
+<section class="quiz" id="quiz-02-threejs-fundamentals" data-lesson="02-threejs-fundamentals"><h2 id="three-js-fundamentals-lesson">Three.js Fundamentals <a class="small" href="02-threejs-fundamentals.html">(lesson)</a></h2><div class="quiz-score" aria-live="polite"></div><div class="quiz-q" data-correct="1">
+  <p class="prompt">The game creates its camera with <code>new THREE.PerspectiveCamera(68, innerWidth / innerHeight, 0.2, 16000)</code>. What do 0.2 and 16000 mean?</p>
+  <ul class="choices">
+    <li>The minimum and maximum zoom levels.</li>
+    <li>The near and far planes: only things between 0.2 and 16,000 units from the camera are drawn.</li>
+    <li>The camera's speed limits in units per second.</li>
+    <li>The horizontal and vertical field of view.</li>
+  </ul>
+  <div class="explain">The four arguments are vertical FOV (68°), aspect ratio, near plane and far plane. Anything closer than 0.2 or farther than 16,000 is clipped, and the ratio between them affects depth precision.</div>
+</div>
+<div class="quiz-q" data-correct="3">
+  <p class="prompt">Which direction is "forward" for ships in this game, and why does the missile cone get <code>rotateX(-Math.PI / 2)</code>?</p>
+  <ul class="choices">
+    <li>+Z; the rotation makes the cone point at the camera.</li>
+    <li>+Y; the rotation lays the cone flat for the radar.</li>
+    <li>+X; the rotation is needed for additive blending.</li>
+    <li>−Z; <code>ConeGeometry</code> points up (+Y) by default, and the rotation bakes it into pointing down −Z.</li>
+  </ul>
+  <div class="explain">Three.js cameras look down −Z and the game uses the same convention for ships and projectiles (<code>this._forward.set(0, 0, -1).applyQuaternion(…)</code>). Built-in shapes don't follow that convention, so they're rotated once at creation.</div>
+</div>
+<div class="quiz-q" data-correct="0">
+  <p class="prompt">Why is <code>MAT.tieRedGlow</code> a <code>MeshBasicMaterial</code> while <code>MAT.tieHull</code> is a <code>MeshStandardMaterial</code>?</p>
+  <ul class="choices">
+    <li>Basic materials ignore lights, so a glowing window looks equally bright from every side; the hull should be shaded by the sun and rim light.</li>
+    <li>Basic materials are the only ones that can be red.</li>
+    <li>Standard materials cannot be shared between meshes.</li>
+    <li>Basic materials are required for InstancedMesh.</li>
+  </ul>
+  <div class="explain"><code>MeshStandardMaterial</code> does physically based lighting (roughness, metalness, lights). <code>MeshBasicMaterial</code> just paints its colour, which is cheaper and perfect for things that emit light.</div>
+</div>
+<div class="quiz-q" data-correct="2">
+  <p class="prompt">Why does <code>LightPool</code> create its point lights once and "switch them off" with <code>intensity = 0</code> instead of adding and removing lights as explosions happen?</p>
+  <ul class="choices">
+    <li>Because <code>scene.remove</code> doesn't work on lights.</li>
+    <li>Because point lights cannot change colour after creation.</li>
+    <li>Because the number of lights is compiled into every lit material's shader; changing it forces recompiles, which cause a visible freeze.</li>
+    <li>Because intensity 0 makes the light cast shadows.</li>
+  </ul>
+  <div class="explain">Three.js builds lit shader programs with the light count baked in. Keeping the count constant means shaders compile once (at load, via <code>compileAsync</code>). That's also why hiding the model that holds <code>boostLight</code> on HIGH causes a one-time hitch.</div>
+</div>
+<div class="quiz-q" data-correct="1">
+  <p class="prompt">What is the difference between <code>playerRoot</code> and <code>playerModel</code>?</p>
+  <ul class="choices">
+    <li><code>playerRoot</code> is the cockpit camera; <code>playerModel</code> is the chase camera.</li>
+    <li><code>playerRoot</code> is the invisible "physics" transform used by flight, aiming and the camera; <code>playerModel</code> is its visible child that adds a cosmetic bank.</li>
+    <li>They are two copies of the X-Wing, one for each quality tier.</li>
+    <li><code>playerModel</code> holds the position and <code>playerRoot</code> holds the rotation.</li>
+  </ul>
+  <div class="explain">The model is a child of the root, so it follows the root automatically. Its extra roll (<code>playerModel.rotation.z = this.visualBank</code>) is purely visual and never affects gameplay.</div>
+</div>
+<div class="quiz-q" data-correct="3">
+  <p class="prompt">Why does <code>models.js</code> set <code>map.colorSpace = THREE.SRGBColorSpace</code> on the hull's colour texture but not on its bump map?</p>
+  <ul class="choices">
+    <li>Bump maps don't support colour spaces in Three.js r187.</li>
+    <li>It's an oversight; both should be sRGB.</li>
+    <li>sRGB makes the bump map render faster.</li>
+    <li>The colour map holds colours stored in sRGB that must be converted to linear for lighting; the bump map holds height data that must not be converted.</li>
+  </ul>
+  <div class="explain">Colour images (painted or photographed) are sRGB; data textures (bump, noise) are plain numbers. Same rule in <code>environment.js</code>: backdrops get <code>SRGBColorSpace</code>, sky-noise textures get <code>NoColorSpace</code>.</div>
+</div>
+<div class="quiz-q" data-correct="2">
+  <p class="prompt">You change <code>camera.fov</code> from 68 to 90 but the view doesn't change. What's missing?</p>
+  <ul class="choices">
+    <li><code>scene.add(camera)</code></li>
+    <li><code>renderer.setPixelRatio()</code></li>
+    <li><code>camera.updateProjectionMatrix()</code></li>
+    <li><code>camera.lookAt(0, 0, -1)</code></li>
+  </ul>
+  <div class="explain">FOV, aspect, near and far feed the projection matrix, which is only recomputed when you call <code>updateProjectionMatrix()</code>. The game does it in the resize handler and in <code>_updateCamera</code> when the FOV moved.</div>
+</div>
+</section>
+<section class="quiz" id="quiz-3d-math-primer" data-lesson="3d-math-primer"><h2 id="3d-math-primer-lesson">3D Math Primer <a class="small" href="3d-math-primer.html">(lesson)</a></h2><div class="quiz-score" aria-live="polite"></div><div class="quiz-q" data-correct="2">
+  <p class="prompt"><code>_updateTargeting</code> treats a target as "in the lock cone" when <code>this._forward.dot(dirToTarget) &gt; 0.90</code>. What does that mean geometrically?</p>
+  <ul class="choices">
+    <li>The target is less than 0.90 units away.</li>
+    <li>The target is more than 90° off the nose.</li>
+    <li>The angle between the ship's nose and the target is under about 25.8° (cos 25.8° ≈ 0.90).</li>
+    <li>The target is moving at 90% of the player's speed.</li>
+  </ul>
+  <div class="explain">For two unit vectors the dot product is the cosine of the angle between them. <code>acos(0.90)</code> ≈ 25.8°, so the test is a cone around the nose, with no trigonometry at runtime.</div>
+</div>
+<div class="quiz-q" data-correct="0">
+  <p class="prompt">Why does the player's pitch get clamped to ±1.32 radians?</p>
+  <ul class="choices">
+    <li>To stay away from ±90° pitch, where YXZ Euler angles hit gimbal lock and yaw and roll rotate around the same axis.</li>
+    <li>Because Three.js cannot render a camera pointing straight up.</li>
+    <li>Because the radar can only show enemies within ±1.32 rad.</li>
+    <li>To convert radians into degrees.</li>
+  </ul>
+  <div class="explain">1.32 rad ≈ 75.6°. Near ±90° the YXZ representation degenerates (gimbal lock): small inputs can cause violent spins. Clamping is the simple fix; using quaternions for steering would be the thorough one.</div>
+</div>
+<div class="quiz-q" data-correct="3">
+  <p class="prompt">What does <code>this._forward.set(0, 0, -1).applyQuaternion(this.playerRoot.quaternion)</code> compute?</p>
+  <ul class="choices">
+    <li>The ship's position one unit ahead.</li>
+    <li>The inverse of the ship's rotation.</li>
+    <li>The camera's field of view.</li>
+    <li>The ship's current nose direction in world space: the unrotated forward arrow (−Z) rotated the way the ship is rotated.</li>
+  </ul>
+  <div class="explain">Ships are modelled facing −Z. Rotating that unit arrow by the ship's quaternion gives "forward" in the world, which is then used to move the ship (<code>addScaledVector(this._forward, this.speed * dt)</code>) and for aim/lock tests.</div>
+</div>
+<div class="quiz-q" data-correct="1">
+  <p class="prompt">Why does the chase camera use <code>1 - Math.exp(-30 * dt)</code> as its lerp factor instead of <code>dt * 24</code>?</p>
+  <ul class="choices">
+    <li>Because <code>Math.exp</code> is faster than multiplication.</li>
+    <li>The exponential form depends only on total elapsed time, so the camera's lag is identical at any frame rate or frame-time jitter; <code>dt * 24</code> only approximates that, which made the ship shake on screen.</li>
+    <li>Because <code>dt * 24</code> can be negative.</li>
+    <li>To make the camera move faster when the game runs slowly.</li>
+  </ul>
+  <div class="explain">Keeping <code>e^(−k·dt)</code> of the gap each frame multiplies out to <code>e^(−k·elapsed)</code> regardless of how frames were split. With <code>dt × k</code>, the result depends on frame timing (and at under 24 FPS the factor even reaches 1, snapping the camera).</div>
+</div>
+<div class="quiz-q" data-correct="2">
+  <p class="prompt">Enemy bolts are tested with <code>_distSqPointToSegment(player, prevPos, l.pos)</code> rather than just the distance from <code>l.pos</code> to the player. Why?</p>
+  <ul class="choices">
+    <li>Because the bolt's position is stored in a scratch vector.</li>
+    <li>To make the hit radius larger for harmless bolts.</li>
+    <li>A fast bolt can jump past the ship between two frames (tunnelling); testing the whole segment it travelled this frame catches those hits.</li>
+    <li>Because squared distances are always more accurate.</li>
+  </ul>
+  <div class="explain">At 235 units/s and 30 FPS a bolt moves ~7.8 units per frame, more than the ship's hit diameter (7.2). Point-only tests would miss some real hits; the swept test can't.</div>
+</div>
+<div class="quiz-q" data-correct="0">
+  <p class="prompt"><code>_isOnScreen</code> projects a position with <code>.project(this.camera)</code> and returns <code>p.z &lt; 1 &amp;&amp; |p.x| ≤ 1 &amp;&amp; |p.y| ≤ 1</code>. What is the <code>p.z &lt; 1</code> part for?</p>
+  <ul class="choices">
+    <li>To reject points behind the camera (after the perspective divide they come out with z &gt; 1), which could otherwise have x and y inside ±1.</li>
+    <li>To reject points closer than one unit.</li>
+    <li>To check the point is above the horizon.</li>
+    <li>To convert NDC into pixels.</li>
+  </ul>
+  <div class="explain">Projection maps the visible volume into the −1…+1 cube. A point behind the camera can project to a mirrored x/y inside the screen range, but its z ends up above 1, so the z test filters it out.</div>
+</div>
+<div class="quiz-q" data-correct="3">
+  <p class="prompt">An Interceptor dodges along <code>e.evadeDir.crossVectors(refDir, this._up)</code>. Why a cross product?</p>
+  <ul class="choices">
+    <li>It returns the angle between the threat and up.</li>
+    <li>It points straight at the threat.</li>
+    <li>It averages the two directions.</li>
+    <li>It gives a direction perpendicular to both the threat direction and up: a horizontal sidestep out of the threat's path.</li>
+  </ul>
+  <div class="explain">The cross product of two vectors is perpendicular to both. Crossing with "up" yields a sideways horizontal vector. If the threat comes from straight above or below, the result collapses toward zero, hence the <code>lengthSq() &lt; 0.05</code> fallback.</div>
+</div>
+</section>
+<section class="quiz" id="quiz-03-game-loop" data-lesson="03-game-loop"><h2 id="the-game-loop-lesson">The Game Loop <a class="small" href="03-game-loop.html">(lesson)</a></h2><div class="quiz-score" aria-live="polite"></div><div class="quiz-q" data-correct="1">
+  <p class="prompt">What is <code>dt</code> inside <code>_animate</code>?</p>
+  <ul class="choices">
+    <li>The number of frames drawn so far</li>
+    <li>Seconds since the previous frame, capped at 0.05</li>
+    <li>Milliseconds since the page loaded</li>
+    <li>The target frame rate</li>
+  </ul>
+  <div class="explain"><code>(now - this._lastTime) / 1000</code> converts milliseconds to seconds, and <code>Math.min(0.05, …)</code> caps it.</div>
+</div>
+<div class="quiz-q" data-correct="3">
+  <p class="prompt">Why does the constructor do <code>this._animate = this._animate.bind(this)</code>?</p>
+  <ul class="choices">
+    <li>To make the loop run faster</li>
+    <li>To copy the function so it can be garbage-collected</li>
+    <li>Because <code>requestAnimationFrame</code> only accepts arrow functions</li>
+    <li>So that <code>this</code> still means the game when the browser calls the function later</li>
+  </ul>
+  <div class="explain">A method passed as a plain callback loses its <code>this</code>. <code>bind</code> returns a function with <code>this</code> fixed to the game object.</div>
+</div>
+<div class="quiz-q" data-correct="0">
+  <p class="prompt">A device can only render 15 FPS (about 67 ms per frame). What happens in this game?</p>
+  <ul class="choices">
+    <li>The game runs in slight slow motion, because dt is capped at 0.05 s per frame</li>
+    <li>Ships move 4× faster to compensate</li>
+    <li>The game pauses itself</li>
+    <li>Nothing: dt makes it run exactly at real speed</li>
+  </ul>
+  <div class="explain">Each frame simulates at most 50 ms while 67 ms really passed, so the world runs at ~75% speed. The trade-off avoids teleporting through objects after hitches.</div>
+</div>
+<div class="quiz-q" data-correct="2">
+  <p class="prompt">Why is <code>_updateCamera</code> called after the player, enemies and projectiles?</p>
+  <ul class="choices">
+    <li>Because cameras are slow to update</li>
+    <li>It doesn't matter where it's called</li>
+    <li>So the camera follows the ship's final position for this frame, with no one-frame lag</li>
+    <li>Because the HUD needs it to be first</li>
+  </ul>
+  <div class="explain">Update order matters: anything that depends on the final positions of this frame (camera, HUD projection) must come after the things that move.</div>
+</div>
+<div class="quiz-q" data-correct="1">
+  <p class="prompt">Which smoothing formula behaves the same at 30 FPS and 144 FPS?</p>
+  <ul class="choices">
+    <li><code>value.lerp(target, 0.1)</code> every frame</li>
+    <li><code>value.lerp(target, 1 - Math.exp(-30 * dt))</code></li>
+    <li><code>value.lerp(target, dt * 24)</code></li>
+    <li><code>value = target</code> every 10th frame</li>
+  </ul>
+  <div class="explain">An exponential factor composes correctly: two half-steps equal one whole step. A fixed factor depends on how many frames you get; <code>dt * 24</code> only approximates it and caused the old camera jitter.</div>
+</div>
+<div class="quiz-q" data-correct="3">
+  <p class="prompt">What does the loop do while the game is paused?</p>
+  <ul class="choices">
+    <li>Stops calling requestAnimationFrame</li>
+    <li>Keeps updating enemies but not the player</li>
+    <li>Renders every frame at full cost</li>
+    <li>Keeps the loop alive but draws the frozen scene only once (<code>_staticRendered</code>), then returns early</li>
+  </ul>
+  <div class="explain">Cheap pausing: the loop still ticks (so resuming is instant) but does almost no work.</div>
+</div>
+<div class="quiz-q" data-correct="0">
+  <p class="prompt">Why use <code>requestAnimationFrame</code> instead of <code>setInterval(update, 16)</code>?</p>
+  <ul class="choices">
+    <li>It syncs with the display refresh and pauses in hidden tabs</li>
+    <li>It runs on the GPU</li>
+    <li>It guarantees exactly 60 FPS on every device</li>
+    <li>setInterval can't call methods</li>
+  </ul>
+  <div class="explain">rAF fires right before each repaint (60, 120, 144 Hz…) and is throttled in background tabs. Nothing guarantees a frame rate; that's why dt exists.</div>
+</div>
+</section>
+<section class="quiz" id="quiz-04-player-flight-and-camera" data-lesson="04-player-flight-and-camera"><h2 id="player-flight-camera-lesson">Player Flight &amp; Camera <a class="small" href="04-player-flight-and-camera.html">(lesson)</a></h2><div class="quiz-score" aria-live="polite"></div><div class="quiz-q" data-correct="2">
+  <p class="prompt">Why does the game have both <code>playerRoot</code> and <code>playerModel</code>?</p>
+  <ul class="choices">
+    <li>The model is too heavy to move every frame, so only the root is moved</li>
+    <li>Three.js requires every Mesh to be inside a Group</li>
+    <li>The root is the gameplay transform (position, heading, camera, aiming); the model can bank and animate for looks without changing the flight path</li>
+    <li>One is used in chase view and the other in cockpit view</li>
+  </ul>
+  <div class="explain">Physics lives on <code>playerRoot</code>; <code>visualBank</code> and the S-foil animation only touch <code>playerModel</code>. The camera and lasers follow the root, so a cosmetic bank never affects aiming. Both are used in both camera modes (the model is just hidden in cockpit view).</div>
+</div>
+<div class="quiz-q" data-correct="0">
+  <p class="prompt">Mouse movement is added to <code>yaw</code> directly, but keyboard turning is added as <code>yawVel * dt</code>. Why the difference?</p>
+  <ul class="choices">
+    <li>Mouse movement is already an amount of turning (distance moved); keys are only on/off, so they set a rate that is damped and multiplied by dt</li>
+    <li>It is a bug: the mouse should also be multiplied by dt</li>
+    <li>The mouse is processed on the GPU</li>
+    <li>Keys arrive less often than mouse events, so they must be scaled up</li>
+  </ul>
+  <div class="explain"><code>mouseDelta</code> holds how far the mouse moved since the last frame, which is frame-rate independent by itself. Multiplying it by dt would make the mouse slower on fast machines. Keys have no magnitude, so the code invents one: a target rate (1.65 rad/s) reached through damping.</div>
+</div>
+<div class="quiz-q" data-correct="3">
+  <p class="prompt">What made the X-Wing visibly shake with the old camera code <code>camera.position.lerp(target, dt * 24)</code>?</p>
+  <ul class="choices">
+    <li>Camera shake was applied twice per frame</li>
+    <li>The FOV changed every frame</li>
+    <li>Floating-point precision loss far from the origin</li>
+    <li>The camera's steady-state lag behind the ship depended on dt, so uneven frame times made the ship jump forwards and backwards relative to the camera</li>
+  </ul>
+  <div class="explain">The lag works out to <code>speed × (1 − 24·dt) / 24</code>: about 1.15 units at 60 fps but 0.38 at 30 fps. Varying frame times made it jump around. The fix smooths the offset relative to the ship with <code>1 − exp(−30·dt)</code>, so flying straight gives a constant offset.</div>
+</div>
+<div class="quiz-q" data-correct="1">
+  <p class="prompt">What is the <code>this.speed * 0.025</code> term in the chase distance for?</p>
+  <ul class="choices">
+    <li>It converts speed from km/h to world units</li>
+    <li>It reproduces, deterministically, the old camera's lag at 60 fps, so the ship still "pulls ahead" when boosting</li>
+    <li>It prevents the camera from clipping into asteroids</li>
+    <li>It is the camera shake strength</li>
+  </ul>
+  <div class="explain">At dt = 1/60 the old lag factor is (1 − 24/60)/24 = 0.025. Adding it as a fixed distance keeps the feel without the frame-time dependency.</div>
+</div>
+<div class="quiz-q" data-correct="2">
+  <p class="prompt">With rotation order <code>'YXZ'</code> and pitch clamped to ±1.32 rad, which statement is true?</p>
+  <ul class="choices">
+    <li>The ship can loop freely</li>
+    <li>Rolling 90° with Q makes mouse-up turn the ship left</li>
+    <li>Pitch can never reach 90°, which avoids gimbal lock, and roll (applied last) does not change the direction the controls steer</li>
+    <li>Yaw is applied last, around the ship's nose</li>
+  </ul>
+  <div class="explain">YXZ applies yaw (world up) first, then pitch, then roll around the nose. Because roll is last, mouse-up still pitches relative to the horizon. The clamp keeps pitch away from ±90°, where yaw and roll would line up (gimbal lock).</div>
+</div>
+<div class="quiz-q" data-correct="0">
+  <p class="prompt">Holding Shift with an almost empty boost tank makes the afterburner flicker. Why?</p>
+  <ul class="choices">
+    <li>Boost switches off below 4 energy and back on as soon as it regenerates above 4, with no hysteresis, so it toggles nearly every frame</li>
+    <li>The engine sound runs out of voices</li>
+    <li>Shift triggers key repeat</li>
+    <li>The S-foil animation blocks the boost</li>
+  </ul>
+  <div class="explain"><code>isBoosting</code> requires <code>boostEnergy &gt; 4</code>; draining at 32/s and refilling at 18/s around that single threshold makes it oscillate. The lasers avoid this with two thresholds (overheat at 0, re-enable at 18).</div>
+</div>
+</section>
+<section class="quiz" id="quiz-05-input-and-controls" data-lesson="05-input-and-controls"><h2 id="input-controls-lesson">Input &amp; Controls <a class="small" href="05-input-and-controls.html">(lesson)</a></h2><div class="quiz-score" aria-live="polite"></div><div class="quiz-q" data-correct="1">
+  <p class="prompt">Why does the game store held keys in a Set and read them in <code>_updatePlayer</code>, instead of turning the ship inside the <code>keydown</code> handler?</p>
+  <ul class="choices">
+    <li>Event handlers are not allowed to change object properties</li>
+    <li>Held controls must act every frame, scaled by dt; keydown only fires once (plus OS auto-repeat), which has nothing to do with the frame rate</li>
+    <li>A Set is faster than an if statement</li>
+    <li>keydown events are only delivered when the page is paused</li>
+  </ul>
+  <div class="explain">Events record state; the frame polls it. Turning inside keydown would depend on the auto-repeat rate and would stutter before repeat kicks in.</div>
+</div>
+<div class="quiz-q" data-correct="3">
+  <p class="prompt">Why does the <code>mousemove</code> handler use <code>mouseDelta.x += …</code> rather than <code>mouseDelta.x = …</code>?</p>
+  <ul class="choices">
+    <li>To invert the mouse</li>
+    <li>Because <code>movementX</code> is always negative</li>
+    <li>To apply mouse smoothing</li>
+    <li>Several mousemove events can arrive per frame; adding them up means none is lost before <code>_updatePlayer</code> consumes and zeroes the total</li>
+  </ul>
+  <div class="explain">Mice report at 125 to 1000 Hz. With <code>=</code> only the last event before each frame would count.</div>
+</div>
+<div class="quiz-q" data-correct="0">
+  <p class="prompt">The game uses <code>e.code</code> (e.g. <code>'KeyW'</code>) rather than <code>e.key</code>. What is the benefit?</p>
+  <ul class="choices">
+    <li>It identifies the physical key, so WASD stays in the same place on AZERTY and other layouts</li>
+    <li>It works when Caps Lock is on, while <code>e.key</code> does not fire at all</li>
+    <li>It is the only property available on keyup</li>
+    <li>It prevents key repeat</li>
+  </ul>
+  <div class="explain"><code>e.key</code> is the character produced ('z' on the AZERTY key where US keyboards have W); <code>e.code</code> is the key's position.</div>
+</div>
+<div class="quiz-q" data-correct="2">
+  <p class="prompt">You hold A, Alt+Tab to another window, release A, then come back. Why does the ship no longer keep turning?</p>
+  <ul class="choices">
+    <li>The browser replays the missed keyup when you return</li>
+    <li><code>visibilitychange</code> only resets the clock, which happens to stop the turn</li>
+    <li>A <code>window</code> <code>blur</code> listener clears the held-keys Set (and mouse buttons) when focus is lost</li>
+    <li>Held keys time out after one second</li>
+  </ul>
+  <div class="explain">The keyup went to the other window, so the game can't hear it. Before the fix <code>'KeyA'</code> stayed in the Set and the ship kept turning. Now <code>releaseAllInput</code> runs on <code>blur</code> (and when the tab is hidden).</div>
+</div>
+<div class="quiz-q" data-correct="1">
+  <p class="prompt">Holding C in flight makes the camera flip back and forth. Which one-line fix stops it?</p>
+  <ul class="choices">
+    <li><code>e.preventDefault()</code> for KeyC</li>
+    <li><code>if (e.repeat) return;</code> after the key is added to the Set</li>
+    <li>Moving the C check into keyup</li>
+    <li>Calling <code>this.keys.clear()</code> after every toggle</li>
+  </ul>
+  <div class="explain">Auto-repeated keydowns carry <code>e.repeat === true</code>. Returning early skips the one-shot actions but the key is still recorded for polling. (Moving to keyup would also work, but makes actions feel late.)</div>
+</div>
+<div class="quiz-q" data-correct="3">
+  <p class="prompt">Why does the LAUNCH button's click handler call <code>game.sound.init()</code> and <code>game.enterFullscreen()</code> itself, before starting the game?</p>
+  <ul class="choices">
+    <li>To make the menu load faster</li>
+    <li>Because <code>startNewGame</code> is asynchronous</li>
+    <li>So that the HUD buttons get focus</li>
+    <li>Browsers only allow starting audio, fullscreen and pointer lock during a user gesture such as that click</li>
+  </ul>
+  <div class="explain">Autoplay and fullscreen policies require "user activation". Doing it inside the click handler guarantees the gesture is still active.</div>
+</div>
+</section>
+<section class="quiz" id="quiz-06-enemies-and-ai" data-lesson="06-enemies-and-ai"><h2 id="enemies-ai-lesson">Enemies &amp; AI <a class="small" href="06-enemies-and-ai.html">(lesson)</a></h2><div class="quiz-score" aria-live="polite"></div><div class="quiz-q" data-correct="2">
+  <p class="prompt">In <code>ENEMY_SPECS</code>, Vader has <code>fireRate: 0.95</code> and a fighter has <code>fireRate: 1.65</code>. Who shoots more often?</p>
+  <ul class="choices"><li>The fighter, because 1.65 is a bigger rate</li><li>They shoot equally often; fireRate only affects bolt speed</li><li>Vader, because fireRate is the number of seconds between shots</li><li>It depends only on the wave number</li></ul>
+  <div class="explain">Despite its name, <code>fireRate</code> is a <em>period</em>: after each shot the AI resets <code>e.fireTimer = e.fireRate + random(0..0.55)</code>. A smaller number means a shorter wait, so Vader fires more often. Wave scaling divides it further (by up to 1.55).</div>
+</div>
+<div class="quiz-q" data-correct="0">
+  <p class="prompt">What normally makes an attacking TIE switch to <code>'evade'</code> in every wave?</p>
+  <ul class="choices"><li>Getting closer than 82 units to the player</li><li>Being hit by any laser</li><li>Running out of laser energy</li><li>Seeing an asteroid within 30 units</li></ul>
+  <div class="explain">The core transition is <code>if (dist &lt; 82 &amp;&amp; e.aiMode === 'attack')</code>, which starts a 2.6–3.7 s evade timer. Low-hp evasion only exists from wave 3, torpedo/lock dodging only for interceptors and Vader, and asteroids are handled by avoidance steering, not by the state machine.</div>
+</div>
+<div class="quiz-q" data-correct="3">
+  <p class="prompt">Why does the TIE leave evade mode on "timer expired <em>or</em> farther than 235 units" instead of simply "farther than 82 units"?</p>
+  <ul class="choices"><li>Because 235 is the laser range</li><li>To save CPU time</li><li>Because the bombers need it for their standoff orbit</li><li>Using different enter/leave conditions (hysteresis) stops the TIE from flipping states every frame around 82 units</li></ul>
+  <div class="explain">If entering and leaving used the same threshold, a TIE hovering near 82 units would jitter between states. Different thresholds (82 to enter, timer/235 to leave) give each state time to play out: that is hysteresis.</div>
+</div>
+<div class="quiz-q" data-correct="1">
+  <p class="prompt">What does <code>e.mesh.quaternion.slerp(targetQuat, Math.min(1, dt * e.turnRate))</code> do each frame?</p>
+  <ul class="choices"><li>Instantly points the TIE at the desired direction</li><li>Rotates the TIE a fraction of the remaining way toward the desired orientation, so turns are fast when far off and gentle when nearly aligned</li><li>Rotates the TIE at a constant number of degrees per second</li><li>Moves the TIE forward by its speed</li></ul>
+  <div class="explain">Slerp blends between the current and target rotation. Using a fraction (<code>dt × turnRate</code>) of the <em>remaining</em> gap gives an exponential approach, not a constant angular speed. Movement happens on the next lines with <code>addScaledVector</code>.</div>
+</div>
+<div class="quiz-q" data-correct="2">
+  <p class="prompt">In the original code, why did enemy bolts almost never hit (about 0.4% at wave 4)?</p>
+  <ul class="choices"><li>The aim spread was far too large</li><li>Bolts were removed after 0.2 seconds</li><li>Every bolt's velocity was the same shared scratch vector <code>this._tmpVec</code>, which other code overwrote every frame</li><li>The collision test used the wrong radius</li></ul>
+  <div class="explain"><code>leadPos.sub(...).normalize().multiplyScalar(...)</code> modifies and returns the same <code>_tmpVec</code>, so every bolt stored a reference to one shared vector. <code>_updateLasers</code> then reused <code>_tmpVec</code> as <code>prevPos</code>, turning each bolt's "velocity" into its own position. The fix was <code>dir.clone()</code>; the spread and damage knobs were added afterwards to rebalance.</div>
+</div>
+<div class="quiz-q" data-correct="0">
+  <p class="prompt">A TIE behind you (not on screen) decides to fire. What happens?</p>
+  <ul class="choices"><li>Half the time it doesn't fire; otherwise it fires a bolt aimed 9–16 units wide of you, marked <code>harmless</code></li><li>It fires normally, with extra spread</li><li>It never fires while off screen</li><li>It fires a homing missile instead</li></ul>
+  <div class="explain"><code>_fireEnemyLaser</code> checks <code>_isOnScreen</code>. Off-screen: <code>if (!onScreen &amp;&amp; Math.random() &lt; 0.5) return;</code>, and the remaining shots are pushed off target and flagged <code>harmless: true</code>, so <code>_updateLasers</code> never applies their damage. You see and hear the fire, but only visible ships can hurt you.</div>
+</div>
+<div class="quiz-q" data-correct="3">
+  <p class="prompt">Which steering behaviour do bombers use when they are between 170 and 280 units from the player?</p>
+  <ul class="choices"><li>Seek straight at the player</li><li>Flee directly away</li><li>Fly to a point 85 units beside the player</li><li>Orbit: fly perpendicular to the player direction with a slight inward pull</li></ul>
+  <div class="explain">In that band the bomber sets <code>desired</code> to the perpendicular <code>(-toPlayer.z, …, toPlayer.x) × flankSign</code> plus <code>0.18 × toPlayer</code>: it circles you at standoff range, ready to launch missiles. It seeks when farther than 280 and backs off when closer than 170. The 85-unit flank point belongs to interceptors.</div>
+</div>
+</section>
+<section class="quiz" id="quiz-07-weapons-and-collisions" data-lesson="07-weapons-and-collisions"><h2 id="weapons-collisions-lesson">Weapons &amp; Collisions <a class="small" href="07-weapons-and-collisions.html">(lesson)</a></h2><div class="quiz-score" aria-live="polite"></div><div class="quiz-q" data-correct="1">
+  <p class="prompt">Why can't the X-Wing's laser beam suffer from tunnelling?</p>
+  <ul class="choices"><li>Because its bolts are slower than the TIEs' bolts</li><li>Because it is hitscan: each frame it casts a ray and hits the nearest sphere along it, so nothing travels between frames</li><li>Because it uses a swept segment test</li><li>Because enemies have a bigger hit radius</li></ul>
+  <div class="explain"><code>_updatePlayerBeams</code> never creates a moving bolt. It casts a ray with <code>_raySphereIntersect</code> against every TIE and asteroid and keeps the closest hit. With no travel there is no "jumping over" a target. The swept test belongs to the enemy bolts.</div>
+</div>
+<div class="quiz-q" data-correct="3">
+  <p class="prompt">A TIE bolt flies at 330 units/s and a slow frame lasts 0.05 s. The player's hit sphere has radius 3.6. Why does <code>_updateLasers</code> use <code>_distSqPointToSegment</code>?</p>
+  <ul class="choices"><li>Because square roots are forbidden in JavaScript</li><li>To make bolts curve toward the player</li><li>Because the instanced mesh needs segments</li><li>The bolt moves 16.5 units in that frame, more than the 7.2-unit sphere, so a point check could skip right over the player</li></ul>
+  <div class="explain">Step = speed × dt = 330 × 0.05 = 16.5 units, more than twice the sphere's diameter. Testing the segment from <code>prevPos</code> to <code>pos</code> catches every crossing, at any speed or frame rate.</div>
+</div>
+<div class="quiz-q" data-correct="0">
+  <p class="prompt">In <code>_raySphereIntersect</code>, the first root <code>t = -b - sqrt(disc)</code> is negative but <code>t2 = -b + sqrt(disc)</code> is positive. What does that mean?</p>
+  <ul class="choices"><li>The ray starts inside the sphere, so the function returns the exit distance t2</li><li>The ray misses the sphere</li><li>The sphere is entirely behind the ray</li><li>The direction vector was not normalised</li></ul>
+  <div class="explain">Entry behind the origin and exit ahead of it means the origin is inside. The function returns <code>t2</code>. A miss is a negative discriminant; a sphere fully behind gives two negative roots and returns −1.</div>
+</div>
+<div class="quiz-q" data-correct="2">
+  <p class="prompt">You have 20 shield and 100 hull, and a 30-damage hit lands (no Jedi invulnerability). What happens in <code>_damagePlayer</code>?</p>
+  <ul class="choices"><li>Shield goes to −10, hull unchanged</li><li>Hull drops by 30, shield unchanged</li><li>Shield drops to 0, hull drops by 10, and shield regeneration pauses for 3.6 s</li><li>The hit is ignored because shields were up</li></ul>
+  <div class="explain">The shield absorbs <code>min(shield, amount)</code> = 20; the leftover 10 goes to the hull. Every hit also sets <code>shieldRegenDelay = 3.6</code>, so the shield only starts recharging after 3.6 s without being hit.</div>
+</div>
+<div class="quiz-q" data-correct="1">
+  <p class="prompt">Why are all enemy bolts drawn with one <code>InstancedMesh</code> instead of one <code>Mesh</code> per bolt?</p>
+  <ul class="choices"><li>InstancedMesh does collision detection on the GPU</li><li>All bolts are drawn in a single draw call, and no Three.js objects are created or removed while bolts are fired</li><li>Because InstancedMesh supports more than 256 objects automatically</li><li>To make bolts glow</li></ul>
+  <div class="explain">An InstancedMesh draws many copies of one geometry with per-instance matrices in one draw call. Bolts are plain records; <code>_syncLaserInstances</code> writes their matrices into fixed slots. It is a pool: capacity is fixed at <code>ENEMY_LASER_CAPACITY</code> (256), and shots beyond that are dropped. Collision stays on the CPU.</div>
+</div>
+<div class="quiz-q" data-correct="3">
+  <p class="prompt">You fire a torpedo with lock progress at 0.4. What does it do?</p>
+  <ul class="choices"><li>Homes on the locked target at 195 units/s</li><li>Homes on the nearest enemy</li><li>Doesn't fire until the lock reaches 1.0</li><li>Flies straight ahead at its launch speed of 175 units/s</li></ul>
+  <div class="explain"><code>fireTorpedo</code> only sets <code>target</code> when <code>lockProgress &gt;= 0.6</code>. Without a target, <code>_updateTorpedoes</code> skips the homing block, which is also where the speed is set to 195, so the torpedo keeps its launch velocity of 175.</div>
+</div>
+<div class="quiz-q" data-correct="2">
+  <p class="prompt">What is odd about the <code>if (!remove &amp;&amp; l.isPlayer)</code> branch in <code>_updateLasers</code>?</p>
+  <ul class="choices"><li>It runs every frame for every enemy bolt</li><li>It tests player bolts against asteroids twice</li><li>It is dead code: the X-Wing now uses hitscan beams, so no laser record is ever created with <code>isPlayer: true</code></li><li>It makes player bolts tunnel</li></ul>
+  <div class="explain">The only place that pushes into <code>this.lasers</code> is <code>_fireEnemyLaser</code>, which sets <code>isPlayer: false</code>. The branch is a leftover from the old bolt-firing X-Wing and can never run.</div>
+</div>
+</section>
+<section class="quiz" id="quiz-08-procedural-models" data-lesson="08-procedural-models"><h2 id="procedural-models-lesson">Procedural Models <a class="small" href="08-procedural-models.html">(lesson)</a></h2><div class="quiz-score" aria-live="polite"></div><div class="quiz-q" data-correct="2">
+  <p class="prompt">Where do the X-Wing's 3D shapes come from?</p>
+  <ul class="choices">
+    <li>A <code>.glb</code> file loaded with <code>GLTFLoader</code></li>
+    <li>An OBJ file in <code>assets/models/</code></li>
+    <li>JavaScript in <code>src/models.js</code> that combines primitives such as boxes, cylinders and extruded shapes</li>
+    <li>A texture atlas that is projected onto a sphere</li>
+  </ul>
+  <div class="explain">There are no model files in the project. <code>createXWing</code> builds the ship from <code>BoxGeometry</code>, <code>CylinderGeometry</code>, <code>ExtrudeGeometry</code> and friends. That is procedural modelling. glTF is the usual alternative, but this game doesn't use it.</div>
+</div>
+
+<div class="quiz-q" data-correct="0">
+  <p class="prompt">Each S-foil wing is built inside its own <code>Group</code> placed at the wing root. Why?</p>
+  <ul class="choices">
+    <li>So rotating that group swings the blade, engine, cannon and flame around the hinge, like a door</li>
+    <li>Because Three.js cannot rotate a <code>Mesh</code>, only a <code>Group</code></li>
+    <li>To give each wing its own material</li>
+    <li>So the wing is drawn before the fuselage</li>
+  </ul>
+  <div class="explain">A group's position is the point its children rotate around. A group at the hinge is a <em>pivot</em>. Meshes can be rotated too, but only around their own centre, which would spin the wing like a propeller.</div>
+</div>
+
+<div class="quiz-q" data-correct="3">
+  <p class="prompt">What does <code>mergeStaticMeshes</code> do to the X-Wing?</p>
+  <ul class="choices">
+    <li>It removes hidden triangles to lower the polygon count</li>
+    <li>It merges all parts, including the wings, into a single mesh</li>
+    <li>It converts the ship into an <code>InstancedMesh</code></li>
+    <li>It copies opaque, static parts that share a material into one geometry per material, cutting draw calls from 107 to 42</li>
+  </ul>
+  <div class="explain">Parts are bucketed by material, their transforms baked into the vertices, and each bucket concatenated. Wing pivots are flagged <code>mergeBoundary</code> and merged on their own so they can still move. Transparent parts stay separate.</div>
+</div>
+
+<div class="quiz-q" data-correct="1">
+  <p class="prompt">Why must the game never call <code>geometry.dispose()</code> on a destroyed TIE fighter's meshes?</p>
+  <ul class="choices">
+    <li>Because disposing is slow and would cause a frame hitch</li>
+    <li>Because all TIEs of that variant share one cached template geometry and material, so disposing would break every other TIE and future spawns</li>
+    <li>Because TIE meshes are instanced and cannot be disposed</li>
+    <li>Because the garbage collector already frees GPU memory automatically</li>
+  </ul>
+  <div class="explain"><code>createTieShip</code> stores merged geometry + material per variant in <code>_tieTemplates</code> and gives each ship new <code>Mesh</code> objects that point at the same data. Remove the ship from the scene and that's it. (And no, the garbage collector does not free GPU memory.)</div>
+</div>
+
+<div class="quiz-q" data-correct="2">
+  <p class="prompt">The hull texture is drawn with a custom <code>rand()</code> (seed 4219, multiply by 16807) instead of <code>Math.random()</code>. What does that give?</p>
+  <ul class="choices">
+    <li>Faster drawing on the canvas</li>
+    <li>Higher-quality randomness</li>
+    <li>The same panel pattern on every page load, so the ship always looks identical</li>
+    <li>A texture that tiles seamlessly</li>
+  </ul>
+  <div class="explain">A seeded pseudo-random generator always produces the same sequence from the same seed. The pattern looks random but is repeatable, which is handy for art that shouldn't change between sessions.</div>
+</div>
+
+<div class="quiz-q" data-correct="0">
+  <p class="prompt">You add <code>nose.material = redMaterial;</code> as the very last line of <code>createXWing</code> (after the merge). What happens in the game?</p>
+  <ul class="choices">
+    <li>Nothing visible: <code>nose</code> was merged and removed from the scene, so you changed a mesh no one draws</li>
+    <li>The nose turns red</li>
+    <li>The whole ship turns red because materials are shared</li>
+    <li>Three.js throws an error</li>
+  </ul>
+  <div class="explain">After <code>mergeStaticMeshes(root)</code> the original part meshes are removed. Their triangles live on in the merged per-material meshes. Changes to parts must happen before the merge, or the part must be excluded (<code>noMerge</code>, <code>mergeBoundary</code>, transparent).</div>
+</div>
+
+<div class="quiz-q" data-correct="3">
+  <p class="prompt">Why does the X-Wing's boost <code>PointLight</code> stay in the scene with intensity 0 instead of being added only while boosting?</p>
+  <ul class="choices">
+    <li>Because adding lights is not allowed after the first render</li>
+    <li>Because a light with intensity 0 is free to render</li>
+    <li>To keep the scene graph sorted</li>
+    <li>Because Three.js compiles the number of lights into every lit shader; changing it would force all lit materials to recompile and stutter</li>
+  </ul>
+  <div class="explain">Constant light count = no recompiles. The light just gets <code>intensity = 8</code> while boosted. On medium/low quality tiers it isn't created at all.</div>
+</div>
+</section>
+<section class="quiz" id="quiz-09-environment-and-sky" data-lesson="09-environment-and-sky"><h2 id="environment-sky-lesson">Environment &amp; Sky <a class="small" href="09-environment-and-sky.html">(lesson)</a></h2><div class="quiz-score" aria-live="polite"></div><div class="quiz-q" data-correct="1">
+  <p class="prompt">Every frame the game copies the camera's <em>position</em> (not its rotation) into <code>env.deepSpaceGroup</code> and <code>env.stars</code>. Why?</p>
+  <ul class="choices">
+    <li>So the sky rotates with the ship and the horizon stays level</li>
+    <li>So you can never get closer to the sky: it shows no parallax and looks infinitely far away, while turning still moves the stars across the screen</li>
+    <li>Because Three.js cannot render objects farther than 9000 units</li>
+    <li>To keep the asteroids centred on the player</li>
+  </ul>
+  <div class="explain">Following the position removes parallax. Copying the rotation as well would glue the sky to the screen and you would lose all sense of turning. The asteroids are real world objects and deliberately do <em>not</em> follow.</div>
+</div>
+
+<div class="quiz-q" data-correct="3">
+  <p class="prompt">In the dome shader, <code>az = atan(dir.x, -dir.z)</code>. What is azimuth 0, and where does it land in the equirectangular texture?</p>
+  <ul class="choices">
+    <li>Straight up; at v = 1</li>
+    <li>Looking down +X; at u = 0</li>
+    <li>Looking down +Z (behind); at u = 0.5</li>
+    <li>Looking down −Z (the game's forward); at u = 0.5, the middle of the image</li>
+  </ul>
+  <div class="explain">With <code>-dir.z</code>, a direction of (0, 0, −1) gives atan(0, 1) = 0. Then <code>u = fract(0.5 + az / 2π)</code> = 0.5. Behind you (±π) maps to the left and right edges, where the texture wraps.</div>
+</div>
+
+<div class="quiz-q" data-correct="0">
+  <p class="prompt">Why were the nebula and cloud noise moved from live shader code into the PNGs in <code>assets/sky/</code>?</p>
+  <ul class="choices">
+    <li>The noise depends only on direction, never on time, so it can be computed once offline. This cut start-up shader compile from 3.45 s to 1.11 s and removed per-pixel noise work</li>
+    <li>PNG noise looks sharper than shader noise</li>
+    <li>WebGL2 does not support noise functions</li>
+    <li>So that each sector can have its own noise pattern</li>
+  </ul>
+  <div class="explain">Big FBM shaders are slow to compile and expensive per pixel. Since the result never changes, <code>tools/bake-sky-noise.html</code> renders it once, and the game just samples a texture. Sector colours are still applied live through uniforms.</div>
+</div>
+
+<div class="quiz-q" data-correct="2">
+  <p class="prompt">A 1344 × 756 backdrop with mipmaps takes about 5.4 MB of GPU memory. What does the game do to keep this in check?</p>
+  <ul class="choices">
+    <li>It compresses textures to JPEG on the GPU</li>
+    <li>It loads all 18 backdrops at start-up so it never has to load again</li>
+    <li>It keeps only the current and the queued-next backdrop on the GPU, calls <code>dispose()</code> on the others, and keeps at most 4 decoded images in an LRU cache in RAM</li>
+    <li>It halves the resolution of every backdrop</li>
+  </ul>
+  <div class="explain"><code>trimBackdropGpu</code> frees GPU copies of everything but the current and queued textures (instead of ~97 MB for all 18), and evicts the least recently used decoded images beyond <code>MAX_DECODED_BACKDROPS = 4</code>.</div>
+</div>
+
+<div class="quiz-q" data-correct="1">
+  <p class="prompt">What problem does <code>const token = ++activeLoadToken;</code> in <code>applyTheme</code> solve?</p>
+  <ul class="choices">
+    <li>It counts how many sectors the player has visited, for the score</li>
+    <li>A slow download from an earlier sector switch could finish late and overwrite the newer sector's backdrop. Only the latest request's result is applied</li>
+    <li>It prevents two textures from being uploaded in the same frame</li>
+    <li>It limits how many backdrops can be downloading at once</li>
+  </ul>
+  <div class="explain">Async results can arrive out of order. Each call takes a fresh token, and the <code>.then</code> callback checks <code>token !== activeLoadToken</code> and bails out if a newer switch happened meanwhile.</div>
+</div>
+
+<div class="quiz-q" data-correct="3">
+  <p class="prompt">The 42 asteroids are drawn with 4 <code>InstancedMesh</code>es. How does the game hide one destroyed asteroid?</p>
+  <ul class="choices">
+    <li>It sets <code>instancedMesh.visible = false</code></li>
+    <li>It removes the instance and rebuilds the InstancedMesh</li>
+    <li>It moves the asteroid behind the camera</li>
+    <li>The game sets the proxy's <code>visible = false</code>, and <code>syncAsteroids</code> then writes a zero-scale matrix for that instance</li>
+  </ul>
+  <div class="explain">Instances have no visibility flag of their own; <code>visible</code> on the InstancedMesh would hide all of them. A matrix that scales to zero turns that one instance into nothing. Game code keeps using the familiar <code>ast.mesh.visible</code> on the proxy.</div>
+</div>
+
+<div class="quiz-q" data-correct="2">
+  <p class="prompt">Why does the game call <code>prepareQueuedBackdrop()</code> when the post-wave hyperspace sequence begins?</p>
+  <ul class="choices">
+    <li>To download the image for the first time</li>
+    <li>To pick which sector comes next</li>
+    <li>To upload the already-decoded next backdrop to the GPU (<code>renderer.initTexture</code>) at a calm moment, so the actual sector swap mid-warp doesn't stall a frame</li>
+    <li>To fade the sky to black</li>
+  </ul>
+  <div class="explain">The next sector was chosen and downloaded one sector ahead. What remains is the GPU upload, which can cause a hitch, so it's done when there's no combat. Fading is <code>setWarpFade</code>'s job.</div>
+</div>
+</section>
+<section class="quiz" id="quiz-10-visual-effects" data-lesson="10-visual-effects"><h2 id="visual-effects-lesson">Visual Effects <a class="small" href="10-visual-effects.html">(lesson)</a></h2><div class="quiz-score" aria-live="polite"></div><div class="quiz-q" data-correct="2">
+  <p class="prompt">How does <code>BillboardBatch</code> draw hundreds of particles cheaply?</p>
+  <ul class="choices">
+    <li>One <code>THREE.Sprite</code> per particle, recycled from a pool</li>
+    <li>A <code>THREE.Points</code> object with one vertex per particle</li>
+    <li>One quad drawn with instancing: per-particle position, size, colour and rotation live in instanced attributes, so the whole batch is one draw call</li>
+    <li>It renders particles into a texture once and reuses it</li>
+  </ul>
+  <div class="explain"><code>InstancedBufferGeometry</code> + <code>InstancedBufferAttribute</code>s (<code>iPos</code>, <code>iSize</code>, <code>iColor</code>, <code>iRot</code>): one draw call per batch, about 9 for all combat VFX.</div>
+</div>
+
+<div class="quiz-q" data-correct="0">
+  <p class="prompt">In <code>update()</code>, after <code>this._kill(i)</code> the loop does <code>continue</code> <em>without</em> <code>i++</code>. Why?</p>
+  <ul class="choices">
+    <li>Swap-remove moved the last live particle into slot <code>i</code>, and that particle still needs updating this frame</li>
+    <li>To retry killing the same particle in case it failed</li>
+    <li>Because <code>count</code> already went up by one</li>
+    <li>It's a bug: one particle per kill is skipped</li>
+  </ul>
+  <div class="explain">Swap-remove fills the hole with the last element. Incrementing <code>i</code> would skip that moved particle for one frame. Not incrementing is the correct pattern when deleting from a packed array while iterating.</div>
+</div>
+
+<div class="quiz-q" data-correct="3">
+  <p class="prompt">Before the fix, the streak shader used <code>side = vec2(-d.y, d.x)</code> and no streak spark was ever visible. What was the cause?</p>
+  <ul class="choices">
+    <li>The streaks were stretched to zero length</li>
+    <li>The streak batch was never added to the scene</li>
+    <li>The colour ramp made them black</li>
+    <li>The (side, d) basis was a mirror (determinant −1), which flipped every triangle's winding to clockwise, so back-face culling discarded them</li>
+  </ul>
+  <div class="explain">A rotation keeps counter-clockwise triangles counter-clockwise; a mirror flips them. Default <code>FrontSide</code> materials cull back faces. <code>vec2(d.y, -d.x)</code> makes the basis a rotation (det +1).</div>
+</div>
+
+<div class="quiz-q" data-correct="1">
+  <p class="prompt">Fire puffs use <code>blendSrc = One</code>, <code>blendDst = OneMinusSrcAlpha</code> and output <code>(rgb·a, a·occlusion)</code>. What happens with <code>occlusion = 0</code> and with <code>occlusion = 1</code>?</p>
+  <ul class="choices">
+    <li>0 = invisible, 1 = fully opaque white</li>
+    <li>0 = pure additive glow, 1 = ordinary alpha blending; values between glow <em>and</em> hide part of the background</li>
+    <li>0 = normal blending, 1 = additive</li>
+    <li>It only changes the particle's size</li>
+  </ul>
+  <div class="explain">result = rgb·a + dst·(1 − a·occlusion). With 0 the background is untouched (additive). With 1 it becomes classic alpha blending (smoke uses that). The fireball's 0.55 keeps fire visible over bright atmospheric skies.</div>
+</div>
+
+<div class="quiz-q" data-correct="2">
+  <p class="prompt">Why does the game use a fixed <code>LightPool</code> instead of creating a <code>PointLight</code> per explosion?</p>
+  <ul class="choices">
+    <li>Point lights are not supported by <code>MeshStandardMaterial</code></li>
+    <li>To limit the explosion's brightness</li>
+    <li>Three.js compiles the light count into every lit shader, so adding or removing lights forces all lit materials to recompile: a stutter on every explosion</li>
+    <li>Because lights cannot be moved after creation</li>
+  </ul>
+  <div class="explain">Lights are created once with intensity 0 and reused (the dimmest can be stolen), so the count never changes. The original game did create a light per explosion. On LOW the pool is empty.</div>
+</div>
+
+<div class="quiz-q" data-correct="0">
+  <p class="prompt">How does an explosion make its smoke appear 0.1–0.28 s after the flash, without any timer?</p>
+  <ul class="choices">
+    <li>The smoke particle is spawned immediately with a negative age (<code>age = -delay</code>); while the age is negative it has size 0 and alpha 0</li>
+    <li>With <code>setTimeout</code> for each smoke puff</li>
+    <li>The smoke batch is updated only every few frames</li>
+    <li>Smoke is spawned by the fireball particles when they die</li>
+  </ul>
+  <div class="explain"><code>spawn(..., delay)</code> stores <code>this.age[i] = -delay</code>. The particle ages normally and becomes visible at age 0. Secondary detonations of big ships use the same trick.</div>
+</div>
+
+<div class="quiz-q" data-correct="3">
+  <p class="prompt">In the shield bubble shader, what does <code>pow(1.0 - facing, 2.2)</code> (with <code>facing = |dot(normal, viewDir)|</code>) produce?</p>
+  <ul class="choices">
+    <li>A bright spot at the impact point</li>
+    <li>The expanding ripple ring</li>
+    <li>A uniform glow over the whole bubble</li>
+    <li>A fresnel rim: dark where the bubble faces the camera, bright at its silhouette edges</li>
+  </ul>
+  <div class="explain">Where the surface faces you, <code>facing</code> ≈ 1, so the rim term ≈ 0; at grazing angles it approaches 1. The impact spot and ripple come from the angle to <code>uHitDir[i]</code> instead.</div>
+</div>
+</section>
+<section class="quiz" id="quiz-11-hud-and-cockpit" data-lesson="11-hud-and-cockpit"><h2 id="hud-cockpit-lesson">HUD &amp; Cockpit <a class="small" href="11-hud-and-cockpit.html">(lesson)</a></h2><div class="quiz-score" aria-live="polite"></div><div class="quiz-q" data-correct="2">
+  <p class="prompt">Why do the SHIELDS / HULL / LASERS bars change <code>transform: scaleX()</code> instead of <code>width</code>?</p>
+  <ul class="choices"><li><code>width</code> doesn't accept percentages on <code>div</code> elements</li><li><code>scaleX</code> makes the bars look sharper on high-DPI screens</li><li>A transform on a layered element is handled by the compositor, so the browser skips layout and paint</li><li>Transforms are the only property CSS transitions can animate</li></ul>
+  <div class="explain">Changing <code>width</code> changes geometry, so the browser re-runs layout (for the whole HUD, in the original code) and paint. <code>transform</code> on an element with its own layer (<code>will-change: transform</code>) only needs compositing. Width does accept percentages, and transitions can animate width too, just more expensively.</div>
+</div>
+<div class="quiz-q" data-correct="0">
+  <p class="prompt">After <code>v.copy(enemy.mesh.position).project(camera)</code>, the HUD checks <code>v.z &gt; 1</code>. What does that mean, and what else does the code do about it?</p>
+  <ul class="choices"><li>The enemy is behind the camera; its x/y come out mirrored, so the code flips <code>sx</code>/<code>sy</code> before placing an edge arrow</li><li>The enemy is too far away to see, so the code hides it from the radar</li><li>The enemy is above the ship, so the code draws the bracket at the top of the screen</li><li>The projection failed, so the code retries next frame</li></ul>
+  <div class="explain">In NDC, visible depth is −1..1. A point behind a perspective camera gets z &gt; 1 and, because the perspective divide is by a negative number, its x and y are mirrored. <code>sx = w - sx; sy = h - sy</code> undoes that so the off-screen arrow points the right way.</div>
+</div>
+<div class="quiz-q" data-correct="3">
+  <p class="prompt">Why does <code>_animate</code> fill <code>this._hudState</code> instead of calling <code>hud.update(dt, { score: this.score, … })</code>?</p>
+  <ul class="choices"><li>Object literals can't hold more than 16 properties</li><li>So the HUD can modify game values through the shared object</li><li>Because <code>hud.update</code> is called from a Web Worker</li><li>A new 30-property object every frame would create garbage for the garbage collector; reusing one object creates none</li></ul>
+  <div class="explain">Allocating a fresh object 60 times a second is harmless at first but eventually triggers garbage-collection pauses. Reusing one object avoids that. The HUD only reads the state; it never writes game values back.</div>
+</div>
+<div class="quiz-q" data-correct="1">
+  <p class="prompt">What does <code>HudManager.prewarm()</code> do, and why?</p>
+  <ul class="choices"><li>It preloads the HUD's fonts from a CDN so text appears faster</li><li>It shows the whole HUD at opacity 0.01 under the menu (inert), so first layout, raster and CSS-effect setup happen before LAUNCH, and revealing the HUD is just an opacity change</li><li>It renders the HUD into a WebGL texture once</li><li>It runs <code>hud.update</code> 600 times to fill the caches</li></ul>
+  <div class="explain">The first appearance of the HUD used to stall the LAUNCH click by about half a second. Painting it invisibly in advance moves that one-time cost into the idle menu. Opacity 0.01 (not 0) ensures the browser really paints it; <code>inert</code> keeps it from taking clicks.</div>
+</div>
+<div class="quiz-q" data-correct="2">
+  <p class="prompt">How does the radar turn an enemy's world position into a blip that is "ahead" when the enemy is in front of your nose?</p>
+  <ul class="choices"><li>It projects the position with the camera and uses screen x/y</li><li>It uses the world x and z directly, so north is always up</li><li>It subtracts the ship's position and applies the inverse of the ship's quaternion, then draws local x to the right and local z downwards (forward, −z, ends up at the top)</li><li>It measures the angle with <code>Math.atan2</code> and ignores distance</li></ul>
+  <div class="explain">The inverse quaternion "un-rotates" the offset into ship space. Since the ship's forward axis is −z and the radar draws +z downwards, things in front appear at the top. Distance is kept (scaled by <code>range = 520</code> and clamped to 0.9 of the radius).</div>
+</div>
+<div class="quiz-q" data-correct="1">
+  <p class="prompt">Which statement about <code>CockpitOverlay</code> is true?</p>
+  <ul class="choices"><li>It is a 3D cockpit mesh attached to the camera</li><li>It is static SVG built from template-string helpers; only four needles are updated (about 12 times a second) and blinking lamps are CSS <code>steps()</code> animations</li><li>It redraws the entire dashboard SVG every frame from game state</li><li>Its lamps and screens show real game data such as hyperdrive status</li></ul>
+  <div class="explain">The dashboard is generated once by functions like <code>gaugeMarkup</code>, <code>crt</code> and <code>lamp</code>. Per frame (when visible) it at most rotates the needles via SVG <code>transform</code> attributes (12 Hz, dirty-checked) and jolts the layer on hits. The lamps and CRTs are decoration only.</div>
+</div>
+<div class="quiz-q" data-correct="0">
+  <p class="prompt">The lesson says target brackets are probably one frame late. Why?</p>
+  <ul class="choices"><li><code>project()</code> uses <code>camera.matrixWorldInverse</code>, which Three.js refreshes inside <code>renderer.render()</code>, and <code>hud.update</code> runs before the render call</li><li>The HUD runs at 30 Hz on every tier</li><li>DOM updates are always applied one frame after they are made</li><li>Enemy positions are updated after the HUD</li></ul>
+  <div class="explain"><code>_updateCamera</code> moves the camera, then <code>hud.update</code> projects with the camera's matrix from the previous render. Calling <code>this.camera.updateMatrixWorld()</code> before <code>hud.update</code> makes the projection use this frame's camera.</div>
+</div>
+</section>
+<section class="quiz" id="quiz-12-audio" data-lesson="12-audio"><h2 id="audio-lesson">Audio <a class="small" href="12-audio.html">(lesson)</a></h2><div class="quiz-score" aria-live="polite"></div><div class="quiz-q" data-correct="1">
+  <p class="prompt">Why does the game call <code>sound.prepare()</code> during the menu instead of creating the AudioContext on the LAUNCH click?</p>
+  <ul class="choices"><li>Because the autoplay policy forbids creating an AudioContext inside a click handler</li><li>Opening the audio device can take 100 ms–1.5 s on Windows; doing it early (suspended) means the click only has to call <code>resume()</code></li><li>So the music can start playing in the menu without a click</li><li>Because <code>prepare()</code> decodes all sound effects into files</li></ul>
+  <div class="explain">Creating a context needs no gesture, it just starts <code>'suspended'</code>. The slow part (device open) happens during the idle menu; the LAUNCH click resumes it, which the autoplay policy allows inside a user gesture. Music still waits for the click.</div>
+</div>
+<div class="quiz-q" data-correct="3">
+  <p class="prompt">Why do the effects fade to <code>0.001</code> instead of <code>0</code>?</p>
+  <ul class="choices"><li>0 would mute the master bus too</li><li>The compressor needs a non-zero signal</li><li>Gain nodes don't accept 0</li><li><code>exponentialRampToValueAtTime</code> can't target 0 (an exponential curve never reaches it, and the API rejects it); 0.001 is −60 dB, effectively silent</li></ul>
+  <div class="explain">Exponential ramps are defined by ratios, so 0 is impossible. Gain nodes accept 0 just fine (mute uses <code>setTargetAtTime</code> to 0, which is allowed).</div>
+</div>
+<div class="quiz-q" data-correct="0">
+  <p class="prompt">In <code>playTieLaser</code>, what gives the sound its nasal, vowel-like "pew"?</p>
+  <ul class="choices"><li>A narrow (Q 5.4) band-pass filter whose centre frequency sweeps down along with the two detuned sawtooth oscillators</li><li>A sine oscillator with a long attack</li><li>The convolution reverb</li><li>Playing the explosion sample at double speed</li></ul>
+  <div class="explain">Sawtooths are bright and buzzy; the resonant band-pass picks out a moving band of their harmonics, like a mouth shaping a vowel. The spring bus adds a metallic tail, not the core sound.</div>
+</div>
+<div class="quiz-q" data-correct="2">
+  <p class="prompt">Why was the original explosion sound replaced?</p>
+  <ul class="choices"><li>It used too much CPU</li><li>It was copyrighted</li><li>Its pitched sine "kick" (78 → 30 Hz) and smooth percussive decays made blasts sound like a drum</li><li>Browsers stopped supporting OfflineAudioContext</li></ul>
+  <div class="explain">A pitched, cleanly decaying thump is literally a kick drum. The replacement used only noise layers with a turbulent (randomly churning) envelope, and the final version plays one of those rendered variants from <code>assets/audio/explosion.wav</code>.</div>
+</div>
+<div class="quiz-q" data-correct="1">
+  <p class="prompt">How does <code>playExplosion</code> make a distant blast on your left sound distant and on the left?</p>
+  <ul class="choices"><li>It plays a different WAV file for each distance</li><li>Gain ÷ (1 + distance/320), a low-pass whose cutoff falls with distance, and a StereoPannerNode with the pan computed in <code>_playExplosionAt</code> from the camera's right vector</li><li>It delays the sound by distance ÷ speed of sound</li><li>It uses a PannerNode with HRTF</li></ul>
+  <div class="explain">Quieter + duller with distance, and panned by the sine of the angle to the side (dot product with the camera's right axis, scaled by 0.85). There's no delay and no 3D PannerNode.</div>
+</div>
+<div class="quiz-q" data-correct="3">
+  <p class="prompt">Why does <code>updateEngine</code> return early when the new frequency and gain are almost the same as last time?</p>
+  <ul class="choices"><li>To keep the engine silent while cruising</li><li>Because <code>setTargetAtTime</code> may only be called once per second</li><li>To save battery by stopping the oscillators</li><li>Each call schedules automation events on the audio thread; scheduling 3 events every frame for no change was wasted work</li></ul>
+  <div class="explain">The engine is called every frame. Scheduling only when the target moves (or every 0.5 s) gives the same sound with far fewer automation events; <code>setTargetAtTime</code> glides smoothly in between.</div>
+</div>
+<div class="quiz-q" data-correct="0">
+  <p class="prompt">Why is the music an <code>HTMLAudioElement</code> rather than a decoded AudioBuffer?</p>
+  <ul class="choices"><li>A minutes-long MP3 decoded into a buffer would use tens of MB and stall while decoding; the element streams and decodes progressively</li><li>AudioBuffers can't loop</li><li>Web Audio can't play MP3</li><li>So the compressor processes the music</li></ul>
+  <div class="explain">Buffers are ideal for short, repeated sounds (the explosion). For long music, streaming is better. The trade-off is that the element bypasses the Web Audio graph (no compressor, separate mute).</div>
+</div>
+</section>
+<section class="quiz" id="quiz-13-game-flow-and-levels" data-lesson="13-game-flow-and-levels"><h2 id="game-flow-levels-lesson">Game Flow &amp; Levels <a class="small" href="13-game-flow-and-levels.html">(lesson)</a></h2><div class="quiz-score" aria-live="polite"></div><div class="quiz-q" data-correct="2">
+  <p class="prompt">Your hull reaches 0. What is the value of <code>this.mode</code> during the next half second?</p>
+  <ul class="choices"><li><code>'gameover'</code></li><li><code>'paused'</code></li><li><code>'dying'</code></li><li>It stays <code>'playing'</code> until the overlay appears</li></ul>
+  <div class="explain"><code>_beginPlayerDeath</code> sets <code>mode = 'dying'</code> and <code>_deathTimer = 0.5</code>. Only when that timer runs out does <code>_animate</code> call <code>_gameOver()</code>, which switches to <code>'gameover'</code> and shows the overlay.</div>
+</div>
+<div class="quiz-q" data-correct="0">
+  <p class="prompt">Why does <code>resume()</code> set <code>this._lastTime = performance.now()</code>?</p>
+  <ul class="choices"><li>While paused, <code>_animate</code> returns early without updating <code>_lastTime</code>, so the first frame after resuming would otherwise compute a huge delta time</li><li>To restart the music from the beginning</li><li>To reset the wave timer</li><li>Because <code>requestAnimationFrame</code> stops while paused</li></ul>
+  <div class="explain">The paused branch of <code>_animate</code> returns before the line that updates <code>_lastTime</code>. Resetting it on resume makes the next <code>dt</code> a normal frame. (The <code>Math.min(0.05, …)</code> clamp is a second safety net.) <code>requestAnimationFrame</code> keeps running while paused.</div>
+</div>
+<div class="quiz-q" data-correct="3">
+  <p class="prompt">After you press CONTINUE, why can't a nearby TIE kill you instantly?</p>
+  <ul class="choices"><li>All enemies are deleted and the wave restarts</li><li>The game switches to <code>'paused'</code> for 2.5 s</li><li>Enemy damage is halved for the rest of the wave</li><li>A 2.5 s <code>continueGraceTimer</code> makes <code>_damagePlayer</code> ignore hits, enemy fire is cleared, and TIEs within 75 units are pushed out to 85</li></ul>
+  <div class="explain"><code>continueGame</code> keeps the remaining enemies but clears bolts and missiles, repositions close TIEs, and sets <code>continueGraceTimer = 2.5</code>; <code>_damagePlayer</code>'s guard returns early while it is above zero.</div>
+</div>
+<div class="quiz-q" data-correct="1">
+  <p class="prompt">At which point of the hyperspace warp does <code>_spawnWave(this.wave + 1)</code> normally run?</p>
+  <ul class="choices"><li>Immediately when the last enemy dies</li><li>At 86% progress, on the exit flash, with enemies starting small and scaling up</li><li>At 50% progress, together with the sector swap</li><li>After the warp ends, when <code>awaitingNextWave</code> counts down</li></ul>
+  <div class="explain">The sector is swapped at 0.5 (<code>_relocateSector</code>), but the new wave spawns at 0.86 so you "drop into" the fight. The <code>awaitingNextWave</code> branch is dead code: nothing ever sets it to <code>true</code>.</div>
+</div>
+<div class="quiz-q" data-correct="2">
+  <p class="prompt">What does the warp do if the next sector's background image isn't loaded yet?</p>
+  <ul class="choices"><li>It aborts the jump and stays in the old sector</li><li>It shows a loading screen</li><li>It pins <code>warpElapsed</code> at 70% of the duration, so you stay in the tunnel until the backdrop is ready</li><li>It spawns the next wave in front of a black sky</li></ul>
+  <div class="explain"><code>_updateHyperspace</code> checks <code>env.isCurrentBackdropReady()</code> once <code>warpElapsed</code> reaches <code>warpDuration * 0.70</code> and holds it there. The tunnel hides the wait, a classic way to mask loading.</div>
+</div>
+<div class="quiz-q" data-correct="0">
+  <p class="prompt">How are Jedi Blast charges earned?</p>
+  <ul class="choices"><li>One charge when you clear waves 5, 10, 15…, up to a maximum of 3</li><li>One charge per 10 kills</li><li>They drop as a fourth power-up type</li><li>You start every mission with 3</li></ul>
+  <div class="explain">The wave-clear check grants a charge when <code>this.wave % 5 === 0</code>, remembering <code>_lastJediGrantWave</code> so it pays out once, and only if <code>jediBlasts &lt; MAX_JEDI_BLASTS</code> (3). <code>startNewGame</code> sets charges to 0.</div>
+</div>
+<div class="quiz-q" data-correct="3">
+  <p class="prompt">Where is the high score stored, and when is it written?</p>
+  <ul class="choices"><li>In a cookie, only when you start a new mission</li><li>In a JSON file in <code>assets/</code></li><li>In memory only; it's lost on reload</li><li>In <code>localStorage</code>, written in <code>_gameOver</code> and also in <code>_destroyEnemy</code> whenever a kill beats the record</li></ul>
+  <div class="explain">The key is <code>HIGHSCORE_KEY = 'sw_rogue_starfighter_highscore'</code>. It's read once in the constructor and written in both places. Writing on every record kill works but is more often than needed.</div>
+</div>
+</section>
+<section class="quiz" id="quiz-14-performance" data-lesson="14-performance"><h2 id="performance-quality-lesson">Performance &amp; Quality <a class="small" href="14-performance.html">(lesson)</a></h2><div class="quiz-score" aria-live="polite"></div><div class="quiz-q" data-correct="2">
+  <p class="prompt">A frame's CPU work takes 12 ms and its GPU work takes 18 ms on a 60 Hz display. Roughly when is it shown, and what would help most?</p>
+  <ul class="choices"><li>After 30 ms (12 + 18); reduce draw calls</li><li>After 18 ms; nothing, that's within budget</li><li>At the 33.3 ms refresh, because 18 ms misses the 16.7 ms slot; the game is GPU-bound, so lowering the pixel ratio helps most</li><li>After 12 ms; the GPU works in the background</li></ul>
+  <div class="explain">CPU and GPU overlap, so frame time ≈ max(12, 18) = 18 ms, which misses the 16.7 ms vsync slot and is displayed at 33.3 ms. The GPU is the bottleneck, so fewer pixels (AdaptiveResolution) helps; cutting draw calls would mostly shrink the CPU side, which isn't the limit.</div>
+</div>
+<div class="quiz-q" data-correct="0">
+  <p class="prompt">Why does the game create all explosion PointLights at start-up and only change their intensity?</p>
+  <ul class="choices"><li>Three.js bakes the number of lights into lit shaders; adding or removing a light forces every lit material to recompile, causing hitches</li><li>Creating lights is forbidden after the first render</li><li>Lights with intensity 0 are free to render</li><li>So that explosions can share one colour</li></ul>
+  <div class="explain">Changing the light count invalidates the generated shaders of all lit materials. The original game did this per explosion (98 program links in a play session). A fixed pool (<code>LightPool</code>) keeps the count constant, so shaders compile exactly once.</div>
+</div>
+<div class="quiz-q" data-correct="3">
+  <p class="prompt">What does <code>renderer.compileAsync(scene, camera)</code> in <code>_prewarmShaders</code> achieve?</p>
+  <ul class="choices"><li>It makes the shaders run faster during play</li><li>It downloads shaders from a CDN</li><li>It merges all materials into one</li><li>It compiles the shader programs for every material in the scene (including hidden decoy ships 5000 units below) while the menu is showing, so the first Vader TIE or power-up doesn't stall a frame</li></ul>
+  <div class="explain">Compiled programs are cached by the renderer and reused. The decoys are removed afterwards. With parallel compile support, the menu keeps animating while the driver compiles.</div>
+</div>
+<div class="quiz-q" data-correct="1">
+  <p class="prompt">The original enemy-laser bug made bolts veer randomly. What was the cause?</p>
+  <ul class="choices"><li>Frame-rate dependent movement</li><li>Every bolt's velocity was the same shared scratch vector (<code>this._tmpVec</code>), so any later use of that vector changed all bolts in flight; the fix is <code>dir.clone()</code></li><li>The InstancedMesh had too small a capacity</li><li>Quaternions were not normalised</li></ul>
+  <div class="explain">Scratch vectors avoid garbage but must never be stored. Storing the shared object meant all bolts aliased one vector. Cloning gives each bolt its own.</div>
+</div>
+<div class="quiz-q" data-correct="2">
+  <p class="prompt">Why does <code>AdaptiveResolution</code> queue resolution changes in <code>pending</code> instead of applying them immediately?</p>
+  <ul class="choices"><li>Because <code>setPixelRatio</code> only works when paused</li><li>To wait until the player confirms the change</li><li>Resizing the drawing buffer reallocates GPU memory and can stall ~135 ms, so changes are applied at calm moments (pause, hyperspace) unless performance is severely bad</li><li>Because the pixel ratio can only be changed once per session</li></ul>
+  <div class="explain">Applying a downgrade mid-dogfight would cause exactly the kind of hitch the system is meant to prevent. Only sustained severe slowness (below ~33 FPS for 3 s) applies it immediately.</div>
+</div>
+<div class="quiz-q" data-correct="0">
+  <p class="prompt">Which pairing of technique and use case matches the game's code?</p>
+  <ul class="choices"><li>Instancing for enemy bolts, asteroids and particles (many copies of one shape); merging for the X-Wing's ~110 static parts (many shapes that move together)</li><li>Merging for particles; instancing for the X-Wing</li><li>Instancing for the HUD brackets; merging for the radar</li><li>Neither: the game reduces draw calls only by lowering resolution</li></ul>
+  <div class="explain"><code>InstancedMesh</code> and <code>BillboardBatch</code> draw many independent copies in one call; <code>mergeStaticMeshes</code> bakes rigid parts into one mesh per material (X-Wing: 107 → 42 draw calls).</div>
+</div>
+<div class="quiz-q" data-correct="3">
+  <p class="prompt">Average FPS barely changes, but the 95th-percentile frame time jumps from 17 ms to 90 ms. What kind of problem is this most likely?</p>
+  <ul class="choices"><li>The game became GPU-bound</li><li>Too many draw calls every frame</li><li>The pixel ratio is too high</li><li>Occasional hitches: one-off work like shader compiles, texture uploads or garbage-collection pauses</li></ul>
+  <div class="explain">Steady per-frame costs move the average. Rare, huge spikes move the tail (p95) and are felt as stutter. That's why the performance pass tracked shader links during play and the worst frame after LAUNCH, not just FPS.</div>
+</div>
+</section>
+<section class="quiz" id="quiz-15-world-simulator" data-lesson="15-world-simulator"><h2 id="world-simulator-builder-lesson">World Simulator &amp; Builder <a class="small" href="15-world-simulator.html">(lesson)</a></h2><div class="quiz-score" aria-live="polite"></div><div class="quiz-q" data-correct="1">
+  <p class="prompt">The mouse is at pixel (0, 0), the top-left corner of a full-window canvas. What are its NDC coordinates?</p>
+  <ul class="choices"><li>(0, 0)</li><li>(-1, +1)</li><li>(-1, -1)</li><li>(+1, -1)</li></ul>
+  <div class="explain"><code>_clientToNdc</code> computes x = 0/width·2 − 1 = −1 and y = −(0/height·2) + 1 = +1. NDC y points <em>up</em>, so the top edge is +1; forgetting the minus sign is the classic picking bug.</div>
+</div>
+<div class="quiz-q" data-correct="3">
+  <p class="prompt">Why doesn't the World Builder use <code>raycaster.intersectObjects()</code> on its layer meshes?</p>
+  <ul class="choices"><li>Raycasting doesn't work with ShaderMaterial</li><li>It would be too slow for 20 layers</li><li>Three.js can't raycast transparent objects</li><li>The curved sky shape only exists in the vertex shader; on the CPU each layer is a flat 1×1 plane, so triangle tests would miss. An angle test in the layer's frame is correct and cheaper</li></ul>
+  <div class="explain">Raycasting tests CPU-side geometry. <code>LAYER_VERT</code> bends the shared plane onto a sphere of radius ~7,000 on the GPU. Since layers surround the viewer, only the ray direction matters, so <code>_pickLayerAtEvent</code> compares azimuth/elevation with the layer's angular size.</div>
+</div>
+<div class="quiz-q" data-correct="0">
+  <p class="prompt">You drag a layer, then resize it with the mouse wheel, then press Ctrl+Z. What happens?</p>
+  <ul class="choices"><li>The layer returns to where it was before the drag, because the wheel resize never pushed its own undo snapshot</li><li>Only the resize is undone</li><li>Nothing: undo is disabled after a wheel event</li><li>The whole world is cleared</li></ul>
+  <div class="explain"><code>handleWheel</code> calls <code>_saveAutosave</code> but not <code>_pushUndo</code>. The last snapshot was pushed at the start of the drag, so undo restores the state from before the drag, losing both the move and the resize.</div>
+</div>
+<div class="quiz-q" data-correct="2">
+  <p class="prompt">What does the 300 ms debounce in <code>_saveAutosave</code> achieve?</p>
+  <ul class="choices"><li>It saves every 300 ms no matter what</li><li>It delays the first save after page load</li><li>A burst of edits (e.g. a drag firing dozens of times per second) produces a single localStorage write once edits pause for 300 ms</li><li>It limits undo history to 300 entries</li></ul>
+  <div class="explain">Each call clears the pending timer and starts a new one, so the write only happens after 300 ms of quiet. A <code>pagehide</code> listener flushes it immediately if the tab closes first.</div>
+</div>
+<div class="quiz-q" data-correct="1">
+  <p class="prompt">Why can the simulator scrub the warp effect with a slider while the game can't?</p>
+  <ul class="choices"><li>The simulator uses a different shader</li><li>The simulator separates advancing <code>progress</code> (<code>_updateWarp</code>) from drawing the state at a given progress (<code>_applyWarpVisuals</code>); the game does both inside <code>_updateHyperspace</code></li><li>The game's warp is a pre-recorded video</li><li>Scrubbing needs a fixed timestep, which only the simulator has</li></ul>
+  <div class="explain"><code>_scrubWarpProgress</code> just sets <code>ws.progress</code> and calls <code>_applyWarpVisuals(progress, 0.016)</code>. A "state at time t" function is what makes a timeline scrubbable.</div>
+</div>
+<div class="quiz-q" data-correct="3">
+  <p class="prompt">Which of these is evidence that duplicated code between <code>game.js</code> and <code>simulator.js</code> has drifted?</p>
+  <ul class="choices"><li>Both import <code>environment.js</code></li><li>Both call <code>requestAnimationFrame</code></li><li><code>_raySphereIntersect</code> is identical in both files</li><li>The simulator's chase camera still uses <code>lerp(target, dt * 24)</code>, while the game was fixed to frame-rate-independent <code>1 - Math.exp(-30 * dt)</code></li></ul>
+  <div class="explain">Sharing modules is good, and identical copies haven't drifted (yet). The camera is the drift: the fix landed in one copy only. Other drift: warp speed 420 vs 380, and slightly different enemy stats.</div>
+</div>
+<div class="quiz-q" data-correct="0">
+  <p class="prompt">You upload <code>my_planet.png</code>, place it as a layer, and reload the page. What does the autosaved layer show?</p>
+  <ul class="choices"><li>The Nebula Ribbon image: the autosave keeps the layer data but not the uploaded image, and <code>_createLayerFromData</code> falls back to <code>'pack:nebula_ribbon'</code></li><li>Your planet, restored from localStorage</li><li>Nothing: the layer is dropped</li><li>An error dialog</li></ul>
+  <div class="explain">Snapshots store <code>assetId: 'custom_1'</code>, but uploaded textures and blob URLs die with the page. The missing asset silently becomes the default Nebula Ribbon.</div>
+</div>
+</section>
+
+</div>
+<div class="complete-row"><button type="button" class="mark-complete" data-slug="quizzes">Mark this page complete</button></div>
+<nav class="pager"><a class="prev" href="exercises.html"><small>Previous</small>Exercises</a><a class="next" href="glossary.html"><small>Next</small>Glossary</a></nav>
+<footer class="foot">Built for the <em>star-wars-starfighter</em> codebase at commit <code>ea323e5</code>. Line numbers refer to that commit.</footer>
+</article>
+</main>
+</div>
+<script>(function () {
+  'use strict';
+  var PROGRESS_KEY = 'swsf-learn-progress-v1';
+  var THEME_KEY = 'swsf-learn-theme';
+  var root = document.documentElement;
+  // window.Academy (theme(), onTheme(), css()) is defined in <head> so inline page scripts can use it immediately
+  var themeListeners = window.Academy._listeners;
+
+  // ---------- theme ----------
+  function currentTheme() {
+    if (root.dataset.theme) return root.dataset.theme;
+    return window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  }
+  function setTheme(t) {
+    root.dataset.theme = t;
+    try { localStorage.setItem(THEME_KEY, t); } catch (e) {}
+    themeListeners.forEach(function (cb) { try { cb(t); } catch (e) {} });
+  }
+  document.querySelector('.theme-toggle').addEventListener('click', function () {
+    setTheme(currentTheme() === 'dark' ? 'light' : 'dark');
+  });
+  if (window.matchMedia) {
+    matchMedia('(prefers-color-scheme: dark)').addEventListener('change', function () {
+      if (!root.dataset.theme) themeListeners.forEach(function (cb) { cb(currentTheme()); });
+    });
+  }
+
+  // ---------- sidebar (small screens) ----------
+  var sbBtn = document.querySelector('.sb-toggle');
+  sbBtn.addEventListener('click', function () {
+    var open = document.body.classList.toggle('sb-open');
+    sbBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+  });
+  document.querySelector('.sidebar').addEventListener('click', function (e) {
+    if (e.target.closest('a')) document.body.classList.remove('sb-open');
+  });
+
+  // ---------- progress ----------
+  function loadProgress() {
+    try { return JSON.parse(localStorage.getItem(PROGRESS_KEY)) || {}; } catch (e) { return {}; }
+  }
+  function saveProgress(p) {
+    try { localStorage.setItem(PROGRESS_KEY, JSON.stringify(p)); } catch (e) {}
+    renderProgress();
+  }
+  function renderProgress() {
+    var p = loadProgress();
+    var n = 0;
+    Object.keys(p).forEach(function (k) { if (p[k]) n++; });
+    var pill = document.querySelector('.pp-n');
+    if (pill) pill.textContent = n;
+    document.querySelectorAll('.sidebar a[data-slug]').forEach(function (a) {
+      a.classList.toggle('done', !!p[a.dataset.slug]);
+    });
+    document.querySelectorAll('input[data-progress]').forEach(function (cb) {
+      cb.checked = !!p[cb.dataset.progress];
+      var card = cb.closest('.lesson-card');
+      if (card) card.classList.toggle('done', cb.checked);
+    });
+    document.querySelectorAll('.mark-complete').forEach(function (b) {
+      var done = !!p[b.dataset.slug];
+      b.classList.toggle('done', done);
+      b.textContent = done ? '✓ Completed (click to undo)' : 'Mark this page complete';
+    });
+  }
+  document.addEventListener('change', function (e) {
+    var cb = e.target.closest('input[data-progress]');
+    if (!cb) return;
+    var p = loadProgress();
+    p[cb.dataset.progress] = cb.checked;
+    saveProgress(p);
+  });
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest('.mark-complete');
+    if (!b) return;
+    var p = loadProgress();
+    p[b.dataset.slug] = !p[b.dataset.slug];
+    saveProgress(p);
+  });
+  var resetBtn = document.getElementById('reset-progress');
+  if (resetBtn) resetBtn.addEventListener('click', function () {
+    if (confirm('Clear all progress ticks?')) saveProgress({});
+  });
+  renderProgress();
+
+  // ---------- copy buttons ----------
+  document.addEventListener('click', function (e) {
+    var btn = e.target.closest('.copy');
+    if (!btn) return;
+    var fig = btn.closest('.codeblock');
+    var text = Array.prototype.map.call(fig.querySelectorAll('.line:not(.more) .src'), function (s) { return s.textContent; }).join('\n');
+    var done = function () { btn.textContent = 'Copied'; setTimeout(function () { btn.textContent = 'Copy'; }, 1200); };
+    if (navigator.clipboard) navigator.clipboard.writeText(text).then(done, function () {});
+    else { var ta = document.createElement('textarea'); ta.value = text; document.body.appendChild(ta); ta.select(); document.execCommand('copy'); ta.remove(); done(); }
+  });
+
+  // ---------- line badges: hover/click highlights the referenced line ----------
+  function linesFor(el) {
+    return document.querySelectorAll('.codeblock .line[data-file="' + el.dataset.file + '"][data-n="' + el.dataset.n + '"]');
+  }
+  document.addEventListener('mouseover', function (e) {
+    var b = e.target.closest('.lnref, a.ref');
+    if (b) linesFor(b).forEach(function (l) { l.classList.add('flash'); });
+  });
+  document.addEventListener('mouseout', function (e) {
+    var b = e.target.closest('.lnref, a.ref');
+    if (b) linesFor(b).forEach(function (l) { l.classList.remove('flash'); });
+  });
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest('.lnref');
+    if (!b) return;
+    var l = linesFor(b)[0];
+    if (l) l.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  });
+
+  // ---------- quizzes ----------
+  document.querySelectorAll('.quiz-q').forEach(function (q, qi) {
+    var correct = parseInt(q.dataset.correct, 10);
+    var items = q.querySelectorAll('.choices > li');
+    items.forEach(function (li, i) {
+      var btn = document.createElement('button');
+      btn.type = 'button';
+      btn.innerHTML = '<b>' + String.fromCharCode(65 + i) + '.</b> ' + li.innerHTML;
+      li.innerHTML = '';
+      li.appendChild(btn);
+      btn.addEventListener('click', function () {
+        if (q.classList.contains('answered')) return;
+        q.classList.add('answered');
+        q.dataset.result = i === correct ? 'right' : 'wrong';
+        btn.classList.add(i === correct ? 'correct' : 'wrong');
+        items[correct].querySelector('button').classList.add('correct');
+        q.querySelectorAll('.choices button').forEach(function (b) { b.disabled = true; });
+        updateScore(q.closest('.quiz'));
+      });
+    });
+  });
+  function updateScore(section) {
+    if (!section) return;
+    var qs = section.querySelectorAll('.quiz-q');
+    var answered = section.querySelectorAll('.quiz-q.answered');
+    var right = section.querySelectorAll('.quiz-q[data-result="right"]');
+    var out = section.querySelector('.quiz-score');
+    if (out) out.textContent = answered.length ? 'Score: ' + right.length + ' / ' + qs.length + (answered.length < qs.length ? ' (' + (qs.length - answered.length) + ' to go)' : '') : '';
+    if (answered.length === qs.length && out && !section.querySelector('.reset')) {
+      var r = document.createElement('button');
+      r.className = 'reset';
+      r.type = 'button';
+      r.textContent = 'Try again';
+      r.addEventListener('click', function () {
+        section.querySelectorAll('.quiz-q').forEach(function (q) {
+          q.classList.remove('answered');
+          delete q.dataset.result;
+          q.querySelectorAll('.choices button').forEach(function (b) { b.disabled = false; b.classList.remove('correct', 'wrong'); });
+        });
+        r.remove();
+        out.textContent = '';
+      });
+      out.after(r);
+    }
+  }
+
+  // ---------- live three.js demos ----------
+  var THREE_URL = 'https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js';
+  var ADDONS_URL = 'https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/';
+  document.querySelectorAll('.demo').forEach(function (demo, di) {
+    var src = demo.querySelector('textarea.demo-code');
+    if (!src) return;
+    var original = src.value.replace(/^\n/, '');
+    src.value = original;
+    var title = demo.dataset.title || 'Live demo';
+    var height = parseInt(demo.dataset.height || '320', 10);
+    var bar = document.createElement('div');
+    bar.className = 'demo-bar';
+    bar.innerHTML = '<span class="demo-title">▶ ' + title + '</span><span class="spacer"></span><span class="demo-note">Edit the code, then Run</span>';
+    var run = document.createElement('button'); run.type = 'button'; run.textContent = 'Run ▶';
+    var reset = document.createElement('button'); reset.type = 'button'; reset.textContent = 'Reset';
+    bar.appendChild(run); bar.appendChild(reset);
+    var body = document.createElement('div'); body.className = 'demo-body';
+    var frame = document.createElement('iframe');
+    frame.title = title;
+    frame.setAttribute('sandbox', 'allow-scripts');
+    frame.style.height = height + 'px';
+    src.style.height = height + 'px';
+    var errBox = document.createElement('div'); errBox.className = 'demo-err';
+    src.parentNode.insertBefore(body, src);
+    body.appendChild(src); body.appendChild(frame);
+    demo.insertBefore(bar, body);
+    demo.appendChild(errBox);
+    src.addEventListener('keydown', function (e) {
+      if (e.key === 'Tab') { e.preventDefault(); var s = src.selectionStart; src.setRangeText('  ', s, src.selectionEnd, 'end'); }
+      if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); go(); }
+    });
+    var id = 'demo' + di;
+    function go() {
+      errBox.classList.remove('show');
+      var code = src.value.replace(/<\/script/gi, '<\\/script');
+      frame.srcdoc = '<!doctype html><html><head><meta charset="utf-8"><style>html,body{margin:0;height:100%;overflow:hidden;background:#05070d;color:#cfe3ff;font:13px system-ui}</style>' +
+        '<script type="importmap">{"imports":{"three":"' + THREE_URL + '","three/addons/":"' + ADDONS_URL + '"}}<\/script>' +
+        '<script>function __r(m){parent.postMessage({demo:"' + id + '",error:String(m)},"*")}window.addEventListener("error",function(e){__r(e.message||"Script error (check the CDN / your internet connection)")});window.addEventListener("unhandledrejection",function(e){__r(e.reason&&e.reason.message||e.reason)});<\/script>' +
+        '</head><body><script type="module">\n' + code + '\n<\/script></body></html>';
+    }
+    window.addEventListener('message', function (e) {
+      if (e.data && e.data.demo === id && e.data.error) { errBox.textContent = '⚠ ' + e.data.error; errBox.classList.add('show'); }
+    });
+    run.addEventListener('click', go);
+    reset.addEventListener('click', function () { src.value = original; go(); });
+    // run when scrolled into view (saves work for pages with many demos)
+    if ('IntersectionObserver' in window) {
+      var io = new IntersectionObserver(function (entries) {
+        entries.forEach(function (en) { if (en.isIntersecting) { go(); io.disconnect(); } });
+      }, { rootMargin: '200px' });
+      io.observe(demo);
+    } else go();
+  });
+
+  // ---------- glossary filter ----------
+  var gf = document.getElementById('gfilter');
+  if (gf) gf.addEventListener('input', function () {
+    var q = gf.value.trim().toLowerCase();
+    document.querySelectorAll('.gentry').forEach(function (g) { g.style.display = !q || g.textContent.toLowerCase().indexOf(q) >= 0 ? '' : 'none'; });
+    document.querySelectorAll('h3.letter').forEach(function (h) { h.style.display = q ? 'none' : ''; });
+  });
+})();
+</script>
+
+</body>
+</html>

@@ -1,0 +1,86 @@
+<article class="exercise" data-level="easy">
+  <h3>Make TIE pilots pickier about their shots</h3>
+  <p>Goal: TIEs may fire when the player is within about 30.7° of their nose (<code>aimDot &gt; 0.86</code>). Make them
+  wait until they're lined up within 15°. Where: {{ref:src/game.js|find=if (aimDot > 0.86 && this._hasClearLineOfSight(e.mesh.position, toPlayerNorm, dist)) {}}.</p>
+  <details class="hint"><summary>Hint 1</summary><p>For unit vectors, the dot product is the cosine of the angle. So the threshold for a cone of half-angle θ is <code>cos(θ)</code>.</p></details>
+  <details class="hint"><summary>Hint 2</summary><p><code>Math.cos(15 * Math.PI / 180)</code> ≈ 0.966. A <em>bigger</em> threshold means a <em>narrower</em> cone.</p></details>
+  <details class="solution"><summary>Show solution</summary>
+    <pre class="code" data-lang="js">
+if (aimDot &gt; 0.966 &amp;&amp; this._hasClearLineOfSight(e.mesh.position, toPlayerNorm, dist)) {
+</pre>
+    <p>How to verify: TIEs fire noticeably less often, mostly when they are flying straight at you. Try
+    <code>0.5</code> (60°) too: they start spraying bolts while still turning, and most fly wide.</p>
+  </details>
+</article>
+
+<article class="exercise" data-level="medium">
+  <h3>Make the throttle and TIE turning exactly frame-rate independent</h3>
+  <p>Goal: replace the approximate <code>Math.min(1, dt * k)</code> smoothing factors with the exponential form the
+  chase camera uses, so speed changes and TIE turns are identical at 30 and 144 FPS. Where:
+  {{ref:src/game.js|find=this.speed = THREE.MathUtils.lerp(this.speed, targetSpeed, Math.min(1, dt * 4.5));}} and
+  {{ref:src/game.js|find=e.mesh.quaternion.slerp(targetQuat, Math.min(1, dt * e.turnRate));}}; reference:
+  {{ref:src/game.js|find=this._camOffset.lerp(desiredOffset, 1 - Math.exp(-30 * dt));}}.</p>
+  <details class="hint"><summary>Hint 1</summary><p>The rate constant stays the same: <code>dt * k</code> becomes <code>1 - Math.exp(-k * dt)</code>. For small <code>dt</code> the two are almost equal, so the feel won't change at 60 FPS.</p></details>
+  <details class="hint"><summary>Hint 2</summary><p>You can drop <code>Math.min(1, …)</code>: <code>1 - Math.exp(-x)</code> is always between 0 and 1 for positive x.</p></details>
+  <details class="solution"><summary>Show solution</summary>
+    <pre class="code" data-lang="js">
+this.speed = THREE.MathUtils.lerp(this.speed, targetSpeed, 1 - Math.exp(-4.5 * dt));
+
+e.mesh.quaternion.slerp(targetQuat, 1 - Math.exp(-e.turnRate * dt));
+</pre>
+    <p>How to verify: open the game with <code>?perf</code> and compare boosting from cruise speed on a 60 Hz screen and
+    in a throttled tab (DevTools → Performance → CPU throttling, which lowers the FPS). The speed readout on the HUD
+    should take the same time to climb in both. Optionally do the same for <code>yawVel</code>/<code>pitchVel</code>
+    and the wing angles in <code>_updatePlayer</code>.</p>
+  </details>
+</article>
+
+<article class="exercise" data-level="hard">
+  <h3>"TIE on your six!" warning</h3>
+  <p>Goal: show a HUD warning when an enemy is close behind you: within 140 units and more than about 145° away from
+  your nose. Use a dot product between the ship's forward vector and the direction to each enemy. Where: compute it in
+  {{ref:src/game.js|symbol=_updateTargeting}} (it already has <code>this._forward</code> and loops over enemies), pass it
+  to the HUD through the state object ({{ref:src/game.js|find=hs.incomingMissile = this.enemyMissiles.length > 0;}}), and
+  display it like the missile warning ({{ref:src/hud.js|find=if (this.missileWarningEl) {}}); the warning element lives in
+  <code>index.html</code> next to <code>id="missile-warning"</code>.</p>
+  <details class="hint"><summary>Hint 1</summary><p>"Behind" means the dot product of forward and the normalised direction to the enemy is strongly negative: <code>cos(145°) ≈ −0.82</code>.</p></details>
+  <details class="hint"><summary>Hint 2</summary><p>Compare distances squared to skip a square root: <code>distSq &lt; 140 * 140</code>. But you need the length anyway to normalise, so <code>length()</code> once and divide is fine.</p></details>
+  <details class="hint"><summary>Hint 3</summary><p><code>_updateTargeting</code> returns early when there are no enemies, so reset the flag before that early return. Don't use <code>this._tmpVec</code> for something you'll keep: a boolean is the only thing you store.</p></details>
+  <details class="solution"><summary>Show solution</summary>
+    <pre class="code" data-lang="js">
+// _updateTargeting, at the very top (before the early return):
+this.tieOnSix = false;
+// ...after this._forward is computed:
+for (const enemy of this.enemies) {
+  if (enemy.empTriggered) continue;
+  const to = this._tmpVec.copy(enemy.mesh.position).sub(this.playerRoot.position);
+  const d = to.length();
+  if (d &gt; 1 &amp;&amp; d &lt; 140 &amp;&amp; this._forward.dot(to.divideScalar(d)) &lt; -0.82) {
+    this.tieOnSix = true;
+    break;
+  }
+}
+
+// _animate, next to hs.incomingMissile:
+hs.tieOnSix = this.mode === 'playing' &amp;&amp; this.tieOnSix;
+
+// HudManager constructor:
+this.sixWarningEl = document.getElementById('six-warning');
+// HudManager.update, after the missile warning block:
+if (this.sixWarningEl) {
+  const six = Boolean(state.tieOnSix);
+  if (this._hudCache.six !== six) {
+    this._hudCache.six = six;
+    this.sixWarningEl.classList.toggle('hidden', !six);
+  }
+}
+</pre>
+    <pre class="code" data-lang="html">
+&lt;!-- index.html, right after the missile-warning div --&gt;
+&lt;div id="six-warning" class="missile-warning hidden" style="top: -72px"&gt;TIE ON YOUR SIX&lt;/div&gt;
+</pre>
+    <p>How to verify: let a TIE get behind you (fly straight and slow with <kbd>S</kbd>); the warning appears as it
+    closes in and disappears when you turn to face it. Initialise <code>this.tieOnSix = false</code> in the constructor
+    too, so the HUD never reads <code>undefined</code> before the first targeting update.</p>
+  </details>
+</article>

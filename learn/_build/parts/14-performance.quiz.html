@@ -1,0 +1,35 @@
+<div class="quiz-q" data-correct="2">
+  <p class="prompt">A frame's CPU work takes 12 ms and its GPU work takes 18 ms on a 60 Hz display. Roughly when is it shown, and what would help most?</p>
+  <ul class="choices"><li>After 30 ms (12 + 18); reduce draw calls</li><li>After 18 ms; nothing, that's within budget</li><li>At the 33.3 ms refresh, because 18 ms misses the 16.7 ms slot; the game is GPU-bound, so lowering the pixel ratio helps most</li><li>After 12 ms; the GPU works in the background</li></ul>
+  <div class="explain">CPU and GPU overlap, so frame time ≈ max(12, 18) = 18 ms, which misses the 16.7 ms vsync slot and is displayed at 33.3 ms. The GPU is the bottleneck, so fewer pixels (AdaptiveResolution) helps; cutting draw calls would mostly shrink the CPU side, which isn't the limit.</div>
+</div>
+<div class="quiz-q" data-correct="0">
+  <p class="prompt">Why does the game create all explosion PointLights at start-up and only change their intensity?</p>
+  <ul class="choices"><li>Three.js bakes the number of lights into lit shaders; adding or removing a light forces every lit material to recompile, causing hitches</li><li>Creating lights is forbidden after the first render</li><li>Lights with intensity 0 are free to render</li><li>So that explosions can share one colour</li></ul>
+  <div class="explain">Changing the light count invalidates the generated shaders of all lit materials. The original game did this per explosion (98 program links in a play session). A fixed pool (<code>LightPool</code>) keeps the count constant, so shaders compile exactly once.</div>
+</div>
+<div class="quiz-q" data-correct="3">
+  <p class="prompt">What does <code>renderer.compileAsync(scene, camera)</code> in <code>_prewarmShaders</code> achieve?</p>
+  <ul class="choices"><li>It makes the shaders run faster during play</li><li>It downloads shaders from a CDN</li><li>It merges all materials into one</li><li>It compiles the shader programs for every material in the scene (including hidden decoy ships 5000 units below) while the menu is showing, so the first Vader TIE or power-up doesn't stall a frame</li></ul>
+  <div class="explain">Compiled programs are cached by the renderer and reused. The decoys are removed afterwards. With parallel compile support, the menu keeps animating while the driver compiles.</div>
+</div>
+<div class="quiz-q" data-correct="1">
+  <p class="prompt">The original enemy-laser bug made bolts veer randomly. What was the cause?</p>
+  <ul class="choices"><li>Frame-rate dependent movement</li><li>Every bolt's velocity was the same shared scratch vector (<code>this._tmpVec</code>), so any later use of that vector changed all bolts in flight; the fix is <code>dir.clone()</code></li><li>The InstancedMesh had too small a capacity</li><li>Quaternions were not normalised</li></ul>
+  <div class="explain">Scratch vectors avoid garbage but must never be stored. Storing the shared object meant all bolts aliased one vector. Cloning gives each bolt its own.</div>
+</div>
+<div class="quiz-q" data-correct="2">
+  <p class="prompt">Why does <code>AdaptiveResolution</code> queue resolution changes in <code>pending</code> instead of applying them immediately?</p>
+  <ul class="choices"><li>Because <code>setPixelRatio</code> only works when paused</li><li>To wait until the player confirms the change</li><li>Resizing the drawing buffer reallocates GPU memory and can stall ~135 ms, so changes are applied at calm moments (pause, hyperspace) unless performance is severely bad</li><li>Because the pixel ratio can only be changed once per session</li></ul>
+  <div class="explain">Applying a downgrade mid-dogfight would cause exactly the kind of hitch the system is meant to prevent. Only sustained severe slowness (below ~33 FPS for 3 s) applies it immediately.</div>
+</div>
+<div class="quiz-q" data-correct="0">
+  <p class="prompt">Which pairing of technique and use case matches the game's code?</p>
+  <ul class="choices"><li>Instancing for enemy bolts, asteroids and particles (many copies of one shape); merging for the X-Wing's ~110 static parts (many shapes that move together)</li><li>Merging for particles; instancing for the X-Wing</li><li>Instancing for the HUD brackets; merging for the radar</li><li>Neither: the game reduces draw calls only by lowering resolution</li></ul>
+  <div class="explain"><code>InstancedMesh</code> and <code>BillboardBatch</code> draw many independent copies in one call; <code>mergeStaticMeshes</code> bakes rigid parts into one mesh per material (X-Wing: 107 → 42 draw calls).</div>
+</div>
+<div class="quiz-q" data-correct="3">
+  <p class="prompt">Average FPS barely changes, but the 95th-percentile frame time jumps from 17 ms to 90 ms. What kind of problem is this most likely?</p>
+  <ul class="choices"><li>The game became GPU-bound</li><li>Too many draw calls every frame</li><li>The pixel ratio is too high</li><li>Occasional hitches: one-off work like shader compiles, texture uploads or garbage-collection pauses</li></ul>
+  <div class="explain">Steady per-frame costs move the average. Rare, huge spikes move the tail (p95) and are felt as stutter. That's why the performance pass tracked shader links during play and the worst frame after LAUNCH, not just FPS.</div>
+</div>
