@@ -11,11 +11,11 @@
 <article class="exercise" data-level="medium">
   <h3>Add a "distance to target" readout</h3>
   <p>Add a line to the right-hand weapons panel that shows the distance from your X-Wing to the locked target, like <code>TGT 184 M</code>, or <code>TGT ---</code> when nothing is locked. Use the HUD's dirty-checked text helper so the DOM is only touched when the number changes.
-  Markup: {{ref:index.html|find=<div class="hud-panel hud-weapons">}} · element lookups: {{ref:src/hud.js|find=this.valSpeed = document.getElementById('val-speed');}} · per-frame update: {{ref:src/hud.js|find=this._setTextCached('valSpeed', this.valSpeed}}</p>
+  Markup: {{ref:play.html|find=<div class="hud-panel hud-weapons">}} · element lookups: {{ref:src/hud.js|find=this.valSpeed = document.getElementById('val-speed');}} · per-frame update: {{ref:src/hud.js|find=this._setTextCached('valSpeed', this.valSpeed}}</p>
   <details class="hint"><summary>Hint 1</summary><p>The state object already contains <code>state.lockedTarget</code> (with <code>.mesh.position</code>) and <code>state.playerMesh</code> (the ship's root group). You don't need to change <code>game.js</code>.</p></details>
   <details class="hint"><summary>Hint 2</summary><p>Round the distance before building the string, otherwise the text changes every frame and the cache never helps. <code>Math.round</code> to whole units is plenty; rounding to 5 units is even calmer.</p></details>
   <details class="solution"><summary>Show solution</summary>
-<pre class="code" data-lang="html" data-title="index.html, inside .hud-weapons (e.g. after the BOOST row)">&lt;div class="hud-sub"&gt;&lt;span id="val-target-dist"&gt;TGT ---&lt;/span&gt;&lt;/div&gt;</pre>
+<pre class="code" data-lang="html" data-title="play.html, inside .hud-weapons (e.g. after the BOOST row)">&lt;div class="hud-sub"&gt;&lt;span id="val-target-dist"&gt;TGT ---&lt;/span&gt;&lt;/div&gt;</pre>
 <pre class="code" data-lang="js" data-title="src/hud.js, constructor">this.valTargetDist = document.getElementById('val-target-dist');</pre>
 <pre class="code" data-lang="js" data-title="src/hud.js, update(), after the valSpeed line">const tgt = state.lockedTarget;
 const tgtText = tgt

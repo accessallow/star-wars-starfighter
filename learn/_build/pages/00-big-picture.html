@@ -15,7 +15,7 @@ talks to the graphics card through <a class="term" href="glossary.html#webgl">We
   <li><b>No 3D model or sound-effect files (almost).</b> Ships are assembled from boxes and cylinders in code, and most sounds are synthesised live. The exceptions: 18 background paintings, two small noise textures, a music MP3, and one explosion recording.</li>
   <li><b>One big class runs the game.</b> <code>StarfighterGame</code> in <code>src/game.js</code> (about 3,400 lines) owns almost everything. It's a classic <a class="term" href="glossary.html#god-class">god class</a>: easy to start with, harder to grow. We'll be honest about that throughout the course.</li>
 </ul>
-<aside class="callout analogy"><p>Think of the game as a theatre production. <code>index.html</code> is the building, <code>main.js</code> is the front door,
+<aside class="callout analogy"><p>Think of the game as a theatre production. <code>play.html</code> is the building, <code>main.js</code> is the front door,
 <code>StarfighterGame</code> is the director who tells everyone what to do 60 times a second, the Three.js <code>Scene</code> is the stage,
 the camera is the audience's seat, and the renderer is the lighting crew that turns the stage into a picture every frame.</p></aside>
 
@@ -23,7 +23,8 @@ the camera is the audience's seat, and the renderer is the lighting crew that tu
 <table>
   <thead><tr><th>Path</th><th>What it is</th><th>Lesson</th></tr></thead>
   <tbody>
-    <tr><td><code>index.html</code></td><td>The game page: canvas, HUD markup, menus, import map, loads <code>src/main.js</code></td><td>this one, <a href="01-web-and-js-foundations.html">01</a></td></tr>
+    <tr><td><code>index.html</code>, <code>site/</code></td><td>The showcase landing page (gameplay clips, sector atlas, links). Its Play buttons open <code>play.html</code>. Not part of the game itself</td><td>none</td></tr>
+    <tr><td><code>play.html</code></td><td>The game page: canvas, HUD markup, menus, import map, loads <code>src/main.js</code></td><td>this one, <a href="01-web-and-js-foundations.html">01</a></td></tr>
     <tr><td><code>styles.css</code></td><td>All HUD, menu and cockpit styling</td><td><a href="11-hud-and-cockpit.html">11</a></td></tr>
     <tr><td><code>src/main.js</code></td><td>Entry point: creates the game, wires menu buttons</td><td>this one</td></tr>
     <tr><td><code>src/game.js</code></td><td><code>StarfighterGame</code>: state, frame loop, flight, AI, weapons, waves, hyperspace, camera</td><td><a href="03-game-loop.html">03</a>–<a href="07-weapons-and-collisions.html">07</a>, <a href="13-game-flow-and-levels.html">13</a></td></tr>
@@ -46,7 +47,7 @@ the camera is the audience's seat, and the renderer is the lighting crew that tu
 the same environment, HUD, models and effects modules.</p>
 <figure class="diagram"><pre class="mermaid">
 flowchart TD
-  HTML["index.html"] --> MAIN["main.js"]
+  HTML["play.html"] --> MAIN["main.js"]
   MAIN --> GAME["game.js · StarfighterGame"]
   MAIN --> Q["quality.js"]
   GAME --> AUDIO["audio.js · SoundEngine"]
@@ -73,10 +74,10 @@ flowchart TD
 The simulator proves it by reusing most of them.</p></aside>
 
 <h2>From page load to the menu</h2>
-<p>The browser reads <code>index.html</code>. Before any game code runs, an <a class="term" href="glossary.html#import-map">import map</a>
+<p>The browser reads <code>play.html</code>. Before any game code runs, an <a class="term" href="glossary.html#import-map">import map</a>
 tells it where the bare name <code>'three'</code> lives:</p>
-{{code:index.html|find=<script type="importmap">|after=8|title=The import map}}
-<p>At the very bottom of the page, one line starts everything: {{ref:index.html|find=src="./src/main.js"}}. <code>main.js</code> is short:
+{{code:play.html|find=<script type="importmap">|after=8|title=The import map}}
+<p>At the very bottom of the page, one line starts everything: {{ref:play.html|find=src="./src/main.js"}}. <code>main.js</code> is short:
 it creates the game and connects menu buttons to game methods.</p>
 {{code:src/main.js|find=import { StarfighterGame }|after=12|hl=new StarfighterGame;game.startNewGame}}
 <ol class="annot">
@@ -94,7 +95,7 @@ sequenceDiagram
   participant M as main.js
   participant G as StarfighterGame
   participant R as Renderer
-  B->>B: parse index.html + import map
+  B->>B: parse play.html + import map
   B->>M: run module
   M->>G: new StarfighterGame(canvas)
   G->>G: quality tier, sound, HUD, cockpit
@@ -189,7 +190,7 @@ methods, plain objects, and lots of explanatory comments, many of them added dur
 
 <h2>Recap</h2>
 <ul>
-  <li>Two apps share one codebase: the game (<code>index.html</code>) and the sector simulator (<code>simulator.html</code>).</li>
+  <li>Two apps share one codebase: the game (<code>play.html</code>) and the sector simulator (<code>simulator.html</code>).</li>
   <li><code>main.js</code> creates <code>StarfighterGame</code>; its constructor builds everything and starts a <code>requestAnimationFrame</code> loop.</li>
   <li>State lives in fields of that one object; entities are plain objects in arrays.</li>
   <li>Every frame: compute delta time → update systems in a fixed order → update HUD → render.</li>

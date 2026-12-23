@@ -32,7 +32,7 @@ flowchart TB
 <p>These three objects are created at the top of the <code>StarfighterGame</code> constructor:</p>
 {{code:src/game.js|find=// Three.js Renderer, Scene, Camera|after=13|hl=new THREE.WebGLRenderer;new THREE.Scene();new THREE.PerspectiveCamera}}
 <ol class="annot">
-  <li>{{ln:src/game.js|find=this.renderer = new THREE.WebGLRenderer({}} <b>The renderer.</b> It takes the existing <code>&lt;canvas id="game-canvas"&gt;</code> from <code>index.html</code> (otherwise it would create its own and you'd have to append it to the page).</li>
+  <li>{{ln:src/game.js|find=this.renderer = new THREE.WebGLRenderer({}} <b>The renderer.</b> It takes the existing <code>&lt;canvas id="game-canvas"&gt;</code> from <code>play.html</code> (otherwise it would create its own and you'd have to append it to the page).</li>
   <li>{{ln:src/game.js|find=antialias: this.quality.antialias,}} <b>Antialiasing</b> smooths jagged triangle edges (MSAA). It can only be chosen when the WebGL context is created, which is why the quality tier is decided before the renderer exists and why changing QUALITY reloads the page. LOW turns it off.</li>
   <li>{{ln:src/game.js|find=powerPreference: 'high-performance'}} <b>powerPreference</b> asks laptops with two GPUs to use the stronger one.</li>
   <li>{{ln:src/game.js|find=this.renderer.setSize(window.innerWidth, window.innerHeight);|nth=1}} <b>setSize</b> sets the canvas size in CSS pixels. The <em>resolution</em> of the drawing buffer is that times the <a class="term" href="glossary.html#pixel-ratio">pixel ratio</a>, which <code>AdaptiveResolution</code> sets (and lowers on slow machines) via <code>renderer.setPixelRatio</code>.</li>

@@ -1,4 +1,5 @@
 node_modules/
+tools/publish/.frames/
 0.30.0
 .DS_Store
 Thumbs.db

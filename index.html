@@ -2,370 +2,340 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <link rel="icon" href="data:," />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>STAR WARS: Rogue Starfighter — 3D Space Combat</title>
-  <link rel="stylesheet" href="./styles.css" />
-  <link rel="modulepreload" href="./vendor/three/three.module.min.js" />
-  <link rel="modulepreload" href="./src/game.js" />
-  <link rel="modulepreload" href="./src/models.js" />
-  <link rel="modulepreload" href="./src/environment.js" />
-  <link rel="modulepreload" href="./src/cockpit.js" />
-  <script type="importmap">
-    {
-      "imports": {
-        "three": "./vendor/three/three.module.min.js"
-      }
-    }
-  </script>
+  <title>Rogue Starfighter — a 3D space-combat game for the browser</title>
+  <meta name="description" content="Fly a T-65 X-Wing through 18 painted sectors, dogfight TIE squadrons and jump to hyperspace. A free 3D space-combat game built with Three.js and WebGL that runs in your browser." />
+  <meta name="theme-color" content="#03050b" />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M16 3 19 14 30 16 19 18 16 29 13 18 2 16 13 14Z' fill='%23ffe81f'/%3E%3C/svg%3E" />
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="Rogue Starfighter — fly an X-Wing in your browser" />
+  <meta property="og:description" content="Dogfight TIE squadrons across 18 painted sectors, unleash the Jedi Blast Wave and jump to hyperspace. Free, no install." />
+  <meta property="og:url" content="https://accessallow.github.io/star-wars-starfighter/" />
+  <meta property="og:image" content="https://accessallow.github.io/star-wars-starfighter/site/media/og-card.jpg" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Exo+2:wght@400;600;700&family=Orbitron:wght@600;700;800;900&display=swap" />
+  <link rel="preload" as="image" href="site/media/still-hoth.webp" />
+  <link rel="prefetch" href="play.html" />
+  <link rel="stylesheet" href="site/showcase.css" />
 </head>
 <body>
-  <div id="game-container">
-    <canvas id="game-canvas"></canvas>
+  <a class="skip" href="#main">Skip to content</a>
+  <canvas id="stars" aria-hidden="true"></canvas>
 
-    <!-- Damage / Boost / Hyperdrive Screen Vignette -->
-    <div id="screen-fx"></div>
+  <header class="nav">
+    <a class="brand" href="#top" aria-label="Rogue Starfighter, back to top">
+      <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 3 19 14 30 16 19 18 16 29 13 18 2 16 13 14Z" fill="currentColor"/></svg>
+      ROGUE STARFIGHTER
+    </a>
+    <ul>
+      <li><a href="#gameplay">Gameplay</a></li>
+      <li><a href="#sectors">Sectors</a></li>
+      <li><a href="#flight-log">Gallery</a></li>
+      <li><a href="#controls">Controls</a></li>
+      <li><a href="#academy">Academy</a></li>
+    </ul>
+    <a class="btn btn-play" href="play.html" data-launch>Play</a>
+  </header>
 
-    <!-- In-Game Tactical Rebel HUD -->
-    <div id="hud" class="hidden">
-      <canvas id="coord-canvas"></canvas>
-      <!-- Top Bar: Mission, Wave, Score -->
-      <div class="hud-top">
-        <div class="hud-panel hud-score-panel">
-          <div class="hud-label">SCORE</div>
-          <div id="hud-score" class="hud-value">000000</div>
-          <div class="hud-sub">KILLS: <span id="hud-kills">0</span> &nbsp;|&nbsp; HIGH: <span id="hud-highscore">0</span></div>
+  <main id="main">
+    <!-- ============ HERO ============ -->
+    <section class="hero" id="top">
+      <div class="hero-slides" aria-hidden="true">
+        <img src="site/media/still-hoth.webp" alt="" />
+        <img src="site/media/still-mustafar.webp" alt="" loading="lazy" />
+        <img src="site/media/still-kuat.webp" alt="" loading="lazy" />
+        <img src="site/media/still-scarif.webp" alt="" loading="lazy" />
+        <img src="site/media/still-exegol.webp" alt="" loading="lazy" />
+      </div>
+      <div class="hero-inner">
+        <p class="overture">A long time ago, in a browser tab far, far away&hellip;</p>
+        <h1 class="title"><span class="t1">Rogue</span><span class="t2">Starfighter</span></h1>
+        <p class="subtitle">Climb into a <b>T-65 X-Wing</b>, dogfight Imperial squadrons over painted worlds and punch through hyperspace. A full <b>3D space-combat game</b> that runs right here, in your browser.</p>
+        <div class="cta">
+          <a class="btn btn-play" href="play.html" data-launch>
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 1.5v13l11-6.5z" fill="currentColor"/></svg>
+            Launch X-Wing
+          </a>
+          <a class="btn btn-ghost" href="#gameplay">Watch the gameplay</a>
         </div>
+        <ul class="hero-meta">
+          <li>Free</li><li>No install</li><li>Keyboard &amp; mouse</li><li>Three.js · WebGL</li>
+        </ul>
+      </div>
+      <a class="scroll-cue" href="#crawl" aria-label="Scroll down"></a>
+    </section>
 
-        <div class="hud-panel hud-wave-panel">
-          <div class="hud-label">REBEL ALLIANCE // RED SQUADRON</div>
-          <div id="hud-wave" class="hud-value-sm">WAVE 1 — TIE PATROL</div>
-          <div class="hud-sub">HOSTILES REMAINING: <span id="hud-enemies">0</span></div>
-        </div>
-
-        <div class="hud-panel hud-controls-mini">
-          <button id="btn-mouselock" class="hud-btn" title="Lock Mouse for 360° Flight (F)">MOUSE LOCK</button>
-          <button id="btn-autoaim" class="hud-btn active" title="Toggle Auto-Targeting (T)">AUTO-TARGET: ON</button>
-          <button id="btn-autostab" class="hud-btn active" title="Toggle Auto-Stabilization (B)">AUTO-STAB: ON</button>
-          <button id="btn-fullscreen" class="hud-btn" title="Toggle Fullscreen (G)">FULLSCREEN</button>
-          <button id="btn-music" class="hud-btn active" title="Toggle Music (N)">MUSIC: ON</button>
-          <button id="btn-mute" class="hud-btn" title="Toggle Audio (M)">AUDIO: ON</button>
-          <button id="btn-camera" class="hud-btn" title="Switch View (C)">CAM: CHASE</button>
-          <button id="btn-pause" class="hud-btn" title="Pause (P)">PAUSE</button>
+    <!-- ============ OPENING CRAWL ============ -->
+    <section class="crawl-sec" id="crawl" aria-label="Story">
+      <div class="crawl-stage">
+        <div class="crawl">
+          <p class="ep">EPISODE 60 FPS</p>
+          <h3>The Frame Budget</h3>
+          <p>It is a period of browser war. Rebel pilots, launching from a single HTML page, have won their first victory against the dreaded Garbage Collector.</p>
+          <p>With no installer, no engine and not one 3D model file, every X-Wing, TIE and asteroid is forged from code, in real time, inside the WebGL core of your machine.</p>
+          <p>Pursued by Darth Vader's Black Squadron, a lone starfighter races across eighteen painted sectors, armed with quad lasers, proton torpedoes and an ancient Jedi weapon that can turn the tide of the war&hellip;</p>
         </div>
       </div>
+    </section>
 
-      <!-- Wave Announcement Banner -->
-      <div id="wave-banner" class="hidden">
-        <div class="wave-banner-sub">INCOMING IMPERIAL SQUADRON</div>
-        <div id="wave-banner-title" class="wave-banner-title">WAVE 1</div>
-      </div>
-
-      <!-- 3D Projected Target Brackets & Offscreen Arrows -->
-      <div id="target-indicators"></div>
-
-      <!-- Center Targeting Computer Reticle -->
-      <div id="reticle">
-        <div class="reticle-ring"></div>
-        <div class="reticle-crosshair-h"></div>
-        <div class="reticle-crosshair-v"></div>
-        <div id="missile-warning" class="missile-warning hidden">MISSILE INCOMING</div>
-        <div id="torpedo-lock-box" class="torpedo-lock hidden">
-          <span id="torpedo-lock-text">LOCKING...</span>
-        </div>
-        <div id="laser-battery-wrap" class="laser-battery-wrap hidden" aria-label="Laser boost battery">
-          <div class="battery-body">
-            <div id="laser-battery-fill" class="battery-fill" style="width: 100%"></div>
-            <span class="battery-bolt">&#9889;</span>
-          </div>
-          <div class="battery-cap"></div>
+    <!-- ============ STATS ============ -->
+    <section class="stats" aria-label="The game in numbers">
+      <div class="wrap">
+        <div class="stat-grid reveal">
+          <div class="stat"><b data-count="18">18</b><span>Painted sectors</span></div>
+          <div class="stat"><b data-count="5">5</b><span>Atmospheric skies</span></div>
+          <div class="stat"><b data-count="4">4</b><span>Imperial ship classes</span></div>
+          <div class="stat"><b data-count="0">0</b><span>3D model files</span></div>
+          <div class="stat"><b data-count="60" data-suffix="fps">60fps</b><span>Even on modest laptops</span></div>
         </div>
       </div>
+    </section>
 
-      <!-- Bottom HUD: Ship Systems & Tactical Radar -->
-      <div class="hud-bottom">
-        <!-- Left: Shields & Hull -->
-        <div class="hud-panel hud-vitals">
-          <div class="bar-row">
-            <span class="bar-label cyan">SHIELDS</span>
-            <div class="bar-track">
-              <div id="bar-shield" class="bar-fill cyan" style="width: 100%"></div>
-            </div>
-            <span id="val-shield" class="bar-num">100%</span>
-          </div>
-          <div class="bar-row">
-            <span class="bar-label amber">HULL</span>
-            <div class="bar-track">
-              <div id="bar-hull" class="bar-fill amber" style="width: 100%"></div>
-            </div>
-            <span id="val-hull" class="bar-num">100%</span>
-          </div>
-          <div class="bar-row">
-            <span class="bar-label green">LASERS</span>
-            <div class="bar-track">
-              <div id="bar-laser" class="bar-fill green" style="width: 100%"></div>
-            </div>
-            <span id="val-laser" class="bar-num">100%</span>
-          </div>
+    <!-- ============ GAMEPLAY REELS ============ -->
+    <section id="gameplay">
+      <div class="wrap">
+        <div class="center reveal" style="margin-bottom: clamp(60px, 8vw, 110px)">
+          <p class="kicker">Captured in-engine</p>
+          <h2>Every frame, <em>real gameplay</em></h2>
+          <p class="lede">No trailers and no pre-rendered video: these clips are recorded straight from the game, frame by frame.</p>
         </div>
 
-        <!-- Center: Tactical 3D Radar -->
-        <div class="hud-radar-wrap">
-          <canvas id="radar-canvas" width="156" height="156"></canvas>
-          <div class="radar-label">TACTICAL SCANNER</div>
-        </div>
+        <article class="reel reveal">
+          <div class="screen">
+            <img src="site/media/gameplay-poster.webp" data-poster="site/media/gameplay-poster.webp" data-anim="site/media/gameplay.webp" alt="X-Wing dogfighting Vader's Black Squadron above Cloud City at sunset" width="960" height="540" loading="lazy" />
+            <span class="tag">Live · Bespin</span>
+          </div>
+          <div>
+            <p class="kicker">01 — Dogfight</p>
+            <h3>Fly 360°, fight anywhere</h3>
+            <p>Bank, climb and loop with full freedom. Auto-targeting brackets the closest TIE, a held focus-lock swings your nose onto it, and quad lasers converge on the reticle. Bombers, interceptors and Vader's own TIE Advanced fly flanking runs and break off when you close in.</p>
+            <ul class="chips"><li>Quad lasers</li><li>Focus lock</li><li>Laser overcharge</li><li>Shield bubble</li></ul>
+          </div>
+        </article>
 
-        <!-- Right: Speed, Boost & Torpedoes -->
-        <div class="hud-panel hud-weapons">
-          <div class="bar-row">
-            <span class="bar-label orange">BOOST</span>
-            <div class="bar-track">
-              <div id="bar-boost" class="bar-fill orange" style="width: 100%"></div>
-            </div>
-            <span id="val-speed" class="bar-num">120 KT</span>
+        <article class="reel flip reveal">
+          <div class="screen">
+            <img src="site/media/hyperspace_jump-poster.webp" data-poster="site/media/hyperspace_jump-poster.webp" data-anim="site/media/hyperspace_jump.webp" alt="Hyperspace tunnel of stretched starlight dropping out into a new sector" width="960" height="540" loading="lazy" />
+            <span class="tag">Live · Hyperspace</span>
           </div>
-          <div class="torpedo-row">
-            <span class="bar-label magenta">PROTON TORPEDOES</span>
-            <div id="torpedo-pips" class="torpedo-pips"></div>
+          <div>
+            <p class="kicker">02 — Hyperspace</p>
+            <h3>Clear the wave, punch it</h3>
+            <p>Wipe out a squadron and the X-Wing aligns its jump vector, turns toward open stars and streaks into a shader-driven hyperspace tunnel. You drop out somewhere new, with the next wing already waiting for you.</p>
+            <ul class="chips"><li>Procedural warp tunnel</li><li>Seamless sector swap</li><li>Escalating waves</li></ul>
           </div>
-          <div class="jedi-row">
-            <span class="bar-label skyblue">JEDI BLAST WAVE</span>
-            <div class="jedi-status">
-              <div id="jedi-pips" class="jedi-pips"></div>
-              <span id="jedi-key-hint" class="jedi-key ready">[J]</span>
-            </div>
+        </article>
+
+        <article class="reel reveal">
+          <div class="screen">
+            <img src="site/media/jedi_blast-poster.webp" data-poster="site/media/jedi_blast-poster.webp" data-anim="site/media/jedi_blast.webp" alt="A blue Jedi Blast Wave sphere expanding from the X-Wing over the Kessel Maelstrom" width="960" height="540" loading="lazy" />
+            <span class="tag">Live · Kessel</span>
           </div>
-          <div class="hud-hint">
-            MOUSE / ARROWS: Aim &amp; Turn &bull; A/D: Turn Left/Right &bull; W/S: Throttle &bull; SHIFT: Boost &bull; Z: Focus Target &bull; TAB: Next Target &bull; LMB/SPACE: Lasers &bull; RMB/X: Torpedo &bull; J: Jedi Blast Wave
+          <div>
+            <p class="kicker">03 — The Force</p>
+            <h3>Jedi Blast Wave</h3>
+            <p>Press <kbd class="k gold">J</kbd> and five rings of blue Force energy roll outward. Every TIE they touch sparks and malfunctions for a heartbeat, then detonates. Incoming fire dissolves mid-air, and your shield holds until the next wave arrives.</p>
+            <ul class="chips"><li>5-stage shockwave</li><li>EMP malfunctions</li><li>Earned every 5 waves</li></ul>
+          </div>
+        </article>
+
+        <article class="reel flip reveal">
+          <div class="screen">
+            <img src="site/media/cockpit_assault-poster.webp" data-poster="site/media/cockpit_assault-poster.webp" data-anim="site/media/cockpit_assault.webp" alt="Cockpit view with instrument panel, laser beams and torpedoes over Coruscant" width="960" height="540" loading="lazy" />
+            <span class="tag">Live · Cockpit</span>
+          </div>
+          <div>
+            <p class="kicker">04 — Cockpit</p>
+            <h3>Strap into the cockpit</h3>
+            <p>Hit <kbd class="k gold">C</kbd> to swap the chase camera for the canopy. Gauges, CRT readouts, warning lamps and max-marks come alive as you boost, fire and lock proton torpedoes that curve into their target.</p>
+            <ul class="chips"><li>Live instruments</li><li>Torpedo lock</li><li>Boost</li></ul>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <!-- ============ SECTOR ATLAS ============ -->
+    <section id="sectors">
+      <div class="wrap">
+        <div class="atlas-head reveal">
+          <div>
+            <p class="kicker">Sector atlas</p>
+            <h2>Eighteen <em>worlds</em> to fight over</h2>
+            <p class="lede">Thirteen deep-space vistas and five planetary skies, each a hand-picked painted backdrop with its own sun, nebula and asteroid field. Click a card to see it full size.</p>
+          </div>
+          <div class="atlas-filter" role="group" aria-label="Filter sectors">
+            <button type="button" data-filter="all" aria-pressed="true">All</button>
+            <button type="button" data-filter="space" aria-pressed="false">Deep space</button>
+            <button type="button" data-filter="atmo" aria-pressed="false">Skies</button>
+          </div>
+        </div>
+        <div class="atlas reveal" id="atlas"></div>
+      </div>
+    </section>
+
+    <!-- ============ FLIGHT LOG GALLERY ============ -->
+    <section id="flight-log">
+      <div class="wrap">
+        <div class="center reveal" style="margin-bottom: 50px">
+          <p class="kicker">Flight log</p>
+          <h2>Postcards from <em>the front</em></h2>
+          <p class="lede">Screenshots with the HUD switched off, taken mid-fight.</p>
+        </div>
+        <div class="gallery reveal">
+          <button type="button" class="wide"><img src="site/media/still-hoth.webp" alt="Hoth polar aurora: X-Wing over snowy peaks" loading="lazy" /></button>
+          <button type="button"><img src="site/media/still-inferno.webp" alt="Mustafar volcanic spires" loading="lazy" /></button>
+          <button type="button"><img src="site/media/still-kuat.webp" alt="Kuat orbital shipyard in eclipse" loading="lazy" /></button>
+          <button type="button" class="wide"><img src="site/media/still-scarif.webp" alt="Scarif shield gate above tropical atolls" loading="lazy" /></button>
+          <button type="button" class="wide"><img src="site/media/still-cockpit.webp" alt="Cockpit view, Vader's Black Squadron inbound" loading="lazy" /></button>
+          <button type="button"><img src="site/media/still-exegol.webp" alt="Exegol storm nebula" loading="lazy" /></button>
+          <button type="button"><img src="site/media/still-mustafar.webp" alt="Mustafar lava fields, quad lasers firing" loading="lazy" /></button>
+          <button type="button"><img src="site/media/still-aurora.webp" alt="Hoth aurora with a ringed moon" loading="lazy" /></button>
+          <button type="button"><img src="site/media/still-atoll.webp" alt="Scarif atoll strafing run" loading="lazy" /></button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ BUILT FROM CODE ============ -->
+    <section class="forge" id="forge">
+      <img class="fleet" src="assets/world_builder/star_destroyer_fleet.webp" alt="" aria-hidden="true" loading="lazy" />
+      <div class="wrap forge-grid">
+        <div class="orrery reveal" aria-hidden="true">
+          <div class="core"><img src="assets/world_builder/solar_corona_flare.webp" alt="" loading="lazy" /></div>
+          <div class="ring" style="--i: 24%; --t: 38s; --s: 22%"><img src="assets/world_builder/lava_obsidian_moon.webp" alt="" loading="lazy" /></div>
+          <div class="ring" style="--i: 13%; --t: 60s; --s: 24%"><img src="assets/world_builder/ocean_cloud_world.webp" alt="" loading="lazy" /></div>
+          <div class="ring" style="--i: 3%; --t: 90s; --s: 30%"><img src="assets/world_builder/ringed_ice_planet.webp" alt="" loading="lazy" /></div>
+          <div class="ring" style="--i: 3%; --t: 90s; --s: 26%; rotate: 150deg"><img src="assets/world_builder/banded_gas_giant.webp" alt="" loading="lazy" /></div>
+          <div class="ring" style="--i: 13%; --t: 60s; --s: 20%; rotate: 210deg"><img src="assets/world_builder/ecumenopolis_city_planet.webp" alt="" loading="lazy" /></div>
+        </div>
+        <div class="reveal">
+          <p class="kicker">Under the hood</p>
+          <h2>Forged in <em>code</em></h2>
+          <p class="lede">There is no game engine and no build step. The ships are assembled from boxes, cylinders and canvas-painted textures at startup, the sky is a single shader pass and every sound effect is synthesised live.</p>
+          <div class="tech">
+            <div><b>Three.js + WebGL</b><span>Instanced asteroids, merged ship meshes and pooled explosions keep draw calls low.</span></div>
+            <div><b>Web Audio</b><span>Lasers, engines and alarms built from oscillators and filtered noise.</span></div>
+            <div><b>Adaptive quality</b><span>Quality tiers and dynamic resolution hold a smooth frame rate on low-end GPUs.</span></div>
+            <div><b>Plain ES modules</b><span>Served as-is from GitHub Pages. View source and it's all there.</span></div>
           </div>
         </div>
       </div>
+    </section>
+
+    <!-- ============ CONTROLS ============ -->
+    <section id="controls">
+      <div class="wrap">
+        <div class="center reveal">
+          <p class="kicker">Pre-flight briefing</p>
+          <h2>Know your <em>controls</em></h2>
+        </div>
+        <div class="controls reveal">
+          <div class="ctl">
+            <h3>Flight</h3>
+            <dl>
+              <dt><kbd class="k">Mouse</kbd></dt><dd>Aim and turn</dd>
+              <dt><kbd class="k">W</kbd> <kbd class="k">S</kbd></dt><dd>Throttle up / down</dd>
+              <dt><kbd class="k">A</kbd> <kbd class="k">D</kbd></dt><dd>Turn left / right</dd>
+              <dt><kbd class="k">Q</kbd> <kbd class="k">E</kbd></dt><dd>Roll</dd>
+              <dt><kbd class="k gold">Shift</kbd></dt><dd>Boost</dd>
+            </dl>
+          </div>
+          <div class="ctl">
+            <h3>Weapons</h3>
+            <dl>
+              <dt><kbd class="k gold">Space</kbd></dt><dd>Quad lasers (or left mouse)</dd>
+              <dt><kbd class="k gold">X</kbd></dt><dd>Proton torpedo (or right mouse)</dd>
+              <dt><kbd class="k gold">J</kbd></dt><dd>Jedi Blast Wave</dd>
+              <dt><kbd class="k">Z</kbd></dt><dd>Hold to focus on the target</dd>
+              <dt><kbd class="k">Tab</kbd></dt><dd>Next target</dd>
+            </dl>
+          </div>
+          <div class="ctl">
+            <h3>Systems</h3>
+            <dl>
+              <dt><kbd class="k">C</kbd></dt><dd>Chase / cockpit camera</dd>
+              <dt><kbd class="k">F</kbd> <kbd class="k">G</kbd></dt><dd>Mouse lock / fullscreen</dd>
+              <dt><kbd class="k">T</kbd> <kbd class="k">B</kbd></dt><dd>Auto-target / auto-stabilise</dd>
+              <dt><kbd class="k">P</kbd></dt><dd>Pause</dd>
+              <dt><kbd class="k">M</kbd> <kbd class="k">N</kbd></dt><dd>Sound / music</dd>
+            </dl>
+          </div>
+        </div>
+        <p class="desk-note center">Made for desktop browsers with a keyboard and mouse.</p>
+      </div>
+    </section>
+
+    <!-- ============ ACADEMY / DOCS ============ -->
+    <section id="academy">
+      <div class="wrap">
+        <div class="academy-card reveal">
+          <div>
+            <p class="kicker">Documentation</p>
+            <h2>Starfighter <em>Academy</em></h2>
+            <p class="lede">Want to know how it works? A free interactive course walks through the real source code, from the game loop and quaternions to shaders, AI and performance tuning, with live demos, quizzes and exercises.</p>
+            <div class="acad-stats">
+              <div><b>16</b><span>Lessons</span></div>
+              <div><b>59</b><span>Exercises</span></div>
+              <div><b>116</b><span>Quiz questions</span></div>
+              <div><b>206</b><span>Glossary terms</span></div>
+            </div>
+            <div class="doc-links">
+              <a class="btn btn-play" href="learn/">Open the Academy</a>
+              <a class="btn btn-ghost" href="https://github.com/accessallow/star-wars-starfighter#readme">README</a>
+              <a class="btn btn-ghost" href="https://github.com/accessallow/star-wars-starfighter">Source code</a>
+            </div>
+          </div>
+          <ul class="syllabus" aria-label="Some of the lessons">
+            <li><a href="learn/00-big-picture.html"><span>00</span>The Big Picture</a></li>
+            <li><a href="learn/03-game-loop.html"><span>03</span>The Game Loop</a></li>
+            <li><a href="learn/04-player-flight-and-camera.html"><span>04</span>Player Flight &amp; Camera</a></li>
+            <li><a href="learn/06-enemies-and-ai.html"><span>06</span>Enemies &amp; AI</a></li>
+            <li><a href="learn/07-weapons-and-collisions.html"><span>07</span>Weapons &amp; Collisions</a></li>
+            <li><a href="learn/08-procedural-models.html"><span>08</span>Procedural Models</a></li>
+            <li><a href="learn/09-environment-and-sky.html"><span>09</span>Environment &amp; Sky</a></li>
+            <li><a href="learn/10-visual-effects.html"><span>10</span>Visual Effects</a></li>
+            <li><a href="learn/14-performance.html"><span>14</span>Performance &amp; Quality</a></li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ FINALE ============ -->
+    <section class="finale">
+      <div class="bg" style="background-image: url('assets/backgrounds/exegol_storm_nebula.jpg')"></div>
+      <div class="reveal">
+        <p class="kicker">Red Squadron, standing by</p>
+        <h2>Punch <em>it.</em></h2>
+        <p>The next squadron is already on your scanner.</p>
+        <a class="btn btn-play" href="play.html" data-launch>
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 1.5v13l11-6.5z" fill="currentColor"/></svg>
+          Launch X-Wing
+        </a>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="wrap">
+      <div>Built by <a href="https://accessallow.github.io">Pankaj Tiwari</a></div>
+      <nav aria-label="Footer">
+        <a href="play.html">Play</a>
+        <a href="learn/">Academy</a>
+        <a href="simulator.html">World simulator</a>
+        <a href="https://github.com/accessallow/star-wars-starfighter">GitHub</a>
+      </nav>
+      <p class="legal">A non-commercial fan project. Star Wars and related names are trademarks of Lucasfilm Ltd.; this project is not affiliated with or endorsed by Lucasfilm or Disney. All gameplay footage was captured from the game itself.</p>
     </div>
+  </footer>
 
-    <!-- Start / Title Screen -->
-    <div id="start-screen" class="overlay">
-      <div class="crawl-bg"></div>
-      <div class="menu-card welcome-board">
-        <div class="starwars-subtitle">A LONG TIME AGO IN A GALAXY FAR, FAR AWAY...</div>
-        <h1 class="starwars-title">STAR WARS</h1>
-        <h2 class="game-subtitle">ROGUE STARFIGHTER: ORBITAL ASSAULT</h2>
-
-        <p class="briefing-text compact-brief">
-          Defend the Rebel fleet near the Death Star. Lock S-foils, blast Imperial TIE squadrons, and jump through hyperspace!
-        </p>
-
-        <div class="visual-controls-grid">
-          <!-- Card 1: Flight & Steering -->
-          <div class="vc-card flight-card">
-            <div class="vc-header">
-              <span class="vc-badge cyan">01</span>
-              <span>FLIGHT &amp; STEERING</span>
-            </div>
-
-            <div class="vc-diagram-row">
-              <!-- Mouse Aim SVG -->
-              <div class="vc-visual-box">
-                <svg class="vc-svg" viewBox="0 0 88 76" aria-hidden="true">
-                  <defs>
-                    <marker id="arr-cyan" markerWidth="6" markerHeight="6" refX="4" refY="3" orient="auto">
-                      <path d="M0,0 L6,3 L0,6 Z" fill="#3ee6ff" />
-                    </marker>
-                  </defs>
-                  <line x1="44" y1="15" x2="44" y2="5" stroke="#3ee6ff" stroke-width="2" marker-end="url(#arr-cyan)" />
-                  <line x1="44" y1="61" x2="44" y2="71" stroke="#3ee6ff" stroke-width="2" marker-end="url(#arr-cyan)" />
-                  <line x1="25" y1="38" x2="11" y2="38" stroke="#3ee6ff" stroke-width="2" marker-end="url(#arr-cyan)" />
-                  <line x1="63" y1="38" x2="77" y2="38" stroke="#3ee6ff" stroke-width="2" marker-end="url(#arr-cyan)" />
-                  <rect x="29" y="18" width="30" height="40" rx="14" fill="rgba(62,230,255,0.12)" stroke="#3ee6ff" stroke-width="2" />
-                  <line x1="44" y1="18" x2="44" y2="35" stroke="#3ee6ff" stroke-width="1.5" />
-                  <line x1="29" y1="35" x2="59" y2="35" stroke="#3ee6ff" stroke-width="1.5" />
-                  <rect x="42" y="23" width="4" height="8" rx="2" fill="#ffe81f" />
-                </svg>
-                <span class="vc-caption"><strong>MOVE MOUSE</strong> or <strong>ARROWS</strong><br/>360° Aim &amp; Pitch</span>
-              </div>
-
-              <!-- Keycap Cluster -->
-              <div class="vc-visual-box">
-                <div class="key-cluster">
-                  <div class="key-row"><kbd class="key-cap">W</kbd></div>
-                  <div class="key-row">
-                    <kbd class="key-cap">A</kbd>
-                    <kbd class="key-cap">S</kbd>
-                    <kbd class="key-cap">D</kbd>
-                  </div>
-                </div>
-                <span class="vc-caption"><strong>W / S</strong> Speed &bull; <strong>A / D</strong> Turn</span>
-              </div>
-            </div>
-
-            <div class="vc-boost-strip">
-              <kbd class="key-cap wide orange">SHIFT</kbd>
-              <div class="vc-boost-bar"><span>AFTERBURNER BOOST</span></div>
-            </div>
-          </div>
-
-          <!-- Card 2: Weapons & Force -->
-          <div class="vc-card weapons-card">
-            <div class="vc-header">
-              <span class="vc-badge red">02</span>
-              <span>WEAPONS &amp; TARGETING</span>
-            </div>
-
-            <div class="vc-weapon-list">
-              <div class="vc-weapon-item">
-                <svg class="vc-icon-sm" viewBox="0 0 42 42" aria-hidden="true">
-                  <rect x="9" y="5" width="24" height="32" rx="11" fill="rgba(255,255,255,0.06)" stroke="#7ab8e8" stroke-width="1.8" />
-                  <path d="M9,19 L21,19 L21,5 A11,11 0 0,0 9,16 Z" fill="#ff3b3b" opacity="0.9" />
-                  <line x1="21" y1="5" x2="21" y2="19" stroke="#7ab8e8" stroke-width="1.5" />
-                  <line x1="9" y1="19" x2="33" y2="19" stroke="#7ab8e8" stroke-width="1.5" />
-                </svg>
-                <div class="vc-item-text">
-                  <div><kbd>LMB</kbd> / <kbd>SPACE</kbd></div>
-                  <span>Quad Lasers (Auto-Aim)</span>
-                </div>
-              </div>
-
-              <div class="vc-weapon-item">
-                <svg class="vc-icon-sm" viewBox="0 0 42 42" aria-hidden="true">
-                  <rect x="9" y="5" width="24" height="32" rx="11" fill="rgba(255,255,255,0.06)" stroke="#7ab8e8" stroke-width="1.8" />
-                  <path d="M21,5 L21,19 L33,19 L33,16 A11,11 0 0,0 21,5 Z" fill="#ff4dff" opacity="0.9" />
-                  <line x1="21" y1="5" x2="21" y2="19" stroke="#7ab8e8" stroke-width="1.5" />
-                  <line x1="9" y1="19" x2="33" y2="19" stroke="#7ab8e8" stroke-width="1.5" />
-                </svg>
-                <div class="vc-item-text">
-                  <div><kbd>RMB</kbd> / <kbd>X</kbd></div>
-                  <span>Proton Torpedo (Shatters small rocks)</span>
-                </div>
-              </div>
-
-              <div class="vc-weapon-item">
-                <svg class="vc-icon-sm" viewBox="0 0 42 42" aria-hidden="true">
-                  <circle cx="21" cy="21" r="13" fill="none" stroke="#44ff77" stroke-width="2" />
-                  <circle cx="21" cy="21" r="3" fill="#44ff77" />
-                  <line x1="21" y1="3" x2="21" y2="12" stroke="#44ff77" stroke-width="2" />
-                  <line x1="21" y1="30" x2="21" y2="39" stroke="#44ff77" stroke-width="2" />
-                  <line x1="3" y1="21" x2="12" y2="21" stroke="#44ff77" stroke-width="2" />
-                  <line x1="30" y1="21" x2="39" y2="21" stroke="#44ff77" stroke-width="2" />
-                </svg>
-                <div class="vc-item-text">
-                  <div><kbd>Z</kbd> Hold &bull; <kbd>TAB</kbd></div>
-                  <span>Auto-Follow Target &bull; Switch Ship</span>
-                </div>
-              </div>
-
-              <div class="vc-weapon-item jedi">
-                <svg class="vc-icon-sm" viewBox="0 0 42 42" aria-hidden="true">
-                  <circle cx="21" cy="21" r="15" fill="rgba(124,232,255,0.22)" stroke="#7ce8ff" stroke-width="2" />
-                  <circle cx="21" cy="21" r="9" fill="rgba(232,252,255,0.5)" stroke="#ffffff" stroke-width="1.5" />
-                  <circle cx="21" cy="21" r="4" fill="#ffffff" />
-                </svg>
-                <div class="vc-item-text">
-                  <div><kbd class="sky">J</kbd> <strong class="sky-txt">JEDI BLAST WAVE</strong></div>
-                  <span>Stuns &amp; clears sector (1 per 5 stages)</span>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <!-- Card 3: Power-Ups & Cockpit -->
-          <div class="vc-card field-card">
-            <div class="vc-header">
-              <span class="vc-badge gold">03</span>
-              <span>BOUNTIES &amp; COCKPIT</span>
-            </div>
-
-            <div class="vc-bounty-grid">
-              <div class="vc-bounty">
-                <svg class="vc-bounty-svg" viewBox="0 0 36 36" aria-hidden="true">
-                  <circle cx="18" cy="18" r="10" fill="#3ee6ff" opacity="0.88" />
-                  <ellipse cx="18" cy="18" rx="15" ry="6" fill="none" stroke="#9beeff" stroke-width="1.8" transform="rotate(-25 18 18)" />
-                </svg>
-                <strong>Shields</strong>
-                <span>+Shield &amp; Hull</span>
-              </div>
-
-              <div class="vc-bounty">
-                <svg class="vc-bounty-svg" viewBox="0 0 36 36" aria-hidden="true">
-                  <polygon points="18,5 30,18 18,31 6,18" fill="#ff4dff" opacity="0.9" />
-                  <ellipse cx="18" cy="18" rx="15" ry="6" fill="none" stroke="#ffb8ff" stroke-width="1.6" transform="rotate(25 18 18)" />
-                </svg>
-                <strong>Torpedoes</strong>
-                <span>+2 Missiles</span>
-              </div>
-
-              <div class="vc-bounty">
-                <svg class="vc-bounty-svg" viewBox="0 0 36 36" aria-hidden="true">
-                  <polygon points="18,3 23,18 18,33 13,18" fill="#e8fbff" />
-                  <ellipse cx="18" cy="18" rx="15" ry="6" fill="none" stroke="#38c8ff" stroke-width="2" transform="rotate(-35 18 18)" />
-                  <ellipse cx="18" cy="18" rx="15" ry="6" fill="none" stroke="#e6fbff" stroke-width="1.5" transform="rotate(35 18 18)" />
-                </svg>
-                <strong>Laser Boost</strong>
-                <span>3× Blue Plasma</span>
-              </div>
-            </div>
-
-            <div class="vc-toggles-box">
-              <div class="vc-toggles-title">QUICK TOGGLES</div>
-              <div class="vc-toggles-pills">
-                <span><kbd>T</kbd> Auto-Target</span>
-                <span><kbd>B</kbd> Stabilize</span>
-                <span><kbd>C</kbd> View</span>
-                <span><kbd>F</kbd> Mouse Lock</span>
-                <span><kbd>G</kbd> Fullscreen</span>
-                <span><kbd>M</kbd>/<kbd>N</kbd> Audio</span>
-                <span><kbd>P</kbd> Pause</span>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <div class="menu-actions">
-          <button id="btn-start" class="btn-primary">LAUNCH X-WING</button>
-          <button id="btn-custom-music" class="btn-secondary" title="Load your own Star Wars theme MP3/OGG/WAV">LOAD THEME MP3</button>
-          <button id="btn-quality" class="btn-secondary" title="Graphics quality (AUTO detects low-end devices). Press ` in flight for the performance overlay.">QUALITY: AUTO</button>
-          <input id="music-file-input" type="file" accept="audio/*" class="hidden" />
-        </div>
-      </div>
-    </div>
-
-    <!-- Pause Screen -->
-    <div id="pause-screen" class="overlay hidden">
-      <div class="menu-card compact">
-        <h2 class="game-subtitle">MISSION PAUSED</h2>
-        <p class="briefing-text">Standing by, Red Leader. Systems are on hold.</p>
-        <div class="menu-actions">
-          <button id="btn-resume" class="btn-primary">RESUME FLIGHT</button>
-          <button id="btn-restart-pause" class="btn-secondary">RESTART MISSION</button>
-        </div>
-      </div>
-    </div>
-
-    <!-- Game Over Screen -->
-    <div id="gameover-screen" class="overlay hidden">
-      <div class="menu-card compact">
-        <div class="starwars-subtitle danger">RED LEADER DOWN</div>
-        <h2 class="game-subtitle">STARFIGHTER DESTROYED</h2>
-        <div class="stats-summary">
-          <div class="stat-box">
-            <span class="stat-label">FINAL SCORE</span>
-            <span id="final-score" class="stat-value">0</span>
-          </div>
-          <div class="stat-box">
-            <span class="stat-label">WAVE REACHED</span>
-            <span id="final-wave" class="stat-value">1</span>
-          </div>
-          <div class="stat-box">
-            <span class="stat-label">SHIPS DESTROYED</span>
-            <span id="final-kills" class="stat-value">0</span>
-          </div>
-        </div>
-        <div class="menu-actions">
-          <button id="btn-continue" class="btn-primary">CONTINUE</button>
-          <button id="btn-restart" class="btn-secondary">NEW MISSION</button>
-        </div>
-      </div>
-    </div>
+  <div class="lightbox" role="dialog" aria-modal="true" aria-label="Image viewer" aria-hidden="true">
+    <button type="button" class="close" aria-label="Close">&times;</button>
+    <button type="button" class="nav-btn prev" aria-label="Previous image">&#8249;</button>
+    <button type="button" class="nav-btn next" aria-label="Next image">&#8250;</button>
+    <figure><img alt="" /><figcaption></figcaption></figure>
   </div>
 
-  <script type="module" src="./src/main.js"></script>
+  <script type="module" src="site/showcase.js"></script>
 </body>
 </html>

@@ -160,7 +160,7 @@ clause</a> that rejects them, which is how your code keeps the machine honest.</
 other. <code>main.js</code> owns the menu buttons; <code>_bindEvents</code> inside <code>game.js</code> owns the keyboard.</p>
 <figure class="diagram"><pre class="mermaid">
 flowchart LR
-  BTN["index.html buttons<br/>(wired in main.js)"] --> T["Transitions<br/>startNewGame · continueGame<br/>pause · resume"]
+  BTN["play.html buttons<br/>(wired in main.js)"] --> T["Transitions<br/>startNewGame · continueGame<br/>pause · resume"]
   KEY["_bindEvents (P, Esc, J)"] --> T
   DMG["_damagePlayer"] --> DEATH["_beginPlayerDeath → _gameOver"]
   T --> MODE(("this.mode"))
@@ -252,7 +252,7 @@ so you can <em>see</em> what happened:</p>
 <h3>Game over and the high score</h3>
 {{code:src/game.js|symbol=_gameOver|hl=this._postDeathFx = 2.6;;localStorage.setItem(HIGHSCORE_KEY, String(this.highScore));;this._toggleOverlay('gameover-screen', true);}}
 <p>Three jobs: stop anything still "live" (warp tunnel, beams, muzzle glow, engine sound), save the high score, then fill in and show the
-overlay. The overlay itself is plain HTML in <code>index.html</code>; showing or hiding it is one class toggle:</p>
+overlay. The overlay itself is plain HTML in <code>play.html</code>; showing or hiding it is one class toggle:</p>
 {{code:src/game.js|symbol=_toggleOverlay}}
 <p>The <code>.hidden</code> class is <code>display: none !important</code> in <code>styles.css</code>. Using a CSS class instead of
 setting <code>style.display</code> keeps the "how it looks" decision in the stylesheet, and the <code>!important</code> wins over any

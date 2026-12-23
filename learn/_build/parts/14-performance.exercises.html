@@ -2,20 +2,20 @@
   <h3>Make the LOW tier even lighter</h3>
   <p>Tune the LOW tier for very weak devices: fewer background stars, a radar that redraws only 20 times a second, and a lower resolution floor. Where: {{ref:src/quality.js|find=  low: {}}</p>
   <details class="hint"><summary>Hint 1</summary><p>The fields you want are <code>starCount</code>, <code>hudFps</code> and <code>minPixelRatio</code>. <code>HudManager</code> turns <code>hudFps</code> into a redraw interval for the radar.</p></details>
-  <details class="hint"><summary>Hint 2</summary><p>You don't need a weak laptop to test: force the tier with <code>index.html?quality=low&amp;perf</code> and read the perf overlay.</p></details>
+  <details class="hint"><summary>Hint 2</summary><p>You don't need a weak laptop to test: force the tier with <code>play.html?quality=low&amp;perf</code> and read the perf overlay.</p></details>
   <details class="solution"><summary>Show solution</summary>
 <pre class="code" data-lang="js" data-title="src/quality.js, TIERS.low">starCount: 1500,
 minPixelRatio: 0.5,
 hudFps: 20,</pre>
-  <p>Open <code>index.html?quality=low&amp;perf</code>: the overlay should say <code>quality LOW</code>. The star field is visibly sparser, and the radar blips move in small steps (20 Hz). The pixel-ratio floor only matters if <code>AdaptiveResolution</code> decides to downgrade; you'd see the <code>dpr</code> value drop after a few seconds of slow frames. Remember to remove <code>?quality=low</code> afterwards (the URL parameter wins over the saved setting).</p></details>
+  <p>Open <code>play.html?quality=low&amp;perf</code>: the overlay should say <code>quality LOW</code>. The star field is visibly sparser, and the radar blips move in small steps (20 Hz). The pixel-ratio floor only matters if <code>AdaptiveResolution</code> decides to downgrade; you'd see the <code>dpr</code> value drop after a few seconds of slow frames. Remember to remove <code>?quality=low</code> afterwards (the URL parameter wins over the saved setting).</p></details>
 </article>
 <article class="exercise" data-level="medium">
   <h3>Show the draw-call count on the HUD</h3>
-  <p>Add a small <code>DRAWS: 74</code> readout under the score, fed from <code>renderer.info.render.calls</code>, so you can watch draw calls while you play without the perf overlay. Use the HUD's state object and dirty-checked text helper. Where: state is filled at {{ref:src/game.js|find=const hs = this._hudState;}}; markup {{ref:index.html|find=<div class="hud-panel hud-score-panel">}}; HUD update {{ref:src/hud.js|find=this._setTextCached('kills', this.killsEl, String(state.kills));}}</p>
+  <p>Add a small <code>DRAWS: 74</code> readout under the score, fed from <code>renderer.info.render.calls</code>, so you can watch draw calls while you play without the perf overlay. Use the HUD's state object and dirty-checked text helper. Where: state is filled at {{ref:src/game.js|find=const hs = this._hudState;}}; markup {{ref:play.html|find=<div class="hud-panel hud-score-panel">}}; HUD update {{ref:src/hud.js|find=this._setTextCached('kills', this.killsEl, String(state.kills));}}</p>
   <details class="hint"><summary>Hint 1</summary><p>Add <code>hs.drawCalls = this.renderer.info.render.calls;</code> next to the other <code>hs.*</code> lines. Think about <em>which</em> frame's count that is: the HUD updates before <code>renderer.render</code>, and <code>renderer.info</code> is reset at the start of each render.</p></details>
   <details class="hint"><summary>Hint 2</summary><p>The value changes as enemies come and go, but not every frame, so <code>_setTextCached</code> will skip most writes.</p></details>
   <details class="solution"><summary>Show solution</summary>
-<pre class="code" data-lang="html" data-title="index.html, inside .hud-score-panel">&lt;div class="hud-sub"&gt;DRAWS: &lt;span id="hud-draws"&gt;0&lt;/span&gt;&lt;/div&gt;</pre>
+<pre class="code" data-lang="html" data-title="play.html, inside .hud-score-panel">&lt;div class="hud-sub"&gt;DRAWS: &lt;span id="hud-draws"&gt;0&lt;/span&gt;&lt;/div&gt;</pre>
 <pre class="code" data-lang="js" data-title="src/game.js, _animate, with the other hs fields">hs.drawCalls = this.renderer.info.render.calls; // previous frame's count</pre>
 <pre class="code" data-lang="js" data-title="src/hud.js">// constructor
 this.drawsEl = document.getElementById('hud-draws');

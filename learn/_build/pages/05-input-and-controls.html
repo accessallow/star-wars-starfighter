@@ -368,7 +368,7 @@ hold W and Shift, tap C, move the mouse over the pad. The left side shows the <b
 the same; it now ignores repeats for one-shot actions (see the next section). Tick "Ignore auto-repeat" to see the fix: one press, one toggle.</p></aside>
 
 <h2>Buttons and toggles</h2>
-<p>The on-screen buttons live in <code>index.html</code> (the HUD row and the menu screens) and are wired in <code>src/main.js</code>:</p>
+<p>The on-screen buttons live in <code>play.html</code> (the HUD row and the menu screens) and are wired in <code>src/main.js</code>:</p>
 {{code:src/main.js|find=document.getElementById('btn-start')|after=26|hl=game.sound.init();;game.enterFullscreen();|title=main.js: menu buttons}}
 <ol class="annot">
   <li>{{ln:src/main.js|find=game.sound.init();|nth=1}} <b><a class="term" href="glossary.html#user-activation">User gestures</a> unlock features.</b> Audio, fullscreen and pointer lock are only allowed during a user action. That is why the
@@ -382,7 +382,7 @@ the same; it now ignores repeats for one-shot actions (see the next section). Ti
 <p>The toggle methods all follow one pattern: flip a boolean, then update the button's text and <code>active</code> class so the HUD reflects the state:</p>
 {{code:src/game.js|find=toggleAutoAim() {|after=16|title=toggleAutoAim and toggleAutoStab}}
 <p>{{ref:src/game.js|symbol=toggleCamera}}, {{ref:src/game.js|symbol=toggleMute}}, {{ref:src/game.js|symbol=toggleMusic}} and
-{{ref:src/game.js|symbol=toggleFullscreen}} work the same way. The pattern works, but the label strings are written twice (once in <code>index.html</code> for the
+{{ref:src/game.js|symbol=toggleFullscreen}} work the same way. The pattern works, but the label strings are written twice (once in <code>play.html</code> for the
 initial state, once here), so a rename must be done in both places.</p>
 <p>The quality button is special: it saves the new tier to <code>localStorage</code> and <b>reloads the page</b>, because antialiasing is fixed when the WebGL
 context is created and cannot be switched on a live renderer:</p>

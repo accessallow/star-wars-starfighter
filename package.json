@@ -5,6 +5,8 @@
   "main": "index.js",
   "scripts": {
     "build:three": "node tools/build-three.mjs",
+    "publish:capture": "node tools/publish/capture.mjs",
+    "publish:encode": "node tools/publish/encode.mjs",
     "test": "echo \"Error: no test specified\" && exit 1"
   },
   "keywords": [],
@@ -15,6 +17,9 @@
     "three": "^0.187.0"
   },
   "devDependencies": {
-    "esbuild": "^0.25.12"
+    "esbuild": "^0.25.12",
+    "gifenc": "^1.0.3",
+    "puppeteer-core": "^26.3.0",
+    "sharp": "^0.35.6"
   }
 }

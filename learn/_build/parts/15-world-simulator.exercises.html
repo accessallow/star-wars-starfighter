@@ -119,7 +119,7 @@ import { ENEMY_SPECS } from './data/enemy-specs.js';
 _raySphereIntersect(origin, dir, center, radius) {
   return raySphereIntersect(origin, dir, center, radius);
 }</pre>
-    <p>How to verify: open both <code>index.html</code> and <code>simulator.html</code> (with <code>python server.py</code>) and check the
+    <p>How to verify: open both <code>play.html</code> and <code>simulator.html</code> (with <code>python server.py</code>) and check the
     browser console for import errors. In the game, lasers must still hit TIEs and asteroids; in the simulator, spawn a squadron and fire
     the laser at it. Search the project for <code>ENEMY_META</code> and <code>_tmpVec3.copy(origin)</code>: neither should remain. Then
     write down the next candidate (the chase camera or the EMP malfunction) and repeat.</p>

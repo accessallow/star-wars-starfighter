@@ -984,6 +984,22 @@ kbd {
   background: rgba(62, 230, 255, 0.2);
 }
 
+.menu-about {
+  display: block;
+  margin-top: 16px;
+  text-align: center;
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  color: #7fdcff;
+  text-decoration: none;
+  opacity: 0.8;
+}
+
+.menu-about:hover {
+  opacity: 1;
+  text-decoration: underline;
+}
+
 .stats-summary {
   display: grid;
   grid-template-columns: repeat(3, 1fr);

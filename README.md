@@ -2,7 +2,7 @@
 
 A browser-playable 3D Star Wars space combat game built with **HTML5**, **Three.js**, **WebGL**, and the **Web Audio API**. Pilot a T-65 X-Wing through shifting planetary sectors, dogfight Imperial TIE squadrons, shatter meteoroid fields, and jump through hyperspace between waves.
 
-**[Play Live on GitHub Pages](https://accessallow.github.io/star-wars-starfighter/)**
+**[▶ Play now](https://accessallow.github.io/star-wars-starfighter/play.html)** · **[Showcase site](https://accessallow.github.io/star-wars-starfighter/)** · **[Starfighter Academy (course)](https://accessallow.github.io/star-wars-starfighter/learn/)**
 
 <p align="center">
   <a href="https://accessallow.github.io/star-wars-starfighter/">
@@ -18,13 +18,13 @@ A browser-playable 3D Star Wars space combat game built with **HTML5**, **Three.
       <a href="https://accessallow.github.io/star-wars-starfighter/">
         <img src="./assets/gameplay.gif" width="100%" alt="T-65 X-Wing Orbital Dogfight" />
       </a>
-      <br /><sub><b>Orbital &amp; Atmospheric Dogfight</b> — Sculpted T-65 X-Wing engaging Imperial wings over Bespin Cloud City Sunset</sub>
+      <br /><sub><b>Orbital &amp; Atmospheric Dogfight</b> — The X-Wing takes on Vader's Black Squadron over Bespin Cloud City Sunset</sub>
     </td>
     <td width="50%" align="center">
       <a href="https://accessallow.github.io/star-wars-starfighter/">
         <img src="./assets/hyperspace_jump.gif" width="100%" alt="Open-Stars Hyperspace Jump" />
       </a>
-      <br /><sub><b>Hyperspace Sector Jump</b> — Turn toward open stars, jump through hyperspace, and drop straight into Mon Cala Reef Orbit</sub>
+      <br /><sub><b>Hyperspace Sector Jump</b> — Clear Mon Cala Reef Orbit, turn toward open stars and drop out into the next sector's dogfight</sub>
     </td>
   </tr>
   <tr>
@@ -32,13 +32,13 @@ A browser-playable 3D Star Wars space combat game built with **HTML5**, **Three.
       <a href="https://accessallow.github.io/star-wars-starfighter/">
         <img src="./assets/jedi_blast.gif" width="100%" alt="Jedi Blast Wave Shockwave" />
       </a>
-      <br /><sub><b>Jedi Blast Wave (`J`)</b> — Patronus-blue Force hemisphere inducing electrical malfunctions and chain-detonating TIE wings</sub>
+      <br /><sub><b>Jedi Blast Wave (`J`)</b> — Five rings of blue Force energy over the Kessel Maelstrom: TIEs malfunction, then detonate</sub>
     </td>
     <td width="50%" align="center">
       <a href="https://accessallow.github.io/star-wars-starfighter/">
         <img src="./assets/cockpit_assault.gif" width="100%" alt="Cockpit View Dogfight & Torpedo Strike" />
       </a>
-      <br /><sub><b>Cockpit View Assault (`C`)</b> — High-speed boost strafing runs and proton torpedo strikes over Coruscant Core Orbit</sub>
+      <br /><sub><b>Cockpit View Assault (`C`)</b> — Live instruments, boost runs and proton torpedoes against a bomber wing over Coruscant Core Orbit</sub>
     </td>
   </tr>
 </table>
@@ -114,12 +114,17 @@ Under the hood:
 
 ```text
 star-wars-starfighter/
-├── index.html          # Main entry HTML, importmap, HUD, and overlays
+├── index.html          # Showcase landing page (reels, sector atlas, gallery, links); Play opens play.html
+├── play.html           # The game: entry HTML, importmap, HUD, and overlays
+├── simulator.html      # World simulator & builder (sector tuning sandbox)
+├── site/               # Showcase CSS/JS and media (animated WebP reels, stills)
+├── learn/              # Starfighter Academy: interactive course about this codebase
 ├── styles.css          # HUD, reticle, battery indicator, and menu styling
 ├── server.py           # Local no-cache Python HTTP dev server
 ├── package.json        # Three.js dependency metadata
 ├── tools/
-│   └── build-three.mjs # Builds the minified single-file three.js bundle
+│   ├── build-three.mjs # Builds the minified single-file three.js bundle
+│   └── publish/        # Gameplay capture + GIF/WebP encoding for the showcase and READMEs
 ├── vendor/
 │   └── three/          # Self-contained ES module build for static hosting (+ minified bundle)
 ├── assets/
@@ -145,13 +150,13 @@ star-wars-starfighter/
 
 ## Running Locally
 
-Because the game uses native ES modules, serve the directory over HTTP rather than opening `index.html` via `file://`:
+Because the game uses native ES modules, serve the directory over HTTP rather than opening `play.html` via `file://`:
 
 ```bash
 python server.py 8123
 ```
 
-Then open [http://localhost:8123](http://localhost:8123) in your browser.
+Then open [http://localhost:8123/play.html](http://localhost:8123/play.html) to play, or [http://localhost:8123](http://localhost:8123) for the showcase page.
 
 ---
 
@@ -166,3 +171,5 @@ git push origin main
 ```
 
 GitHub Pages automatically rebuilds and updates `https://accessallow.github.io/star-wars-starfighter/` shortly after each push to `main`.
+
+To refresh the gameplay GIFs, the showcase reels and stills, see [tools/publish/README.md](tools/publish/README.md) (`npm run publish:capture`, then `npm run publish:encode`).

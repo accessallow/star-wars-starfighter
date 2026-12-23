@@ -394,7 +394,7 @@ a.term { color: inherit; text-decoration: underline dotted var(--accent-2); text
 <div class="gentry" id="mesh"><dt>Mesh</dt><dd>A visible 3D object in Three.js: a <em>geometry</em> (shape) plus a <em>material</em> (look).<div class="seen">Seen in: <a href="00-big-picture.html">The Big Picture</a></div></dd></div>
 <div class="gentry" id="mesh-merging"><dt>Mesh merging</dt><dd>Copying the triangles of many static meshes that share a material into one geometry, so they draw in a single draw call. <code>mergeStaticMeshes</code> in <code>src/fx.js</code> takes the X-Wing from 107 to 42 draw calls.<div class="seen">Seen in: <a href="08-procedural-models.html#merging-107-meshes-into-42-draw-calls">Procedural Models</a></div></dd></div>
 <div class="gentry" id="mipmaps"><dt>Mipmaps</dt><dd>Pre-shrunk copies of a texture (½, ¼, … size) that the GPU uses when the texture appears small on screen, avoiding shimmering. They add about one third to the texture's memory.<div class="seen">Seen in: <a href="09-environment-and-sky.html#backdrop-images-streaming-and-gpu-memory">Environment &amp; Sky</a></div></dd></div>
-<div class="gentry" id="modulepreload"><dt>modulepreload</dt><dd>A <code>&lt;link rel="modulepreload"&gt;</code> hint in <code>index.html</code> that starts downloading and parsing an ES module before any <code>import</code> asks for it, avoiding a slow chain of round-trips (a waterfall).<div class="seen">Seen in: <a href="01-web-and-js-foundations.html">Web &amp; JavaScript Foundations</a></div></dd></div>
+<div class="gentry" id="modulepreload"><dt>modulepreload</dt><dd>A <code>&lt;link rel="modulepreload"&gt;</code> hint in <code>play.html</code> that starts downloading and parsing an ES module before any <code>import</code> asks for it, avoiding a slow chain of round-trips (a waterfall).<div class="seen">Seen in: <a href="01-web-and-js-foundations.html">Web &amp; JavaScript Foundations</a></div></dd></div>
 <h3 class="letter" id="letter-N">N</h3>
 <div class="gentry" id="narrow-phase"><dt>Narrow phase</dt><dd>The exact collision test (sphere vs sphere, ray vs sphere, segment vs sphere...) run on the candidate pairs left after the broad phase.<div class="seen">Seen in: <a href="07-weapons-and-collisions.html">Weapons &amp; Collisions</a></div></dd></div>
 <div class="gentry" id="ndc"><dt>NDC (normalised device coordinates)</dt><dd>The −1…+1 cube everything visible is mapped into by the camera: x left→right, y bottom→top, z near→far. Points behind the camera come out with z &gt; 1.<div class="seen">Seen in: <a href="3d-math-primer.html">3D Math Primer</a> · <a href="11-hud-and-cockpit.html">HUD &amp; Cockpit</a> · <a href="15-world-simulator.html">World Simulator &amp; Builder</a></div></dd></div>
@@ -504,7 +504,7 @@ a.term { color: inherit; text-decoration: underline dotted var(--accent-2); text
 </div>
 <div class="complete-row"><button type="button" class="mark-complete" data-slug="glossary">Mark this page complete</button></div>
 <nav class="pager"><a class="prev" href="quizzes.html"><small>Previous</small>Quizzes</a><a class="next" href="next-steps.html"><small>Next</small>Next Steps</a></nav>
-<footer class="foot">Built for the <em>star-wars-starfighter</em> codebase at commit <code>5f88b12</code>. Line numbers refer to that commit.</footer>
+<footer class="foot">Built for the <em>star-wars-starfighter</em> codebase at commit <code>34b5e86</code>. Line numbers refer to that commit.</footer>
 </article>
 </main>
 </div>

@@ -42,7 +42,7 @@ e.mesh.quaternion.slerp(targetQuat, 1 - Math.exp(-e.turnRate * dt));
   {{ref:src/game.js|symbol=_updateTargeting}} (it already has <code>this._forward</code> and loops over enemies), pass it
   to the HUD through the state object ({{ref:src/game.js|find=hs.incomingMissile = this.enemyMissiles.length > 0;}}), and
   display it like the missile warning ({{ref:src/hud.js|find=if (this.missileWarningEl) {}}); the warning element lives in
-  <code>index.html</code> next to <code>id="missile-warning"</code>.</p>
+  <code>play.html</code> next to <code>id="missile-warning"</code>.</p>
   <details class="hint"><summary>Hint 1</summary><p>"Behind" means the dot product of forward and the normalised direction to the enemy is strongly negative: <code>cos(145°) ≈ −0.82</code>.</p></details>
   <details class="hint"><summary>Hint 2</summary><p>Compare distances squared to skip a square root: <code>distSq &lt; 140 * 140</code>. But you need the length anyway to normalise, so <code>length()</code> once and divide is fine.</p></details>
   <details class="hint"><summary>Hint 3</summary><p><code>_updateTargeting</code> returns early when there are no enemies, so reset the flag before that early return. Don't use <code>this._tmpVec</code> for something you'll keep: a boolean is the only thing you store.</p></details>
@@ -76,7 +76,7 @@ if (this.sixWarningEl) {
 }
 </pre>
     <pre class="code" data-lang="html">
-&lt;!-- index.html, right after the missile-warning div --&gt;
+&lt;!-- play.html, right after the missile-warning div --&gt;
 &lt;div id="six-warning" class="missile-warning hidden" style="top: -72px"&gt;TIE ON YOUR SIX&lt;/div&gt;
 </pre>
     <p>How to verify: let a TIE get behind you (fly straight and slow with <kbd>S</kbd>); the warning appears as it

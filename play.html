@@ -1,0 +1,372 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <link rel="icon" href="data:," />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>STAR WARS: Rogue Starfighter — 3D Space Combat</title>
+  <link rel="stylesheet" href="./styles.css" />
+  <link rel="modulepreload" href="./vendor/three/three.module.min.js" />
+  <link rel="modulepreload" href="./src/game.js" />
+  <link rel="modulepreload" href="./src/models.js" />
+  <link rel="modulepreload" href="./src/environment.js" />
+  <link rel="modulepreload" href="./src/cockpit.js" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "./vendor/three/three.module.min.js"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="game-container">
+    <canvas id="game-canvas"></canvas>
+
+    <!-- Damage / Boost / Hyperdrive Screen Vignette -->
+    <div id="screen-fx"></div>
+
+    <!-- In-Game Tactical Rebel HUD -->
+    <div id="hud" class="hidden">
+      <canvas id="coord-canvas"></canvas>
+      <!-- Top Bar: Mission, Wave, Score -->
+      <div class="hud-top">
+        <div class="hud-panel hud-score-panel">
+          <div class="hud-label">SCORE</div>
+          <div id="hud-score" class="hud-value">000000</div>
+          <div class="hud-sub">KILLS: <span id="hud-kills">0</span> &nbsp;|&nbsp; HIGH: <span id="hud-highscore">0</span></div>
+        </div>
+
+        <div class="hud-panel hud-wave-panel">
+          <div class="hud-label">REBEL ALLIANCE // RED SQUADRON</div>
+          <div id="hud-wave" class="hud-value-sm">WAVE 1 — TIE PATROL</div>
+          <div class="hud-sub">HOSTILES REMAINING: <span id="hud-enemies">0</span></div>
+        </div>
+
+        <div class="hud-panel hud-controls-mini">
+          <button id="btn-mouselock" class="hud-btn" title="Lock Mouse for 360° Flight (F)">MOUSE LOCK</button>
+          <button id="btn-autoaim" class="hud-btn active" title="Toggle Auto-Targeting (T)">AUTO-TARGET: ON</button>
+          <button id="btn-autostab" class="hud-btn active" title="Toggle Auto-Stabilization (B)">AUTO-STAB: ON</button>
+          <button id="btn-fullscreen" class="hud-btn" title="Toggle Fullscreen (G)">FULLSCREEN</button>
+          <button id="btn-music" class="hud-btn active" title="Toggle Music (N)">MUSIC: ON</button>
+          <button id="btn-mute" class="hud-btn" title="Toggle Audio (M)">AUDIO: ON</button>
+          <button id="btn-camera" class="hud-btn" title="Switch View (C)">CAM: CHASE</button>
+          <button id="btn-pause" class="hud-btn" title="Pause (P)">PAUSE</button>
+        </div>
+      </div>
+
+      <!-- Wave Announcement Banner -->
+      <div id="wave-banner" class="hidden">
+        <div class="wave-banner-sub">INCOMING IMPERIAL SQUADRON</div>
+        <div id="wave-banner-title" class="wave-banner-title">WAVE 1</div>
+      </div>
+
+      <!-- 3D Projected Target Brackets & Offscreen Arrows -->
+      <div id="target-indicators"></div>
+
+      <!-- Center Targeting Computer Reticle -->
+      <div id="reticle">
+        <div class="reticle-ring"></div>
+        <div class="reticle-crosshair-h"></div>
+        <div class="reticle-crosshair-v"></div>
+        <div id="missile-warning" class="missile-warning hidden">MISSILE INCOMING</div>
+        <div id="torpedo-lock-box" class="torpedo-lock hidden">
+          <span id="torpedo-lock-text">LOCKING...</span>
+        </div>
+        <div id="laser-battery-wrap" class="laser-battery-wrap hidden" aria-label="Laser boost battery">
+          <div class="battery-body">
+            <div id="laser-battery-fill" class="battery-fill" style="width: 100%"></div>
+            <span class="battery-bolt">&#9889;</span>
+          </div>
+          <div class="battery-cap"></div>
+        </div>
+      </div>
+
+      <!-- Bottom HUD: Ship Systems & Tactical Radar -->
+      <div class="hud-bottom">
+        <!-- Left: Shields & Hull -->
+        <div class="hud-panel hud-vitals">
+          <div class="bar-row">
+            <span class="bar-label cyan">SHIELDS</span>
+            <div class="bar-track">
+              <div id="bar-shield" class="bar-fill cyan" style="width: 100%"></div>
+            </div>
+            <span id="val-shield" class="bar-num">100%</span>
+          </div>
+          <div class="bar-row">
+            <span class="bar-label amber">HULL</span>
+            <div class="bar-track">
+              <div id="bar-hull" class="bar-fill amber" style="width: 100%"></div>
+            </div>
+            <span id="val-hull" class="bar-num">100%</span>
+          </div>
+          <div class="bar-row">
+            <span class="bar-label green">LASERS</span>
+            <div class="bar-track">
+              <div id="bar-laser" class="bar-fill green" style="width: 100%"></div>
+            </div>
+            <span id="val-laser" class="bar-num">100%</span>
+          </div>
+        </div>
+
+        <!-- Center: Tactical 3D Radar -->
+        <div class="hud-radar-wrap">
+          <canvas id="radar-canvas" width="156" height="156"></canvas>
+          <div class="radar-label">TACTICAL SCANNER</div>
+        </div>
+
+        <!-- Right: Speed, Boost & Torpedoes -->
+        <div class="hud-panel hud-weapons">
+          <div class="bar-row">
+            <span class="bar-label orange">BOOST</span>
+            <div class="bar-track">
+              <div id="bar-boost" class="bar-fill orange" style="width: 100%"></div>
+            </div>
+            <span id="val-speed" class="bar-num">120 KT</span>
+          </div>
+          <div class="torpedo-row">
+            <span class="bar-label magenta">PROTON TORPEDOES</span>
+            <div id="torpedo-pips" class="torpedo-pips"></div>
+          </div>
+          <div class="jedi-row">
+            <span class="bar-label skyblue">JEDI BLAST WAVE</span>
+            <div class="jedi-status">
+              <div id="jedi-pips" class="jedi-pips"></div>
+              <span id="jedi-key-hint" class="jedi-key ready">[J]</span>
+            </div>
+          </div>
+          <div class="hud-hint">
+            MOUSE / ARROWS: Aim &amp; Turn &bull; A/D: Turn Left/Right &bull; W/S: Throttle &bull; SHIFT: Boost &bull; Z: Focus Target &bull; TAB: Next Target &bull; LMB/SPACE: Lasers &bull; RMB/X: Torpedo &bull; J: Jedi Blast Wave
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Start / Title Screen -->
+    <div id="start-screen" class="overlay">
+      <div class="crawl-bg"></div>
+      <div class="menu-card welcome-board">
+        <div class="starwars-subtitle">A LONG TIME AGO IN A GALAXY FAR, FAR AWAY...</div>
+        <h1 class="starwars-title">STAR WARS</h1>
+        <h2 class="game-subtitle">ROGUE STARFIGHTER: ORBITAL ASSAULT</h2>
+
+        <p class="briefing-text compact-brief">
+          Defend the Rebel fleet near the Death Star. Lock S-foils, blast Imperial TIE squadrons, and jump through hyperspace!
+        </p>
+
+        <div class="visual-controls-grid">
+          <!-- Card 1: Flight & Steering -->
+          <div class="vc-card flight-card">
+            <div class="vc-header">
+              <span class="vc-badge cyan">01</span>
+              <span>FLIGHT &amp; STEERING</span>
+            </div>
+
+            <div class="vc-diagram-row">
+              <!-- Mouse Aim SVG -->
+              <div class="vc-visual-box">
+                <svg class="vc-svg" viewBox="0 0 88 76" aria-hidden="true">
+                  <defs>
+                    <marker id="arr-cyan" markerWidth="6" markerHeight="6" refX="4" refY="3" orient="auto">
+                      <path d="M0,0 L6,3 L0,6 Z" fill="#3ee6ff" />
+                    </marker>
+                  </defs>
+                  <line x1="44" y1="15" x2="44" y2="5" stroke="#3ee6ff" stroke-width="2" marker-end="url(#arr-cyan)" />
+                  <line x1="44" y1="61" x2="44" y2="71" stroke="#3ee6ff" stroke-width="2" marker-end="url(#arr-cyan)" />
+                  <line x1="25" y1="38" x2="11" y2="38" stroke="#3ee6ff" stroke-width="2" marker-end="url(#arr-cyan)" />
+                  <line x1="63" y1="38" x2="77" y2="38" stroke="#3ee6ff" stroke-width="2" marker-end="url(#arr-cyan)" />
+                  <rect x="29" y="18" width="30" height="40" rx="14" fill="rgba(62,230,255,0.12)" stroke="#3ee6ff" stroke-width="2" />
+                  <line x1="44" y1="18" x2="44" y2="35" stroke="#3ee6ff" stroke-width="1.5" />
+                  <line x1="29" y1="35" x2="59" y2="35" stroke="#3ee6ff" stroke-width="1.5" />
+                  <rect x="42" y="23" width="4" height="8" rx="2" fill="#ffe81f" />
+                </svg>
+                <span class="vc-caption"><strong>MOVE MOUSE</strong> or <strong>ARROWS</strong><br/>360° Aim &amp; Pitch</span>
+              </div>
+
+              <!-- Keycap Cluster -->
+              <div class="vc-visual-box">
+                <div class="key-cluster">
+                  <div class="key-row"><kbd class="key-cap">W</kbd></div>
+                  <div class="key-row">
+                    <kbd class="key-cap">A</kbd>
+                    <kbd class="key-cap">S</kbd>
+                    <kbd class="key-cap">D</kbd>
+                  </div>
+                </div>
+                <span class="vc-caption"><strong>W / S</strong> Speed &bull; <strong>A / D</strong> Turn</span>
+              </div>
+            </div>
+
+            <div class="vc-boost-strip">
+              <kbd class="key-cap wide orange">SHIFT</kbd>
+              <div class="vc-boost-bar"><span>AFTERBURNER BOOST</span></div>
+            </div>
+          </div>
+
+          <!-- Card 2: Weapons & Force -->
+          <div class="vc-card weapons-card">
+            <div class="vc-header">
+              <span class="vc-badge red">02</span>
+              <span>WEAPONS &amp; TARGETING</span>
+            </div>
+
+            <div class="vc-weapon-list">
+              <div class="vc-weapon-item">
+                <svg class="vc-icon-sm" viewBox="0 0 42 42" aria-hidden="true">
+                  <rect x="9" y="5" width="24" height="32" rx="11" fill="rgba(255,255,255,0.06)" stroke="#7ab8e8" stroke-width="1.8" />
+                  <path d="M9,19 L21,19 L21,5 A11,11 0 0,0 9,16 Z" fill="#ff3b3b" opacity="0.9" />
+                  <line x1="21" y1="5" x2="21" y2="19" stroke="#7ab8e8" stroke-width="1.5" />
+                  <line x1="9" y1="19" x2="33" y2="19" stroke="#7ab8e8" stroke-width="1.5" />
+                </svg>
+                <div class="vc-item-text">
+                  <div><kbd>LMB</kbd> / <kbd>SPACE</kbd></div>
+                  <span>Quad Lasers (Auto-Aim)</span>
+                </div>
+              </div>
+
+              <div class="vc-weapon-item">
+                <svg class="vc-icon-sm" viewBox="0 0 42 42" aria-hidden="true">
+                  <rect x="9" y="5" width="24" height="32" rx="11" fill="rgba(255,255,255,0.06)" stroke="#7ab8e8" stroke-width="1.8" />
+                  <path d="M21,5 L21,19 L33,19 L33,16 A11,11 0 0,0 21,5 Z" fill="#ff4dff" opacity="0.9" />
+                  <line x1="21" y1="5" x2="21" y2="19" stroke="#7ab8e8" stroke-width="1.5" />
+                  <line x1="9" y1="19" x2="33" y2="19" stroke="#7ab8e8" stroke-width="1.5" />
+                </svg>
+                <div class="vc-item-text">
+                  <div><kbd>RMB</kbd> / <kbd>X</kbd></div>
+                  <span>Proton Torpedo (Shatters small rocks)</span>
+                </div>
+              </div>
+
+              <div class="vc-weapon-item">
+                <svg class="vc-icon-sm" viewBox="0 0 42 42" aria-hidden="true">
+                  <circle cx="21" cy="21" r="13" fill="none" stroke="#44ff77" stroke-width="2" />
+                  <circle cx="21" cy="21" r="3" fill="#44ff77" />
+                  <line x1="21" y1="3" x2="21" y2="12" stroke="#44ff77" stroke-width="2" />
+                  <line x1="21" y1="30" x2="21" y2="39" stroke="#44ff77" stroke-width="2" />
+                  <line x1="3" y1="21" x2="12" y2="21" stroke="#44ff77" stroke-width="2" />
+                  <line x1="30" y1="21" x2="39" y2="21" stroke="#44ff77" stroke-width="2" />
+                </svg>
+                <div class="vc-item-text">
+                  <div><kbd>Z</kbd> Hold &bull; <kbd>TAB</kbd></div>
+                  <span>Auto-Follow Target &bull; Switch Ship</span>
+                </div>
+              </div>
+
+              <div class="vc-weapon-item jedi">
+                <svg class="vc-icon-sm" viewBox="0 0 42 42" aria-hidden="true">
+                  <circle cx="21" cy="21" r="15" fill="rgba(124,232,255,0.22)" stroke="#7ce8ff" stroke-width="2" />
+                  <circle cx="21" cy="21" r="9" fill="rgba(232,252,255,0.5)" stroke="#ffffff" stroke-width="1.5" />
+                  <circle cx="21" cy="21" r="4" fill="#ffffff" />
+                </svg>
+                <div class="vc-item-text">
+                  <div><kbd class="sky">J</kbd> <strong class="sky-txt">JEDI BLAST WAVE</strong></div>
+                  <span>Stuns &amp; clears sector (1 per 5 stages)</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Card 3: Power-Ups & Cockpit -->
+          <div class="vc-card field-card">
+            <div class="vc-header">
+              <span class="vc-badge gold">03</span>
+              <span>BOUNTIES &amp; COCKPIT</span>
+            </div>
+
+            <div class="vc-bounty-grid">
+              <div class="vc-bounty">
+                <svg class="vc-bounty-svg" viewBox="0 0 36 36" aria-hidden="true">
+                  <circle cx="18" cy="18" r="10" fill="#3ee6ff" opacity="0.88" />
+                  <ellipse cx="18" cy="18" rx="15" ry="6" fill="none" stroke="#9beeff" stroke-width="1.8" transform="rotate(-25 18 18)" />
+                </svg>
+                <strong>Shields</strong>
+                <span>+Shield &amp; Hull</span>
+              </div>
+
+              <div class="vc-bounty">
+                <svg class="vc-bounty-svg" viewBox="0 0 36 36" aria-hidden="true">
+                  <polygon points="18,5 30,18 18,31 6,18" fill="#ff4dff" opacity="0.9" />
+                  <ellipse cx="18" cy="18" rx="15" ry="6" fill="none" stroke="#ffb8ff" stroke-width="1.6" transform="rotate(25 18 18)" />
+                </svg>
+                <strong>Torpedoes</strong>
+                <span>+2 Missiles</span>
+              </div>
+
+              <div class="vc-bounty">
+                <svg class="vc-bounty-svg" viewBox="0 0 36 36" aria-hidden="true">
+                  <polygon points="18,3 23,18 18,33 13,18" fill="#e8fbff" />
+                  <ellipse cx="18" cy="18" rx="15" ry="6" fill="none" stroke="#38c8ff" stroke-width="2" transform="rotate(-35 18 18)" />
+                  <ellipse cx="18" cy="18" rx="15" ry="6" fill="none" stroke="#e6fbff" stroke-width="1.5" transform="rotate(35 18 18)" />
+                </svg>
+                <strong>Laser Boost</strong>
+                <span>3× Blue Plasma</span>
+              </div>
+            </div>
+
+            <div class="vc-toggles-box">
+              <div class="vc-toggles-title">QUICK TOGGLES</div>
+              <div class="vc-toggles-pills">
+                <span><kbd>T</kbd> Auto-Target</span>
+                <span><kbd>B</kbd> Stabilize</span>
+                <span><kbd>C</kbd> View</span>
+                <span><kbd>F</kbd> Mouse Lock</span>
+                <span><kbd>G</kbd> Fullscreen</span>
+                <span><kbd>M</kbd>/<kbd>N</kbd> Audio</span>
+                <span><kbd>P</kbd> Pause</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="menu-actions">
+          <button id="btn-start" class="btn-primary">LAUNCH X-WING</button>
+          <button id="btn-custom-music" class="btn-secondary" title="Load your own Star Wars theme MP3/OGG/WAV">LOAD THEME MP3</button>
+          <button id="btn-quality" class="btn-secondary" title="Graphics quality (AUTO detects low-end devices). Press ` in flight for the performance overlay.">QUALITY: AUTO</button>
+          <input id="music-file-input" type="file" accept="audio/*" class="hidden" />
+        </div>
+        <a class="menu-about" href="./">&#9666; About this game: gameplay reels, sector atlas and the Starfighter Academy</a>
+      </div>
+    </div>
+
+    <!-- Pause Screen -->
+    <div id="pause-screen" class="overlay hidden">
+      <div class="menu-card compact">
+        <h2 class="game-subtitle">MISSION PAUSED</h2>
+        <p class="briefing-text">Standing by, Red Leader. Systems are on hold.</p>
+        <div class="menu-actions">
+          <button id="btn-resume" class="btn-primary">RESUME FLIGHT</button>
+          <button id="btn-restart-pause" class="btn-secondary">RESTART MISSION</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Game Over Screen -->
+    <div id="gameover-screen" class="overlay hidden">
+      <div class="menu-card compact">
+        <div class="starwars-subtitle danger">RED LEADER DOWN</div>
+        <h2 class="game-subtitle">STARFIGHTER DESTROYED</h2>
+        <div class="stats-summary">
+          <div class="stat-box">
+            <span class="stat-label">FINAL SCORE</span>
+            <span id="final-score" class="stat-value">0</span>
+          </div>
+          <div class="stat-box">
+            <span class="stat-label">WAVE REACHED</span>
+            <span id="final-wave" class="stat-value">1</span>
+          </div>
+          <div class="stat-box">
+            <span class="stat-label">SHIPS DESTROYED</span>
+            <span id="final-kills" class="stat-value">0</span>
+          </div>
+        </div>
+        <div class="menu-actions">
+          <button id="btn-continue" class="btn-primary">CONTINUE</button>
+          <button id="btn-restart" class="btn-secondary">NEW MISSION</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>

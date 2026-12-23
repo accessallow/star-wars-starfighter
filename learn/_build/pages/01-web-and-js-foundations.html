@@ -11,7 +11,7 @@ DOM, canvases, storage and the network. Every section points at a real line in y
 <table>
   <thead><tr><th>Concept</th><th>Where you'll see it</th></tr></thead>
   <tbody>
-    <tr><td>ES modules, import map, modulepreload</td><td><code>index.html</code>, every <code>src/*.js</code> file</td></tr>
+    <tr><td>ES modules, import map, modulepreload</td><td><code>play.html</code>, every <code>src/*.js</code> file</td></tr>
     <tr><td>Classes, constructors, <code>this</code></td><td><code>StarfighterGame</code>, <code>HudManager</code>, <code>SoundEngine</code>, <code>LightPool</code></td></tr>
     <tr><td><code>bind</code>, arrow functions, closures</td><td><code>_animate</code>, <code>_bindEvents</code>, <code>src/main.js</code>, <code>createXWing</code></td></tr>
     <tr><td>Destructuring, defaults, spread, <code>??</code>, <code>?.</code></td><td><code>createXWing</code>, <code>ShieldBubble</code>, <code>resolveQuality</code></td></tr>
@@ -31,13 +31,13 @@ DOM, canvases, storage and the network. Every section points at a real line in y
 directly and follows its <code>import</code> lines. That works because the files are
 <a class="term" href="glossary.html#es-module">ES modules</a>: each file declares what it shares with
 <code>export</code> and what it needs with <code>import</code>.</p>
-{{code:index.html|find=<link rel="modulepreload" href="./vendor/three/three.module.min.js" />|after=11|hl=importmap;"three"|title=The head of index.html}}
+{{code:play.html|find=<link rel="modulepreload" href="./vendor/three/three.module.min.js" />|after=11|hl=importmap;"three"|title=The head of play.html}}
 <ol class="annot">
-  <li>{{ln:index.html|find=<link rel="modulepreload" href="./vendor/three/three.module.min.js" />}} <b><a class="term" href="glossary.html#modulepreload">modulepreload</a>.</b> A hint: "start downloading (and parsing) these modules now, I'll need them." Without it the browser only discovers <code>game.js</code> after it has fetched and parsed <code>main.js</code>, then discovers <code>models.js</code> after parsing <code>game.js</code>, and so on: a slow chain of round-trips called a <em>waterfall</em>.</li>
-  <li>{{ln:index.html|find=<script type="importmap">}} <b>The <a class="term" href="glossary.html#import-map">import map</a>.</b> Your files say <code>import * as THREE from 'three'</code>. <code>'three'</code> is a <em>bare specifier</em>: not a path. Browsers don't know what it means, so the import map translates it to <code>./vendor/three/three.module.min.js</code>, a copy of Three.js r187 that lives in your repo.</li>
+  <li>{{ln:play.html|find=<link rel="modulepreload" href="./vendor/three/three.module.min.js" />}} <b><a class="term" href="glossary.html#modulepreload">modulepreload</a>.</b> A hint: "start downloading (and parsing) these modules now, I'll need them." Without it the browser only discovers <code>game.js</code> after it has fetched and parsed <code>main.js</code>, then discovers <code>models.js</code> after parsing <code>game.js</code>, and so on: a slow chain of round-trips called a <em>waterfall</em>.</li>
+  <li>{{ln:play.html|find=<script type="importmap">}} <b>The <a class="term" href="glossary.html#import-map">import map</a>.</b> Your files say <code>import * as THREE from 'three'</code>. <code>'three'</code> is a <em>bare specifier</em>: not a path. Browsers don't know what it means, so the import map translates it to <code>./vendor/three/three.module.min.js</code>, a copy of Three.js r187 that lives in your repo.</li>
 </ol>
 <p>The page then starts everything with a single module script at the bottom of the body:</p>
-{{code:index.html|find=<script type="module" src="./src/main.js"></script>|title=The only script tag that runs code}}
+{{code:play.html|find=<script type="module" src="./src/main.js"></script>|title=The only script tag that runs code}}
 <p>And <code>main.js</code> imports the pieces it needs by relative path:</p>
 {{code:src/main.js|find=import { StarfighterGame }|after=6|hl=window.starfighter}}
 <p>Each import names something the other file exported. For example, <code>game.js</code> exports the class with
@@ -48,7 +48,7 @@ table or the <code>ARENA_RADIUS</code> constant at the top of <code>game.js</cod
 
 <figure class="diagram"><pre class="mermaid">
 flowchart LR
-  HTML["index.html"] --> MAIN["main.js"]
+  HTML["play.html"] --> MAIN["main.js"]
   MAIN --> GAME["game.js"]
   MAIN --> QUAL["quality.js"]
   GAME --> AUDIO["audio.js"]
@@ -67,7 +67,7 @@ flowchart LR
 <code>models.js</code>) are shared by everyone who imports from that file. That is why a material table declared at
 the top of <code>models.js</code> behaves like a global cache.</p></aside>
 
-<aside class="callout warn"><p>Modules do not load from <code>file://</code> URLs: double-clicking <code>index.html</code> gives
+<aside class="callout warn"><p>Modules do not load from <code>file://</code> URLs: double-clicking <code>play.html</code> gives
 a blank page and CORS errors in the console. That's why the repo ships <code>server.py</code>
 (<code>python server.py 8123</code>, then open <code>http://localhost:8123</code>).</p></aside>
 
@@ -665,7 +665,7 @@ wave 2, and watch the green bolts. Then change it back.</p></aside>
 
 <h2>Recap</h2>
 <ul>
-  <li>The game is plain <b>ES modules</b>: <code>index.html</code> maps <code>'three'</code> with an <b>import map</b>, preloads key files, and starts <code>src/main.js</code>.</li>
+  <li>The game is plain <b>ES modules</b>: <code>play.html</code> maps <code>'three'</code> with an <b>import map</b>, preloads key files, and starts <code>src/main.js</code>.</li>
   <li><b>Classes</b> hold state on <code>this</code>; <code>this</code> depends on how a function is called, so <code>_animate</code> is <b>bound</b> once before being handed to <code>requestAnimationFrame</code>.</li>
   <li><b>Arrow functions</b> keep the outer <code>this</code> in event handlers; <b>closures</b> keep variables alive (main.js buttons, the X-Wing's glow helpers, <code>buildSpaceEnvironment</code>).</li>
   <li><b>Destructuring + defaults</b> make option objects tidy; <code>??</code> and <code>?.</code> handle missing values.</li>

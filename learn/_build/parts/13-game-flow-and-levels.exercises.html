@@ -41,7 +41,7 @@ if (this.wave &gt; 0 &amp;&amp; this.wave % 3 === 0 &amp;&amp; this._lastJediGra
   <h3>Limit CONTINUE to three uses per mission</h3>
   <p>Unlimited continues make the high score meaningless. Allow three continues per mission, hide the CONTINUE button when none are left,
   and show how many remain on the button. Where: {{ref:src/game.js|symbol=startNewGame}}, {{ref:src/game.js|symbol=continueGame}},
-  {{ref:src/game.js|symbol=_gameOver}} and the button in <code>index.html</code> ({{ref:index.html|find=id="btn-continue"}}).</p>
+  {{ref:src/game.js|symbol=_gameOver}} and the button in <code>play.html</code> ({{ref:play.html|find=id="btn-continue"}}).</p>
   <details class="hint"><summary>Hint 1</summary><p>You need one new field, e.g. <code>this.continuesLeft</code>. Initialise it in the constructor (next to <code>this.continueGraceTimer = 0;</code>) and reset it in <code>startNewGame</code>.</p></details>
   <details class="hint"><summary>Hint 2</summary><p>Add a second guard to <code>continueGame</code>, and in <code>_gameOver</code> use the same <code>.hidden</code> class that <code>_toggleOverlay</code> uses to hide the button.</p></details>
   <details class="solution"><summary>Show solution</summary>
@@ -68,8 +68,8 @@ btn.textContent = `CONTINUE (${this.continuesLeft})`;</pre>
   <p>Make the game winnable: clearing wave 12 should show a "MISSION ACCOMPLISHED" overlay with the final score instead of jumping to
   hyperspace. This adds a sixth state to the machine. Where: the wave-clear check in {{ref:src/game.js|symbol=_animate}}
   ({{ref:src/game.js|find=else if (this.enemies.length === 0) {}}), the static-render branch
-  ({{ref:src/game.js|find=this.mode === 'gameover') {}}), the overlays in <code>index.html</code>
-  ({{ref:index.html|find=<div id="gameover-screen" class="overlay hidden">}}) and the buttons in <code>src/main.js</code>.</p>
+  ({{ref:src/game.js|find=this.mode === 'gameover') {}}), the overlays in <code>play.html</code>
+  ({{ref:play.html|find=<div id="gameover-screen" class="overlay hidden">}}) and the buttons in <code>src/main.js</code>.</p>
   <details class="hint"><summary>Hint 1</summary><p>List every place that must know about the new state: who enters it (wave-clear check), what <code>_animate</code> does in it (treat it like <code>'gameover'</code>: render once), how you leave it (a button that calls <code>startNewGame</code>), and who hides its overlay (<code>startNewGame</code>).</p></details>
   <details class="hint"><summary>Hint 2</summary><p>Insert a new branch <em>before</em> the existing <code>else if (this.enemies.length === 0)</code> so wave 12 never reaches <code>_startHyperspaceJump</code>. Copy <code>_gameOver</code> as a starting point for <code>_victory</code>: you want the same high-score save, HUD hide and pointer-lock release.</p></details>
   <details class="solution"><summary>Show solution</summary>
@@ -105,7 +105,7 @@ _victory() {
 
 // startNewGame, next to the other overlay toggles:
 this._toggleOverlay('victory-screen', false);</pre>
-    <pre class="code" data-lang="html">&lt;!-- index.html, after the game-over screen --&gt;
+    <pre class="code" data-lang="html">&lt;!-- play.html, after the game-over screen --&gt;
 &lt;div id="victory-screen" class="overlay hidden"&gt;
   &lt;div class="menu-card compact"&gt;
     &lt;h2 class="game-subtitle"&gt;MISSION ACCOMPLISHED&lt;/h2&gt;

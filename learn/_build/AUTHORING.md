@@ -2,7 +2,7 @@
 
 The course teaches a beginner game developer how THEIR game works. The game lives at
 `C:\Code\star-wars-starfighter` (branch `perf/low-end-optimizations`, commit be20648). It is a browser
-space shooter: plain ES modules + Three.js r187, no framework. Entry points: `index.html` -> `src/main.js`
+space shooter: plain ES modules + Three.js r187, no framework. Entry points: `play.html` -> `src/main.js`
 -> `StarfighterGame` in `src/game.js`; and `simulator.html` -> `src/sim-main.js` -> `WorldSimulator`
 (`src/simulator.js`) + `WorldBuilder` (`src/world-builder.js`).
 

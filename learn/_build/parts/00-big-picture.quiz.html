@@ -3,13 +3,13 @@
   <ul class="choices">
     <li>The <code>&lt;link rel="modulepreload"&gt;</code> tags in the <code>&lt;head&gt;</code></li>
     <li>The import map</li>
-    <li><code>&lt;script type="module" src="./src/main.js"&gt;</code> at the bottom of <code>index.html</code></li>
+    <li><code>&lt;script type="module" src="./src/main.js"&gt;</code> at the bottom of <code>play.html</code></li>
     <li><code>server.py</code></li>
   </ul>
   <div class="explain"><code>main.js</code> is the entry point: it creates <code>new StarfighterGame(canvas)</code>. Modulepreload only <em>downloads</em> files early, and the import map only tells the browser where <code>'three'</code> lives. <code>server.py</code> just serves files.</div>
 </div>
 <div class="quiz-q" data-correct="0">
-  <p class="prompt">What does the import map in <code>index.html</code> do?</p>
+  <p class="prompt">What does the import map in <code>play.html</code> do?</p>
   <ul class="choices">
     <li>Maps the bare name <code>'three'</code> to the file <code>./vendor/three/three.module.min.js</code></li>
     <li>Bundles all <code>src/</code> files into one</li>

@@ -43,8 +43,8 @@ flowchart LR
 <aside class="callout alt"><p>Many commercial engines draw the HUD inside the 3D renderer (Unity's UI canvas, Unreal's UMG). In a browser, the DOM is a strong choice because the browser already has a fast text engine and a separate <a class="term" href="glossary.html#compositor">compositor</a> that can move layers around without touching the WebGL canvas. The trade-off is that you must understand the browser's rendering pipeline, which is what the next sections are about.</p></aside>
 
 <h2>The HUD markup</h2>
-<p>All HUD elements are written in <code>index.html</code> inside <code>&lt;div id="hud" class="hidden"&gt;</code>. Here is one panel: three label/track/fill/number rows.</p>
-{{code:index.html|find=<div class="hud-panel hud-vitals">|after=22|hl=id="bar-shield";id="val-shield"}}
+<p>All HUD elements are written in <code>play.html</code> inside <code>&lt;div id="hud" class="hidden"&gt;</code>. Here is one panel: three label/track/fill/number rows.</p>
+{{code:play.html|find=<div class="hud-panel hud-vitals">|after=22|hl=id="bar-shield";id="val-shield"}}
 <p>The constructor of <code>HudManager</code> looks every one of these ids up <em>once</em> and keeps the element references in fields ({{ref:src/hud.js|find=this.scoreEl = document.getElementById('hud-score');}}). Calling <code>getElementById</code> every frame would work, but it is wasted effort: the elements never change.</p>
 <aside class="callout note"><p>The <code>#target-indicators</code> container starts empty. Brackets and arrows are created by JavaScript on demand and then reused (see "Pooling DOM nodes" below).</p></aside>
 

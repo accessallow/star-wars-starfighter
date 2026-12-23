@@ -47,7 +47,7 @@ minutes: 50
   <li><strong>Repeatable runs</strong>: the numbers in the table were taken by an automated Chrome run on the real GPU, alternating before/after builds. FPS and start-up times are noisy (anything else running on the laptop affects them); draw-call and shader-link counts are exact, which is why they're the most trusted figures.</li>
 </ul>
 <aside class="callout why"><p>The performance pass also tried ideas that measurement then rejected, for example caching the HUD's coordinate-tape rulers (the cost turned out to be the browser's style recalculation, not the drawing) and moving some sky math to the vertices. Both were reverted because they didn't help. "Measure, change one thing, measure again" is the whole method.</p></aside>
-<aside class="callout try"><p>Open the game with <code>index.html?perf</code>, start a wave and watch <code>draws</code> while a few TIEs explode. Then reload with <code>?perf&amp;quality=low</code> and compare draws, triangles and the dpr value.</p></aside>
+<aside class="callout try"><p>Open the game with <code>play.html?perf</code>, start a wave and watch <code>draws</code> while a few TIEs explode. Then reload with <code>?perf&amp;quality=low</code> and compare draws, triangles and the dpr value.</p></aside>
 
 <h2>Map of the techniques</h2>
 <figure class="diagram"><pre class="mermaid">
@@ -261,7 +261,7 @@ renderer.setAnimationLoop((now) => {
 <h2>Start-up: smaller downloads, warm-ups</h2>
 <p>Three.js r187 ships as two large module files (~2.1 MB of JavaScript). A tiny build script bundles and minifies them into one file:</p>
 {{code:tools/build-three.mjs|find=// Builds vendor/three/three.module.min.js|after=15}}
-<p>The import map in <code>index.html</code> points <code>'three'</code> at <code>vendor/three/three.module.min.js</code>. The game's own code is still unbundled ES modules (no build step for you), only the library is pre-built. Gzipped download went from 421 KB to 190 KB, and there's less JavaScript to parse.</p>
+<p>The import map in <code>play.html</code> points <code>'three'</code> at <code>vendor/three/three.module.min.js</code>. The game's own code is still unbundled ES modules (no build step for you), only the library is pre-built. Gzipped download went from 421 KB to 190 KB, and there's less JavaScript to parse.</p>
 <p>The rest of start-up work is about <em>when</em> things happen rather than how much: shaders compile asynchronously during the menu, the audio device opens 600 ms into the menu (<a href="12-audio.html">Audio</a>), and the HUD is laid out and painted invisibly under the menu (<a href="11-hud-and-cockpit.html">HUD &amp; Cockpit</a>). Together they cut the worst frame after the LAUNCH click from ~470–820 ms to ~80–150 ms.</p>
 <aside class="callout bug"><p>An open item from the performance pass: there are still about 3 seconds of start-up freeze before the menu animates (it was also there in the original). Holding back the first render until shaders finished compiling was tried and reverted because it gave no net gain. If you want a real-world optimisation project, this is it: profile the start-up in the Performance panel and see what dominates.</p></aside>
 
