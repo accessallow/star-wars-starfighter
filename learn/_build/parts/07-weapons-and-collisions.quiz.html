@@ -15,8 +15,8 @@
 </div>
 <div class="quiz-q" data-correct="2">
   <p class="prompt">You have 20 shield and 100 hull, and a 30-damage hit lands (no Jedi invulnerability). What happens in <code>_damagePlayer</code>?</p>
-  <ul class="choices"><li>Shield goes to −10, hull unchanged</li><li>Hull drops by 30, shield unchanged</li><li>Shield drops to 0, hull drops by 10, and shield regeneration pauses for 3.6 s</li><li>The hit is ignored because shields were up</li></ul>
-  <div class="explain">The shield absorbs <code>min(shield, amount)</code> = 20; the leftover 10 goes to the hull. Every hit also sets <code>shieldRegenDelay = 3.6</code>, so the shield only starts recharging after 3.6 s without being hit.</div>
+  <ul class="choices"><li>Shield goes to −10, hull unchanged</li><li>Hull drops by 30, shield unchanged</li><li>Shield drops to 0, hull drops by 10, and shield regeneration pauses (3.6 s on PILOT)</li><li>The hit is ignored because shields were up</li></ul>
+  <div class="explain">The shield absorbs <code>min(shield, amount)</code> = 20; the leftover 10 goes to the hull. Every hit also sets <code>shieldRegenDelay</code> to the difficulty level's delay (3.6 s on PILOT), so the shield only starts recharging after that long without being hit. The hull damage also ends your kill streak.</div>
 </div>
 <div class="quiz-q" data-correct="1">
   <p class="prompt">Why are all enemy bolts drawn with one <code>InstancedMesh</code> instead of one <code>Mesh</code> per bolt?</p>

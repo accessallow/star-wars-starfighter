@@ -1,6 +1,6 @@
 <!--
 title: Game Flow & Levels
-subtitle: How the game knows whether you are in the menu, flying, paused, exploding or reading "STARFIGHTER DESTROYED", and how waves, hyperspace jumps, Jedi blasts, power-ups and the high score fit around that.
+subtitle: How the game knows whether you are in the menu, flying, paused, exploding or reading "STARFIGHTER DESTROYED", and how difficulty levels, waves, bosses, objective missions, hyperspace jumps, Jedi blasts, power-ups, scoring and the high score fit around that.
 minutes: 45
 -->
 <h2>What this system does</h2>
@@ -21,7 +21,9 @@ href="glossary.html#wave">waves</a> of TIE fighters separated by hyperspace jump
     new sector, fight the next wave ({{ref:src/game.js|symbol=_spawnWave}}, {{ref:src/game.js|symbol=_startHyperspaceJump}},
     {{ref:src/game.js|symbol=_updateHyperspace}}).</li>
   <li>Around that cycle sit the rewards: power-ups ({{ref:src/game.js|symbol=_updatePowerups}}), Jedi Blast charges
-    ({{ref:src/game.js|symbol=activateJediBlast}}), score, kills and a saved high score.</li>
+    ({{ref:src/game.js|symbol=activateJediBlast}}), score with streaks and bonuses, kills and a saved high score per difficulty level.</li>
+  <li>Over all of it sits the <b>difficulty level</b> chosen on the launch screen (<code>src/difficulty.js</code>), and some waves carry an
+    <b>objective</b>: escort a transport, defend a cruiser, or hold the line.</li>
 </ul>
 <aside class="callout analogy"><p>Think of a theatre's <b>stage manager</b>. They don't act, build sets or sing. They keep a script that
 says "we are in Act 2, Scene 3", call the curtain up and down, hold the show when someone faints in the audience (pause), and cue the
@@ -35,7 +37,7 @@ always in exactly <b>one</b> of a fixed list of states, and it only moves betwee
 <table>
   <thead><tr><th>State</th><th>What the player sees</th><th>What <code>_animate</code> runs</th><th>Entered by</th></tr></thead>
   <tbody>
-    <tr><td><code>'menu'</code></td><td>Start screen over a slowly bobbing X-Wing</td><td>Asteroid spin, menu camera, render (at a reduced rate on low-end devices)</td><td>Constructor (initial state)</td></tr>
+    <tr><td><code>'menu'</code></td><td>Start screen over a slowly bobbing X-Wing</td><td>Asteroid spin, menu camera, render (at a reduced rate on low-end devices)</td><td>Constructor (initial state), <code>returnToMenu</code> (MAIN MENU on the game-over screen)</td></tr>
     <tr><td><code>'playing'</code></td><td>The game</td><td>Everything: player, AI, weapons, power-ups, waves, hyperspace, HUD</td><td><code>startNewGame</code>, <code>resume</code>, <code>continueGame</code></td></tr>
     <tr><td><code>'paused'</code></td><td>Frozen frame + pause menu</td><td>One render, then nothing</td><td><code>pause</code></td></tr>
     <tr><td><code>'dying'</code></td><td>Your X-Wing exploding, camera pulled back</td><td>The world (enemies, lasers, particles, camera) but <em>not</em> the player</td><td><code>_beginPlayerDeath</code></td></tr>
@@ -43,7 +45,7 @@ always in exactly <b>one</b> of a fixed list of states, and it only moves betwee
   </tbody>
 </table>
 <p>The state is declared in the constructor:</p>
-{{code:src/game.js|find=this.mode = 'menu';|after=3|hl=this.mode = 'menu'|title=The single source of truth for "where are we?"}}
+{{code:src/game.js|find=this.mode = 'menu';|nth=1|after=3|hl=this.mode = 'menu'|title=The single source of truth for "where are we?"}}
 <aside class="callout bug"><p>The comment on that line lists only four states. <code>'dying'</code> was added later (in the "X-Wing
 death blast before game over" change) and the comment was never updated. It's harmless at runtime, but it is exactly the kind of drift
 that makes state machines hard to trust: the only way to learn the real list is to search for every <code>this.mode =</code>
@@ -250,27 +252,34 @@ so you can <em>see</em> what happened:</p>
 </ol>
 
 <h3>Game over and the high score</h3>
-{{code:src/game.js|symbol=_gameOver|hl=this._postDeathFx = 2.6;;localStorage.setItem(HIGHSCORE_KEY, String(this.highScore));;this._toggleOverlay('gameover-screen', true);}}
+{{code:src/game.js|symbol=_gameOver|hl=this._postDeathFx = 2.6;;writeHighScore(this.difficultyId, this.highScore);;this._toggleOverlay('gameover-screen', true);}}
 <p>Three jobs: stop anything still "live" (warp tunnel, beams, muzzle glow, engine sound), save the high score, then fill in and show the
-overlay. The overlay itself is plain HTML in <code>play.html</code>; showing or hiding it is one class toggle:</p>
+overlay, including the continue button and the note under the stats ({{ref:src/game.js|symbol=_renderContinueState}}), which depend on the
+difficulty level. The overlay itself is plain HTML in <code>play.html</code>; showing or hiding it is one class toggle:</p>
 {{code:src/game.js|symbol=_toggleOverlay}}
 <p>The <code>.hidden</code> class is <code>display: none !important</code> in <code>styles.css</code>. Using a CSS class instead of
 setting <code>style.display</code> keeps the "how it looks" decision in the stylesheet, and the <code>!important</code> wins over any
 other display rule on the overlay.</p>
-<p>The high score is the game's only <a class="term" href="glossary.html#persistence">persistence</a>: it's read once in the
-constructor with <code>Number(localStorage.getItem(HIGHSCORE_KEY) || 0)</code> and written with
-<a class="term" href="glossary.html#localstorage">localStorage</a> under the key <code>'sw_rogue_starfighter_highscore'</code>
-({{ref:src/game.js|find=const HIGHSCORE_KEY}}). It's written in two places: here, and in
-{{ref:src/game.js|symbol=_destroyEnemy}} every time a kill pushes the score past the record.</p>
+<p>Besides the chosen difficulty level, the high score is the game's only <a class="term" href="glossary.html#persistence">persistence</a>.
+Each level keeps its own, in <a class="term" href="glossary.html#localstorage">localStorage</a>, through two guarded helpers in
+<code>src/difficulty.js</code> ({{ref:src/difficulty.js|symbol=readHighScore}}, {{ref:src/difficulty.js|symbol=writeHighScore}}). PILOT
+uses the original key <code>'sw_rogue_starfighter_highscore'</code>, so records from before difficulty levels existed still count; the others
+append the level's id. It's written in two places: here, and in {{ref:src/game.js|symbol=_awardScore}} every time points push the score
+past the record.</p>
 <aside class="callout bug"><p>Writing to <code>localStorage</code> on <em>every</em> record-breaking kill is a synchronous disk write in
 the middle of combat. It's tiny, so you won't notice it, but the usual approach is to keep the high score in memory and save only at
-the end of a run (which <code>_gameOver</code> already does) or on <code>pagehide</code>. Also note that the CONTINUE button keeps your
-score, so the "high score" can be grown without limit by dying and continuing: fine for a casual game, not for a leaderboard.</p></aside>
+the end of a run (which <code>_gameOver</code> already does) or on <code>pagehide</code>. Also note that on CADET and PILOT the CONTINUE
+button keeps your whole score, so their "high score" can be grown without limit by dying and continuing. ACE charges 25% of your score per
+continue and allows two; JEDI MASTER allows none, so its high score is an honest "best run".</p></aside>
 
 <h3>Continue: a second chance with a safety bubble</h3>
-<p>CONTINUE is generous: you keep your wave, sector, score, kills and the remaining enemies, but get full shields and hull. The clever
-part is how it avoids the "respawn and immediately die again" trap:</p>
-{{code:src/game.js|find=Restore survivability while keeping wave|after=54|hl=this.continueGraceTimer = 2.5;;e.mesh.position.copy(this.playerRoot.position).addScaledVector(away, 85);;this._lastTime = performance.now();|title=continueGame (most of it)}}
+<p>CONTINUE is generous: you keep your wave, sector, score, kills and the remaining enemies, but get full shields and hull. How generous
+depends on the difficulty level, which the method checks first:</p>
+{{code:src/game.js|symbol=continueGame|max=8|hl=this.continuesLeft <= 0;const penalty = Math.floor(this.score * this.diff.continuePenalty);}}
+<p><code>continuesLeft</code> starts at the level's <code>continues</code> (<code>Infinity</code> on CADET and PILOT, 2 on ACE, 0 on
+JEDI MASTER; <code>Infinity - 1</code> is still <code>Infinity</code>, so no special case is needed), and ACE takes a quarter of the score
+for each one. The kill streak is reset too. Then comes the clever part, how it avoids the "respawn and immediately die again" trap:</p>
+{{code:src/game.js|find=Restore survivability while keeping wave|after=58|hl=this.continueGraceTimer = 2.5;;e.mesh.position.copy(this.playerRoot.position).addScaledVector(away, 85);;this._lastTime = performance.now();|title=continueGame (most of the rest)}}
 <ol class="annot">
   <li>{{ln:src/game.js|find=this.continueGraceTimer = 2.5;}} <b>Grace timer.</b> For 2.5 seconds <code>_damagePlayer</code> ignores
     all hits (its guard checks <code>this.continueGraceTimer &gt; 0</code>). It counts down in
@@ -285,10 +294,38 @@ part is how it avoids the "respawn and immediately die again" trap:</p>
 <aside class="callout note"><p><code>continueGame</code> calls <code>setMusicIntensity(this.isWarping ? 0.45 : 1.0)</code>, but
 <code>_gameOver</code> always sets <code>isWarping = false</code> first, so the 0.45 branch can never run. It's a leftover, not a bug.</p></aside>
 
+<h2>Difficulty levels</h2>
+<p>The launch screen offers four levels: CADET, PILOT, ACE and JEDI MASTER. A level is nothing but a plain object of numbers in
+<code>src/difficulty.js</code>; nothing in the game asks "which level is this?", it just reads the numbers:</p>
+{{code:src/difficulty.js|find=  pilot: {|after=27|title=PILOT, the original balance (the other three levels have the same fields)}}
+<table>
+  <thead><tr><th>Field</th><th>CADET</th><th>PILOT</th><th>ACE</th><th>JEDI MASTER</th></tr></thead>
+  <tbody>
+    <tr><td>TIE aim scatter / damage per bolt</td><td>2.6 / 0.45</td><td>2.0 / 0.6</td><td>1.55 / 0.78</td><td>1.2 / 0.95</td></tr>
+    <tr><td>TIE hull / gap between shots / speed</td><td>×0.85 / ×1.2 / ×0.95</td><td>×1</td><td>×1.15 / ×0.88 / ×1.06</td><td>×1.3 / ×0.78 / ×1.12</td></tr>
+    <tr><td>Wave curve <code>ramp</code> / extra ships</td><td>0.8 / −1</td><td>1 / 0</td><td>1.2 / +1</td><td>1.4 / +2</td></tr>
+    <tr><td>Your shield recharge (per s) / delay</td><td>9 / 3.0 s</td><td>7.5 / 3.6 s</td><td>5.5 / 4.5 s</td><td>4.2 / 5.5 s</td></tr>
+    <tr><td>Power-up drop chance / torpedo regen</td><td>40% / 3 s</td><td>32% / 3.5 s</td><td>25% / 5 s</td><td>18% / 6.5 s</td></tr>
+    <tr><td>Continues (score cost)</td><td>unlimited</td><td>unlimited</td><td>2 (25%)</td><td>none</td></tr>
+    <tr><td>Score multiplier</td><td>×0.75</td><td>×1</td><td>×1.5</td><td>×2.2</td></tr>
+    <tr><td>Squadron tactic every / elites from wave</td><td>16 s / 10</td><td>12 s / 8</td><td>9 s / 6</td><td>7 s / 5</td></tr>
+  </tbody>
+</table>
+<p>The choice is remembered in <code>localStorage</code> ({{ref:src/difficulty.js|symbol=getDifficultyId}}) and locked in when a mission
+starts: <code>startNewGame</code> copies <code>DIFFICULTIES[this.difficultyId]</code> into <code>this.diff</code>, and every system reads
+<code>this.diff.something</code> from then on. Picking a level on the menu ({{ref:src/game.js|symbol=setDifficulty}}) only changes what
+the <em>next</em> mission will use. The selector buttons themselves are built in <code>src/main.js</code> from the same table, so adding a
+fifth level is one more entry in <code>DIFFICULTIES</code> and one more id in <code>DIFFICULTY_ORDER</code>.</p>
+<aside class="callout why"><p><b>Why a table of numbers instead of <code>if (difficulty === 'ace')</code> checks?</b> Because every check
+would have to be found and updated whenever a level is added or retuned, and a missed one is invisible. A table puts every knob of every
+level side by side, where you can compare them, and the game code stays the same for all four. It's the same "tuning numbers in data, not
+logic" habit as <code>ENEMY_SPECS</code> (<a href="06-enemies-and-ai.html">Enemies &amp; AI</a>).</p></aside>
+
 <h2>Waves: the game's levels</h2>
 <p>Instead of hand-built levels, the game has <b>waves</b>: a group of enemies that appears together, and a "level" ends when they're
-all destroyed. {{ref:src/game.js|symbol=_spawnWave}} decides who shows up:</p>
-{{code:src/game.js|find=_spawnWave(waveNum) {|after=36|hl=const total = Math.min(15, 6 + waveNum);;if (waveNum % 2 === 0) plan.push('vader');|title=Wave composition: hand-written for 1–4, procedural from 5}}
+all destroyed. {{ref:src/game.js|symbol=_planWave}} decides who shows up, and {{ref:src/game.js|symbol=_spawnWave}} places them, adds the
+boss on boss waves and sets up the objective on objective waves:</p>
+{{code:src/game.js|symbol=_spawnWave|hl=const objectiveType = this._objectiveForWave(waveNum);;if (boss) this._spawnGunboat();;if (objectiveType) this._setupObjective(objectiveType);|title=Placing a wave}}
 <table>
   <thead><tr><th>Wave</th><th>Label</th><th>Enemies</th></tr></thead>
   <tbody>
@@ -296,19 +333,28 @@ all destroyed. {{ref:src/game.js|symbol=_spawnWave}} decides who shows up:</p>
     <tr><td>2</td><td>INTERCEPTOR SQUADRON</td><td>4 fighters, 3 interceptors</td></tr>
     <tr><td>3</td><td>IMPERIAL BOMBER WING</td><td>4 fighters, 3 interceptors, 2 bombers</td></tr>
     <tr><td>4</td><td>VADER'S BLACK SQUADRON</td><td>Vader's TIE Advanced, 4 interceptors, 3 fighters</td></tr>
-    <tr><td>5+</td><td>IMPERIAL ARMADA</td><td><code>min(15, 6 + wave)</code> random ships (45% fighter, 35% interceptor, 20% bomber), plus Vader on even waves</td></tr>
+    <tr><td>5–9</td><td>IMPERIAL ARMADA</td><td><code>6 + wave</code> random ships (45% fighter, 35% interceptor, 20% bomber), plus Vader on even waves</td></tr>
+    <tr><td>10+</td><td>IMPERIAL VANGUARD</td><td>15 ships, one more every 3 waves up to 19; Vader every wave, two from wave 18; elites mixed in</td></tr>
+    <tr><td>5, 10, 15…</td><td>IMPERIAL GUNBOAT</td><td>A gunboat with four turrets, and a smaller escort</td></tr>
+    <tr><td>7, 13, 19…</td><td>ESCORT THE TRANSPORT</td><td>The usual squadron; a third of it hunts a Rebel transport</td></tr>
+    <tr><td>8, 14, 26…</td><td>DEFEND THE CRUISER</td><td>The usual squadron plus a bomber wing making for a Rebel cruiser</td></tr>
+    <tr><td>11, 17, 23…</td><td>HOLD THE LINE</td><td>Endless reinforcements for 60 s (and an asteroid storm in space)</td></tr>
   </tbody>
 </table>
-<p>This is a classic structure: <b>authored</b> early waves that teach one new enemy at a time (fighters, then interceptors, then bombers,
-then a boss), followed by an <b>endless procedural</b> phase. The <a class="term" href="glossary.html#wave">wave</a> label and the
-sector name go into the banner at the end of the function ({{ref:src/game.js|find=this.hud.showWaveBanner(`WAVE }}).</p>
+<p>The difficulty level then adds or removes ships (<code>extraEnemies</code>). This is a classic structure: <b>authored</b> early waves
+that teach one new enemy at a time (fighters, then interceptors, then bombers, then a boss), followed by an <b>endless generated</b> phase
+punctuated by special waves. The <a class="term" href="glossary.html#wave">wave</a> label and the sector name go into the banner at the end
+of the function ({{ref:src/game.js|find=this.hud.showWaveBanner(`WAVE }}), with a count of elite pilots when there are any.</p>
 
 <h3>The difficulty curve</h3>
-<p>Composition is only half the story. Every enemy's stats are scaled by the wave number as it's created:</p>
-{{code:src/game.js|find=const scaleHp =|after=9|title=Per-enemy scaling in _spawnWave}}
-<p>Each multiplier grows linearly and then hits a cap (<code>Math.min</code>). That shape (rise, then plateau) is a common
-<a class="term" href="glossary.html#difficulty-curve">difficulty curve</a>: it keeps late waves from becoming literally impossible. Drag
-the slider to see how the numbers evolve; the bars show the enemy count (wave 5+ uses the base count without the random mix).</p>
+<p>Composition is only half the story. Every enemy's stats are scaled by the "effective wave" <code>rw</code> as it's created
+(<code>rw</code> equals the wave number on PILOT and climbs faster on harder levels):</p>
+{{code:src/game.js|symbol=_waveScaling|title=Per-enemy scaling, used by _addEnemy}}
+<p>Each multiplier grows linearly and then hits a cap (<code>Math.min</code>); past wave 9 a second, much slower term keeps it creeping
+toward a higher ceiling. That shape (rise, flatten, slow climb) is a common
+<a class="term" href="glossary.html#difficulty-curve">difficulty curve</a>: late waves keep getting harder without becoming literally
+impossible. Drag the slider to see how the PILOT numbers evolve; the bars show the enemy count (generated waves use the base count, not
+the random mix; boss waves count the gunboat but not its turrets).</p>
 <div class="viz" id="diff-viz">
   <canvas width="800" height="280"></canvas>
   <div class="controls"><label>Wave <input type="range" min="1" max="20" step="1" value="6"><output>6</output></label></div>
@@ -320,16 +366,26 @@ the slider to see how the numbers evolve; the bars show the enemy count (wave 5+
   const slider = root.querySelector('input'); const out = root.querySelector('output'); const tbl = root.querySelector('.diff-table');
   const col = (v) => Academy.css(v);
   const N = 20;
+  // Mirrors _planWave and _waveScaling in src/game.js on PILOT (ramp 1, no extra ships)
+  function count(w) {
+    if (w <= 4) return [5, 7, 9, 8][w - 1];
+    const boss = w % 5 === 0;
+    const vaders = w >= 18 ? 2 : (w >= 10 || w % 2 === 0) ? 1 : 0;
+    let total = w <= 9 ? Math.min(15, 6 + w) : Math.min(19, 15 + Math.floor((w - 9) / 3));
+    if (boss) total = Math.min(10, 3 + Math.floor(w / 5) * 2);
+    return total + vaders + (boss ? 1 : 0);
+  }
   function stats(w) {
+    const over = Math.max(0, w - 9);
     return {
-      count: w === 1 ? 5 : w === 2 ? 7 : w === 3 ? 9 : w === 4 ? 8 : Math.min(15, 6 + w) + (w % 2 === 0 ? 1 : 0),
-      speed: Math.min(1.38, 1 + (w - 1) * 0.05),
-      turn: Math.min(1.4, 1 + (w - 1) * 0.05),
-      fire: Math.min(1.55, 1 + (w - 1) * 0.07),
-      dmg: Math.min(1.45, 1 + (w - 1) * 0.055),
-      hp: (40 + Math.min(84, Math.max(0, w - 1) * 6)) / 40,
-      spread: Math.max(2.6, 8.5 - (w - 1) * 0.65),
-      laser: 235 + Math.min(95, (w - 1) * 14)
+      count: count(w),
+      speed: Math.min(1.38, 1 + (w - 1) * 0.05) + Math.min(0.22, over * 0.015),
+      turn: Math.min(1.4, 1 + (w - 1) * 0.05) + Math.min(0.25, over * 0.015),
+      fire: Math.min(1.55, 1 + (w - 1) * 0.07) + Math.min(0.45, over * 0.03),
+      dmg: Math.min(1.45, 1 + (w - 1) * 0.055) + Math.min(0.45, over * 0.025),
+      hp: (40 + Math.min(84, Math.max(0, w - 1) * 6) + Math.min(80, Math.max(0, w - 15) * 4)) / 40,
+      spread: Math.max(2.6 - Math.min(0.5, over * 0.04), 8.5 - (w - 1) * 0.65),
+      laser: 235 + Math.min(95, (w - 1) * 14) + Math.min(45, over * 3)
     };
   }
   const SERIES = [
@@ -342,11 +398,11 @@ the slider to see how the numbers evolve; the bars show the enemy count (wave 5+
     ctx.clearRect(0, 0, c.width, c.height);
     ctx.font = '12px system-ui,sans-serif';
     const x = (i) => L + ((i - 1) / (N - 1)) * (R - L);
-    const yM = (m) => B - ((m - 1) / 2.2) * (B - T);       // multipliers 1..3.2
-    const yC = (n) => B - (n / 16) * (B - T);               // enemy count 0..16
+    const yM = (m) => B - ((m - 1) / 2.8) * (B - T);       // multipliers 1..3.8
+    const yC = (n) => B - (n / 22) * (B - T);               // enemy count 0..22
     // grid
     ctx.strokeStyle = col('--border'); ctx.fillStyle = col('--muted'); ctx.lineWidth = 1;
-    for (let m = 1; m <= 3.2; m += 0.5) { ctx.beginPath(); ctx.moveTo(L, yM(m)); ctx.lineTo(R, yM(m)); ctx.stroke(); ctx.fillText(m.toFixed(1) + '×', 8, yM(m) + 4); }
+    for (let m = 1; m <= 3.8; m += 0.5) { ctx.beginPath(); ctx.moveTo(L, yM(m)); ctx.lineTo(R, yM(m)); ctx.stroke(); ctx.fillText(m.toFixed(1) + '×', 8, yM(m) + 4); }
     for (let i = 1; i <= N; i++) { if (i === 1 || i % 2 === 0) ctx.fillText(String(i), x(i) - 5, B + 16); }
     ctx.fillText('wave', R - 20, B + 30);
     // count bars
@@ -378,14 +434,15 @@ the slider to see how the numbers evolve; the bars show the enemy count (wave 5+
   draw();
   if (Academy.onTheme) Academy.onTheme(draw);
 })();</script>
-<aside class="callout try"><p>In <code>src/game.js</code>, change <code>0.05</code> in
-<code>const speedMult = Math.min(1.38, 1 + (waveNum - 1) * 0.05);</code> to <code>0.15</code>. TIEs will reach full speed by wave 4
-instead of wave 9. Play waves 1–4 and feel how much harder it gets, then put it back.</p></aside>
-<aside class="callout why"><p>Most caps are reached between waves 8 and 15 (speed at wave 9, fire rate and damage around 9, HP at 15,
-the count of 15 at wave 9). After that, difficulty only comes from the random mix and Vader's extra HP on even waves
-(<code>spec.hp + Math.min(350, …)</code>). That's a deliberate choice: an endless game needs a ceiling, otherwise every run ends at the
-same wall. The trade-off is that very long runs get a little samey; games often add new <em>kinds</em> of challenge (boss waves, hazards)
-instead of bigger numbers.</p></aside>
+<aside class="callout try"><p>In <code>_waveScaling</code> ({{ref:src/game.js|symbol=_waveScaling}}), change <code>0.05</code> in the
+<code>speedMult</code> line, <code>Math.min(1.38, 1 + (rw - 1) * 0.05)</code>, to <code>0.15</code>. TIEs will reach full speed by
+wave 4 instead of wave 9. Play waves 1–4 and feel how much harder it gets, then put it back. Or leave the code alone and pick JEDI
+MASTER, whose <code>ramp</code> of 1.4 walks the same curve 40% faster.</p></aside>
+<aside class="callout why"><p>The first caps are reached between waves 8 and 15 (speed at wave 9, fire rate and damage around 9, HP at 15,
+the count of 15 at wave 9). In the original game that was the end of it: after wave 9 difficulty only came from the random mix and Vader's
+extra HP, so every later wave played the same. An endless game does need a ceiling, otherwise every run ends at the same wall, so the
+second term grows slowly and stops too. But numbers alone make long runs samey; the bigger change is new <em>kinds</em> of challenge:
+elite pilots, coordinated squadron tactics, a gunboat boss every 5th wave, and objective waves (below).</p></aside>
 
 <h2>The wave → hyperspace → wave cycle</h2>
 <p>Clearing a wave doesn't immediately spawn the next one. There's a little ceremony with careful <a class="term"
@@ -412,8 +469,14 @@ flowchart TD
 <h3>Detecting "wave cleared"</h3>
 <p>There's no "wave finished" event. Instead, every frame the active loop checks whether the enemy list is empty. This is called
 <b>polling</b>, and it's typical in game loops:</p>
-{{code:src/game.js|find=else if (this.enemies.length === 0) {|after=32|hl=this.wave % 5 === 0;const waitForPowerups = hasInboundPowerup;this._startHyperspaceJump()|title=The wave-clear check at the end of the active loop}}
+{{code:src/game.js|find=else if (this.enemies.length === 0 && !(this.objective|after=37|hl=this._resolveObjective(true);;this._awardWaveBonus();;this.wave % 5 === 0;const waitForPowerups = hasInboundPowerup;this._startHyperspaceJump()|title=The wave-clear check at the end of the active loop}}
 <ol class="annot">
+  <li>{{ln:src/game.js|find=else if (this.enemies.length === 0 && !(this.objective}} <b>An empty sky, except during HOLD THE LINE.</b>
+    In a survive wave the sky can be briefly empty between reinforcements (a Jedi blast can do that); the wave only ends when its clock does.</li>
+  <li>{{ln:src/game.js|find=if (this.objective && !this.objective.resolved) this._resolveObjective(true);}} An escort or defend objective
+    still open when the last enemy dies counts as a success (the transport jumps away, the cruiser is saved).</li>
+  <li>{{ln:src/game.js|find=this._awardWaveBonus();}} Speed and flawless bonuses, once per wave (<code>_waveBonusGiven</code>), see
+    "Scoring" below.</li>
   <li>{{ln:src/game.js|find=if (this.wave > 0 && this.wave % 5 === 0 && this._lastJediGrantWave !== this.wave) {}} <b>Jedi charge
     reward.</b> Clearing waves 5, 10, 15… grants one Jedi Blast (max 3). Because this block runs every frame while the sky is empty,
     <code>_lastJediGrantWave</code> remembers that this wave has already paid out, so you get one charge, not sixty per second.</li>
@@ -527,10 +590,53 @@ laser boost). Then {{ref:src/game.js|symbol=_updatePowerups}} spins them, pulls 
 can be "collected" by the exploding ship, adding shield to a dead pilot. It changes nothing visible (death is already locked in, and
 <code>continueGame</code> refills everything anyway), but it shows how each system needs to think about every state it can run in.</p></aside>
 
+<h2>Scoring: streaks and bonuses</h2>
+<p>Every point goes through {{ref:src/game.js|symbol=_awardScore}}, which applies the difficulty's score multiplier and keeps the level's
+high score. Kills go through {{ref:src/game.js|symbol=_scoreKill}} first, which adds two risk-and-reward multipliers:</p>
+{{code:src/game.js|find=  _streakMultiplier() {|after=24|hl=Math.floor(this.streak / 3) * 0.5;(this.autoAim ? 1 : 1.25);this.hud.showCallout(`KILL STREAK}}
+<ul>
+  <li><b>Kill streak.</b> +0.5 for every 3 kills, up to ×4. A <em>hull</em> hit ends it ({{ref:src/game.js|symbol=_breakStreak}}, called
+    from <code>_damagePlayer</code>); a shield hit doesn't, so keeping your shields up is how you keep the multiplier. Each new tier gets a
+    green callout, losing it a red one.</li>
+  <li><b>Manual flying.</b> +25% per kill while auto-target is off. The assist is fine; playing without it pays.</li>
+</ul>
+<p>Clearing a wave adds two more bonuses in {{ref:src/game.js|symbol=_awardWaveBonus}}:</p>
+{{code:src/game.js|symbol=_awardWaveBonus}}
+<p>A <b>speed bonus</b> for every second under par (22 s plus 4 s per ship, measured by <code>_waveClock</code>, which only runs while there
+are enemies) and a <b>flawless bonus</b> if the hull was never hit (<code>_waveHullHit</code>). HOLD THE LINE waves have a fixed length, so
+they pay no speed bonus. The result is a callout, not the banner: the hyperspace jump that follows takes the banner over at once.</p>
+<aside class="callout why"><p><b>Why reward risk instead of just making things harder?</b> A harder game pushes everyone; a reward lets
+skilled players push <em>themselves</em>. Flying without auto-target, finishing fast, staying unhurt: none is required, all of them pay.
+That's why the multipliers are a score system and not a difficulty setting.</p></aside>
+
+<h2>Objective waves</h2>
+<p>Some waves are missions rather than plain fights ({{ref:src/game.js|symbol=_objectiveForWave}}). Their state lives in
+<code>this.objective</code>, and the Rebel ships to protect in <code>this.friendlies</code>:</p>
+<table>
+  <thead><tr><th>Objective</th><th>Waves</th><th>Success</th><th>Failure</th></tr></thead>
+  <tbody>
+    <tr><td><b>Escort</b>: a Rebel transport crosses the sector; up to four TIEs make strafing runs on it</td><td>7, 13, 19…</td><td>It survives 60 s, or the squadron is destroyed first</td><td>It is destroyed</td></tr>
+    <tr><td><b>Defend</b>: a bomber wing makes straight for a Rebel cruiser; each bomb that lands costs it hull</td><td>8, 14, 26…</td><td>The bomber wing is gone with the cruiser still flying</td><td>Enough bombs land to sink it</td></tr>
+    <tr><td><b>Hold the line</b>: reinforcements keep arriving; in space sectors asteroids are flung at your flight path</td><td>11, 17, 23…</td><td>You survive 60 s; the Imperials jump out</td><td>(only by dying)</td></tr>
+  </tbody>
+</table>
+{{code:src/game.js|symbol=_resolveObjective|title=Every objective ends here, once}}
+<p>Success pays <code>1500 × wave</code> points, refills your shields, and the Rebel ship jumps to hyperspace in a flash. Failure costs
+the bonus and your kill streak, but not the run: the wave goes on until the TIEs are dead. Boss waves never carry an objective.</p>
+<p>Three pieces make the missions work, each covered elsewhere: TIEs that hunt a friendly ship steer with
+{{ref:src/game.js|symbol=_steerAtFriendly}} and fire bolts that can only hurt that ship (<a href="06-enemies-and-ai.html">Enemies &amp; AI</a>,
+<a href="07-weapons-and-collisions.html">Weapons &amp; Collisions</a>); the HUD shows the friendly ship with a green bracket and the
+objective in the wave panel (<a href="11-hud-and-cockpit.html">HUD &amp; Cockpit</a>); and {{ref:src/game.js|symbol=_updateObjective}}
+runs the clocks, reinforcements and asteroid storm every frame.</p>
+<aside class="callout warn"><p>The asteroid storm reuses the sector's own asteroids: it moves a rock ahead of you and gives it a velocity
+toward your flight path. The asteroid code normally reverses any rock that drifts more than 780 units from the origin; storm rocks are
+flagged <code>storm</code> to skip that rule, because the fight may be anywhere in the arena. When the storm ends the flags are cleared and
+the rocks slowed down, but they stay where they are until the next sector.</p></aside>
+
 <h2>Cleaning up between runs</h2>
 {{code:src/game.js|symbol=_clearDynamicObjects}}
 <p>This is the "strike the set" job: every dynamic object (enemies, bolts, torpedoes, missiles, power-ups, Jedi waves, pooled effects,
-shield hits, borrowed lights) is removed or returned to its pool, and the arrays are emptied with <code>length = 0</code> (which keeps
+shield hits, borrowed lights, Rebel ships and the objective) is removed or returned to its pool, and the arrays are emptied with <code>length = 0</code> (which keeps
 the same array object, so anyone holding a reference, like the HUD, sees the empty list). Notice pooled things are <em>released</em>,
 not destroyed: the next run reuses them without new allocations.</p>
 
@@ -555,8 +661,9 @@ transition can directly touch whatever it needs (the camera, the HUD, the sound 
 <h2>Pitfalls and weak spots</h2>
 <ul>
   <li><b>State lives in many flags.</b> <code>mode</code>, <code>isWarping</code>, <code>warpIgnited</code>, <code>jediBlastPendingWarp</code>,
-    <code>jediInvulnerable</code>, <code>continueGraceTimer</code>, <code>_postDeathFx</code>… Each combination must make sense. Every new
-    flag multiplies the cases to think about.</li>
+    <code>jediInvulnerable</code>, <code>continueGraceTimer</code>, <code>_postDeathFx</code>, and now <code>objective</code>,
+    <code>streak</code>, <code>_waveClock</code>, <code>_waveHullHit</code>, <code>_waveBonusGiven</code>… Each combination must make sense.
+    Every new flag multiplies the cases to think about.</li>
   <li><b>Hand-written resets</b> in the constructor, <code>startNewGame</code>, <code>continueGame</code>, <code>_relocateSector</code>
     and <code>_gameOver</code> must stay in sync.</li>
   <li><b>Unreachable code:</b> the <code>awaitingNextWave</code> / <code>postWarpDelay</code> path and the <code>isWarping</code> check in
@@ -565,7 +672,7 @@ transition can directly touch whatever it needs (the camera, the HUD, the sound 
   <li><b><a class="term" href="glossary.html#magic-number">Magic numbers</a></b> everywhere in pacing: 0.55, 2.2, 1.0, 0.5, 2.6, 0.86, 75,
     85, 22, 165… Named constants at the top of the file (as <code>POWERUP_PULL_RANGE</code> and <code>MAX_JEDI_BLASTS</code> already are)
     would make tuning much easier.</li>
-  <li><b>Unlimited continues</b> keep the score, so the saved high score isn't a fair "best run".</li>
+  <li><b>Unlimited continues</b> on CADET and PILOT keep the score, so those high scores aren't a fair "best run" (ACE and JEDI MASTER are).</li>
   <li><b>Per-kill <code>localStorage</code> writes</b> and per-EMP material allocations during combat.</li>
 </ul>
 
@@ -575,11 +682,15 @@ transition can directly touch whatever it needs (the camera, the HUD, the sound 
     playing</code>. Guard clauses at the top of each transition keep it consistent.</li>
   <li><code>_animate</code> branches on the mode with early returns: static render for paused, particle-only for the first 2.6 s of game
     over, "world but not player" for dying.</li>
-  <li>Waves 1–4 are authored, 5+ are procedural; stats scale linearly with caps (the difficulty curve).</li>
+  <li>A difficulty level is a table of numbers (<code>src/difficulty.js</code>) copied into <code>this.diff</code> when a mission starts;
+    it sets enemy strength, your recovery, continues and the score multiplier, and each level keeps its own high score.</li>
+  <li>Waves 1–4 are authored, 5+ are generated; stats scale linearly with caps, then keep creeping up slowly. Every 5th wave brings a
+    gunboat boss; waves 7, 8, 11 and on carry escort, defend and survive objectives.</li>
+  <li>Kills score with a streak multiplier (lost on hull damage) and a manual-flying bonus; clearing a wave pays speed and flawless bonuses.</li>
   <li>Wave clear → short breather (longer if a power-up is inbound) → align → 4.4 s warp driven by one <code>progress</code> value →
     sector swap at 0.5 → next wave at 0.86.</li>
   <li>Jedi Blast: a charge every 5th wave (max 3), EMP sweep, invulnerability until the next wave, then the normal jump.</li>
-  <li>The high score is the only thing persisted, in <code>localStorage</code>.</li>
+  <li>The high scores (one per level) and the chosen level are the only things persisted, in <code>localStorage</code>.</li>
 </ul>
 <h2>Where to look next</h2>
 <ul>

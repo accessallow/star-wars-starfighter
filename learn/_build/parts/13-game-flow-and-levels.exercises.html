@@ -16,50 +16,48 @@ if (this.wave &gt; 0 &amp;&amp; this.wave % 3 === 0 &amp;&amp; this._lastJediGra
 </article>
 
 <article class="exercise" data-level="medium">
-  <h3>Add a boss wave every 10 waves</h3>
-  <p>Give waves 10, 20, 30… a special composition: three of Vader's TIE Advanced plus six interceptors, labelled
-  <code>"DEATH SQUADRON"</code>. Where: the <code>if/else</code> ladder at the top of {{ref:src/game.js|symbol=_spawnWave}}, just before
-  {{ref:src/game.js|find=this.waveLabel = 'IMPERIAL ARMADA';}}</p>
-  <details class="hint"><summary>Hint 1</summary><p>Add another <code>else if</code> before the final <code>else</code>. Order matters: the first matching branch wins, and wave 10 would otherwise fall into the generic "IMPERIAL ARMADA" branch.</p></details>
-  <details class="hint"><summary>Hint 2</summary><p>You only need to fill <code>plan</code> with variant names and set <code>this.waveLabel</code>. The code after the ladder creates, positions and scales every ship in <code>plan</code>, including Vader's extra HP for later waves.</p></details>
+  <h3>Add a special wave every 12 waves</h3>
+  <p>Give waves 12, 24, 36… a special composition: three of Vader's TIE Advanced plus six interceptors, labelled
+  <code>"DEATH SQUADRON"</code>. None of those waves is a boss wave (every 5th) or an objective wave, so they are free. Where: the
+  <code>if/else</code> ladder in {{ref:src/game.js|symbol=_planWave}}.</p>
+  <details class="hint"><summary>Hint 1</summary><p>Add another <code>else if</code> before the final <code>else</code> (the generated waves). Order matters: the first matching branch wins.</p></details>
+  <details class="hint"><summary>Hint 2</summary><p>You only need to fill <code>plan</code> and set <code>label</code>. The code after the ladder still applies the difficulty's extra ships, and <code>_spawnWave</code> creates, positions and scales every ship in <code>plan</code>, including Vader's extra HP for later waves.</p></details>
   <details class="solution"><summary>Show solution</summary>
-    <pre class="code" data-lang="js">} else if (waveNum % 10 === 0) {
-  this.waveLabel = 'DEATH SQUADRON';
+    <pre class="code" data-lang="js">} else if (waveNum % 12 === 0) {
+  label = 'DEATH SQUADRON';
   for (let i = 0; i &lt; 3; i++) plan.push('vader');
   for (let i = 0; i &lt; 6; i++) plan.push('interceptor');
 } else {
-  this.waveLabel = 'IMPERIAL ARMADA';
-  // ...unchanged</pre>
-    <p>How to verify: to test without playing 9 waves, temporarily change <code>this._spawnWave(1);</code> at the end of
-    <code>startNewGame</code> to <code>this._spawnWave(10);</code>. The banner should read "WAVE 10: DEATH SQUADRON" and the radar should
-    show three Vader ships. Put it back afterwards. Bonus: call <code>this.sound.setMusicIntensity</code> or show a different banner subtitle
-    for boss waves.</p>
+  // ...generated waves, unchanged</pre>
+    <p>How to verify: to test without playing 11 waves, temporarily change <code>this._spawnWave(1);</code> at the end of
+    <code>startNewGame</code> to <code>this._spawnWave(12);</code>. The banner should read "WAVE 12: DEATH SQUADRON" and the radar should
+    show three magenta Vader dots. Put it back afterwards.</p>
   </details>
 </article>
 
 <article class="exercise" data-level="medium">
-  <h3>Limit CONTINUE to three uses per mission</h3>
-  <p>Unlimited continues make the high score meaningless. Allow three continues per mission, hide the CONTINUE button when none are left,
-  and show how many remain on the button. Where: {{ref:src/game.js|symbol=startNewGame}}, {{ref:src/game.js|symbol=continueGame}},
-  {{ref:src/game.js|symbol=_gameOver}} and the button in <code>play.html</code> ({{ref:play.html|find=id="btn-continue"}}).</p>
-  <details class="hint"><summary>Hint 1</summary><p>You need one new field, e.g. <code>this.continuesLeft</code>. Initialise it in the constructor (next to <code>this.continueGraceTimer = 0;</code>) and reset it in <code>startNewGame</code>.</p></details>
-  <details class="hint"><summary>Hint 2</summary><p>Add a second guard to <code>continueGame</code>, and in <code>_gameOver</code> use the same <code>.hidden</code> class that <code>_toggleOverlay</code> uses to hide the button.</p></details>
+  <h3>Add a fifth difficulty level</h3>
+  <p>Add a <code>ROOKIE</code> level below CADET for brand-new players: weak, slow TIE fire, very fast shields, no elites before wave 15,
+  and a ×0.5 score. Where: {{ref:src/difficulty.js|find=export const DIFFICULTIES = {}}, {{ref:src/difficulty.js|find=export const DIFFICULTY_ORDER}}
+  and the selector's grid in <code>styles.css</code> ({{ref:styles.css|find=.difficulty-options {|nth=1}}).</p>
+  <details class="hint"><summary>Hint 1</summary><p>Copy the whole <code>cadet</code> entry, rename it, and change the numbers. Every field must be present: the game reads them without defaults.</p></details>
+  <details class="hint"><summary>Hint 2</summary><p>The launch-screen buttons are built from <code>DIFFICULTY_ORDER</code> in <code>src/main.js</code>, so adding the id there is enough to show it. The grid has four columns; make it five.</p></details>
   <details class="solution"><summary>Show solution</summary>
-    <pre class="code" data-lang="js">// constructor and startNewGame:
-this.continuesLeft = 3;
+    <pre class="code" data-lang="js">// src/difficulty.js, first entry of DIFFICULTIES
+rookie: {
+  ...                                   // start from a copy of cadet
+  id: 'rookie', short: 'ROOKIE', label: 'ROOKIE',
+  blurb: 'Learning to fly: TIEs barely aim, shields recharge almost at once',
+  enemyAimSpread: 3.4, enemyLaserDamage: 0.3, enemyFireInterval: 1.4,
+  shieldRegenRate: 14, shieldRegenDelay: 2.0,
+  scoreMult: 0.5, eliteStart: 15, tacticInterval: 20, jinkRate: 0.05
+},
 
-// continueGame, right after the existing guard:
-if (this.mode !== 'gameover') return;
-if (this.continuesLeft &lt;= 0) return;
-this.continuesLeft--;
-
-// _gameOver, before showing the overlay:
-const btn = document.getElementById('btn-continue');
-btn.classList.toggle('hidden', this.continuesLeft &lt;= 0);
-btn.textContent = `CONTINUE (${this.continuesLeft})`;</pre>
-    <p>How to verify: die four times in a row (flying into a big asteroid is quick). The button should count 3, 2, 1, then disappear,
-    leaving only NEW MISSION. Starting a new mission must bring it back: if it doesn't, check that <code>startNewGame</code> resets the
-    counter (the button visibility is recomputed in <code>_gameOver</code>).</p>
+export const DIFFICULTY_ORDER = ['rookie', 'cadet', 'pilot', 'ace', 'master'];</pre>
+    <pre class="code" data-lang="css">.difficulty-options { grid-template-columns: repeat(5, minmax(0, 1fr)); }</pre>
+    <p>(Write the copied fields out in full; the <code>...</code> stands for them, it isn't object spread.) How to verify: the launch
+    screen shows five buttons, ROOKIE shows "x0.5 SCORE", and a ROOKIE mission's HUD tag reads ROOKIE. Its high score is stored under its
+    own key (check DevTools → Application → Local Storage).</p>
   </details>
 </article>
 
@@ -67,11 +65,11 @@ btn.textContent = `CONTINUE (${this.continuesLeft})`;</pre>
   <h3>Add a 'victory' state after wave 12</h3>
   <p>Make the game winnable: clearing wave 12 should show a "MISSION ACCOMPLISHED" overlay with the final score instead of jumping to
   hyperspace. This adds a sixth state to the machine. Where: the wave-clear check in {{ref:src/game.js|symbol=_animate}}
-  ({{ref:src/game.js|find=else if (this.enemies.length === 0) {}}), the static-render branch
+  ({{ref:src/game.js|find=else if (this.enemies.length === 0 && !(this.objective}}), the static-render branch
   ({{ref:src/game.js|find=this.mode === 'gameover') {}}), the overlays in <code>play.html</code>
   ({{ref:play.html|find=<div id="gameover-screen" class="overlay hidden">}}) and the buttons in <code>src/main.js</code>.</p>
   <details class="hint"><summary>Hint 1</summary><p>List every place that must know about the new state: who enters it (wave-clear check), what <code>_animate</code> does in it (treat it like <code>'gameover'</code>: render once), how you leave it (a button that calls <code>startNewGame</code>), and who hides its overlay (<code>startNewGame</code>).</p></details>
-  <details class="hint"><summary>Hint 2</summary><p>Insert a new branch <em>before</em> the existing <code>else if (this.enemies.length === 0)</code> so wave 12 never reaches <code>_startHyperspaceJump</code>. Copy <code>_gameOver</code> as a starting point for <code>_victory</code>: you want the same high-score save, HUD hide and pointer-lock release.</p></details>
+  <details class="hint"><summary>Hint 2</summary><p>Insert a new branch <em>before</em> the existing wave-clear <code>else if (this.enemies.length === 0 &amp;&amp; …)</code> so wave 12 never reaches <code>_startHyperspaceJump</code>. Copy <code>_gameOver</code> as a starting point for <code>_victory</code>: you want the same high-score save, HUD hide and pointer-lock release.</p></details>
   <details class="solution"><summary>Show solution</summary>
     <pre class="code" data-lang="js">// top of game.js
 const VICTORY_WAVE = 12;
@@ -79,7 +77,7 @@ const VICTORY_WAVE = 12;
 // _animate, in the dying / awaitingNextWave / wave-clear chain:
 } else if (this.enemies.length === 0 &amp;&amp; this.wave &gt;= VICTORY_WAVE) {
   this._victory();
-} else if (this.enemies.length === 0) {
+} else if (this.enemies.length === 0 &amp;&amp; !(this.objective &amp;&amp; …)) {
   // ...unchanged
 
 // _animate, static branch:
@@ -96,7 +94,7 @@ _victory() {
   if (document.pointerLockElement === this.canvas) document.exitPointerLock();
   if (this.score &gt; this.highScore) {
     this.highScore = Math.floor(this.score);
-    localStorage.setItem(HIGHSCORE_KEY, String(this.highScore));
+    writeHighScore(this.difficultyId, this.highScore);
   }
   document.getElementById('victory-score').textContent = String(Math.floor(this.score));
   this.hud.setVisible(false);

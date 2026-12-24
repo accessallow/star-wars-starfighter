@@ -23,34 +23,28 @@
 </article>
 
 <article class="exercise" data-level="easy">
-  <h3>Make the high-score storage crash-proof</h3>
-  <p>Goal: <code>game.js</code> touches <code>localStorage</code> without <code>try/catch</code>, so a browser that
-  blocks storage stops the constructor. Make reading and writing the high score safe, the way
-  <code>quality.js</code> already does. Where: {{ref:src/game.js|find=this.highScore = Number(localStorage.getItem(HIGHSCORE_KEY) || 0);}},
-  plus the two <code>localStorage.setItem(HIGHSCORE_KEY, …)</code> calls in <code>_gameOver</code> and <code>_destroyEnemy</code>.
-  Compare with {{ref:src/quality.js|symbol=getQualityPreference}}.</p>
-  <details class="hint"><summary>Hint 1</summary><p>Write two small module-level helper functions near <code>HIGHSCORE_KEY</code> at the top of <code>game.js</code>, and call them in the three places.</p></details>
-  <details class="hint"><summary>Hint 2</summary><p>An empty <code>catch {}</code> (no variable) is valid modern JavaScript, as used in <code>quality.js</code>.</p></details>
+  <h3>Save the high score once, not on every kill</h3>
+  <p>Goal: once you beat your record, {{ref:src/game.js|symbol=_awardScore}} writes it to <code>localStorage</code>
+  on every single kill and bonus. Keep <code>this.highScore</code> up to date in memory, but write it only when the
+  mission ends ({{ref:src/game.js|symbol=_gameOver}}) and when the page is closed mid-mission. The helpers are in
+  {{ref:src/difficulty.js|symbol=writeHighScore}}.</p>
+  <details class="hint"><summary>Hint 1</summary><p><code>_gameOver</code> already calls <code>writeHighScore</code>; you only need to remove the call from <code>_awardScore</code>.</p></details>
+  <details class="hint"><summary>Hint 2</summary><p>A tab can be closed while you're still flying. The <code>pagehide</code> event (<code>window.addEventListener('pagehide', …)</code>) fires then; the World Builder uses it for its autosave.</p></details>
   <details class="solution"><summary>Show solution</summary>
     <pre class="code" data-lang="js">
-// near the top of src/game.js
-function loadHighScore() {
-  try { return Number(localStorage.getItem(HIGHSCORE_KEY) || 0); } catch { return 0; }
-}
-function saveHighScore(value) {
-  try { localStorage.setItem(HIGHSCORE_KEY, String(value)); } catch { /* storage blocked */ }
+// _awardScore: keep the in-memory record only
+_awardScore(points) {
+  this.score += points * this.diff.scoreMult;
+  if (this.score &gt; this.highScore) this.highScore = Math.floor(this.score);
 }
 
-// constructor
-this.highScore = loadHighScore();
-
-// _gameOver and _destroyEnemy
-saveHighScore(this.highScore);
+// constructor (or _bindEvents): save a record set mid-mission if the tab closes
+window.addEventListener('pagehide', () =&gt; {
+  if (this.mode === 'playing' || this.mode === 'paused') writeHighScore(this.difficultyId, this.highScore);
+});
 </pre>
-    <p>How to verify: the game must behave exactly as before (high score still saved: check DevTools → Application →
-    Local Storage). To test the failure path, temporarily make <code>loadHighScore</code> start with
-    <code>throw new Error('blocked');</code> inside the <code>try</code>: the game should still start, with a high
-    score of 0.</p>
+    <p>How to verify: open DevTools → Application → Local Storage, beat your score and watch the value: it no longer
+    changes on every kill, only at game over (or when you close the tab during a flight and reopen the game).</p>
   </details>
 </article>
 
@@ -59,17 +53,23 @@ saveHighScore(this.highScore);
   <p>Goal: besides the high score, store the furthest wave ever reached and show it on the game-over screen as
   e.g. <code>7 (best 9)</code>. Where: the high-score logic in {{ref:src/game.js|symbol=_gameOver}} and the
   <code>final-wave</code> element it fills ({{ref:src/game.js|find=document.getElementById('final-wave').textContent}}).</p>
-  <details class="hint"><summary>Hint 1</summary><p>Add a second key constant next to <code>HIGHSCORE_KEY</code>, e.g. <code>const BEST_WAVE_KEY = 'sw_rogue_starfighter_bestwave';</code>. Remember localStorage stores strings.</p></details>
+  <details class="hint"><summary>Hint 1</summary><p>Each difficulty level has its own high-score key ({{ref:src/difficulty.js|symbol=highScoreKey}}). Give the best wave a per-level key too, e.g. <code>highScoreKey(id) + '_wave'</code>, and guard the storage calls with <code>try/catch</code> like the helpers next to it. Remember localStorage stores strings.</p></details>
   <details class="hint"><summary>Hint 2</summary><p>A template literal builds the label: <code>`${this.wave} (best ${best})`</code>.</p></details>
   <details class="solution"><summary>Show solution</summary>
     <pre class="code" data-lang="js">
-const BEST_WAVE_KEY = 'sw_rogue_starfighter_bestwave';   // top of game.js
+// src/difficulty.js
+export function readBestWave(id) {
+  try { return Number(localStorage.getItem(highScoreKey(id) + '_wave') || 0); } catch { return 0; }
+}
+export function writeBestWave(id, wave) {
+  try { localStorage.setItem(highScoreKey(id) + '_wave', String(wave)); } catch { /* storage blocked */ }
+}
 
-// in _gameOver, replacing the final-wave line:
-let best = Number(localStorage.getItem(BEST_WAVE_KEY) || 0);
+// src/game.js, in _gameOver, replacing the final-wave line:
+let best = readBestWave(this.difficultyId);
 if (this.wave &gt; best) {
   best = this.wave;
-  localStorage.setItem(BEST_WAVE_KEY, String(best));
+  writeBestWave(this.difficultyId, best);
 }
 document.getElementById('final-wave').textContent = `${this.wave} (best ${best})`;
 </pre>
@@ -106,7 +106,7 @@ l.quat.setFromUnitVectors(this._zNeg, dir);
 l.vel.copy(dir).multiplyScalar(lSpeed);            // own copy: the bug fix, pooled
 l.isPlayer = false;
 l.harmless = !onScreen;
-l.damage = enemy.damage * ENEMY_LASER_DAMAGE_SCALE;
+l.damage = enemy.damage * this.diff.enemyLaserDamage;
 l.life = 2.2;
 this.vfx.spawnFlash(startPos, 0x5cff7a, 4.2, 0.09);
 this.lasers.push(l);

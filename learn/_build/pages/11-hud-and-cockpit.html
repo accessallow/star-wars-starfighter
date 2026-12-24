@@ -144,7 +144,7 @@ flowchart LR
 
 <h2>3D → 2D: target brackets and the lead pip</h2>
 <p>Each TIE has a red bracket that sits exactly over it on screen. To place a DOM element over a 3D object you need its <strong>screen position</strong>, and that is what <a class="term" href="glossary.html#projection-to-screen">projection</a> gives you. Three.js does the matrix math in one call: <code>vector.project(camera)</code>.</p>
-{{code:src/hud.js|find=for (const enemy of enemies) {|after=40|hl=this._projVec.project(camera);const isBehind = this._projVec.z > 1;translate3d}}
+{{code:src/hud.js|find=const all = friendlies.length ? enemies.concat(friendlies) : enemies;|after=47|hl=this._projVec.project(camera);const isBehind = this._projVec.z > 1;translate3d}}
 <ol class="annot">
   <li>{{ln:src/hud.js|find=this._projVec.copy(enemy.mesh.position);}} <b>Copy into a scratch vector.</b> <code>project()</code> modifies the vector it is called on, so the enemy's real position is copied into <code>_projVec</code> (allocated once in the constructor) first.</li>
   <li>{{ln:src/hud.js|find=this._projVec.project(camera);|nth=2}} <b>World → <a class="term" href="glossary.html#ndc">NDC</a>.</b> <code>project</code> multiplies by the camera's view matrix (world → camera space) and projection matrix (perspective), then divides by depth. The result is in <em>normalised device coordinates</em>: x and y are −1..+1 across the visible screen, z is depth (−1 at the near plane, +1 at the far plane).</li>
@@ -153,10 +153,24 @@ flowchart LR
   <li>{{ln:src/hud.js|find=const inScreen = !isBehind}} <b>A safety margin.</b> Only targets at least <code>pad = 62</code> px inside the edges get a bracket; the rest get an edge arrow.</li>
   <li>{{ln:src/hud.js|find=item.el.style.transform = `translate3d(}} <b>Move with transform.</b> Same idea as the bars: <code>translate3d(x, y, 0)</code> moves the bracket on the compositor; <code>translate(-50%, -50%)</code> centres it on the point. Setting <code>left</code>/<code>top</code> instead would trigger layout every frame for every bracket.</li>
   <li>{{ln:src/hud.js|find=if (item.prevHp !== hpPct) {}} <b>Per-node dirty checks.</b> Each pooled bracket remembers its last locked/boss/HP/text state and only touches the DOM when one changes.</li>
+  <li>{{ln:src/hud.js|find=const all = friendlies.length ? enemies.concat(friendlies) : enemies;}} <b>Friendly ships share the pools.</b> In objective waves the Rebel transport or cruiser is appended to the list and gets a green bracket and green arrows (a <code>friendly</code> CSS class), with its hull in the same HP bar. One loop, one pool, one more class: no second rendering path.</li>
 </ol>
 <p>Off-screen and behind-you enemies get an arrow on an ellipse around the screen centre:</p>
 {{code:src/hud.js|find=const cx = w / 2;|after=14|hl=Math.atan2(dy, dx)}}
 <p><code>Math.atan2(dy, dx)</code> gives the angle from the screen centre to the (possibly mirrored) target point. Walking <code>cx - pad</code> pixels horizontally and <code>cy - pad</code> vertically along that angle lands on an ellipse that hugs the screen edges; the clamp keeps it inside. The arrow is rotated by <code>angle + π/2</code> because its CSS shape points up by default.</p>
+
+<h3>Callouts, streak and objective readouts</h3>
+<p>The difficulty update added three small text readouts, all built the same dirty-checked way as the rest of the HUD:</p>
+<ul>
+  <li><b>Tactical callouts</b> ({{ref:src/hud.js|symbol=showCallout}}) under the wave banner area, above the reticle: "PINCER ATTACK",
+    "BOGEY ON YOUR SIX", "KILL STREAK x2.0", "MISSION SUCCESS"… A <code>tone</code> class colours them amber, red or green, and a countdown
+    hides them. Because they share screen space with the wave banner, a callout that arrives while the banner is up waits in
+    <code>_pendingCallout</code>, and a banner that appears over a callout pushes it aside until it's gone.</li>
+  <li><b>The streak line</b> under the score ("x2.5 STREAK • MANUAL +25%"), turning orange from ×2.5.</li>
+  <li><b>The objective line</b> in the wave panel during escort, defend and survive waves ("TRANSPORT 72% • JUMP IN 31s").</li>
+</ul>
+<p>The radar also learned a few colours: elite TIEs are a darker red, gunboat turrets small orange dots, the gunboat a big magenta dot,
+and friendly ships green squares.</p>
 
 <h3>Try it: a live projection demo</h3>
 <p>This demo uses the exact formulas from <code>_renderTargetIndicators</code>. A stand-in "TIE" flies a loop around the camera while the camera slowly turns. Watch the NDC numbers: x and y stay within −1..1 while the target is visible, and z jumps above 1 when it passes behind you, which is when the orange edge arrow takes over.</p>
@@ -240,8 +254,8 @@ renderer.setAnimationLoop((ms) => {
 <ol class="annot">
   <li>{{ln:src/hud.js|find=this._invQuat.copy(playerMesh.quaternion).invert();}} <b>The inverse of the ship's rotation.</b> A <a class="term" href="glossary.html#quaternion">quaternion</a> stores the ship's orientation; its inverse "undoes" it. Applying it to an offset vector answers: "where is this thing relative to my nose?" (see the <a href="3d-math-primer.html">3D Math Primer</a>).</li>
   <li>{{ln:src/hud.js|find=this._localVec.copy(e.mesh.position).sub(playerMesh.position).applyQuaternion(this._invQuat);}} <b>Offset, then un-rotate.</b> In ship space, +x is right and −z is forward. The radar draws local x to the right and local z <em>downwards</em>, so forward (−z) ends up at the top.</li>
-  <li>{{ln:src/hud.js|find=let nx = this._localVec.x / range;}} <b>Scale by range.</b> <code>range = 520</code> world units fill the radius. The vertical (y) offset is simply ignored: this is a flat top-down scanner.</li>
-  <li>{{ln:src/hud.js|find=if (mag > 0.9) {}} <b>Clamp to the rim.</b> Enemies further than 0.9 × range are pinned to the edge in the right direction, so you always know which way to turn.</li>
+  <li>{{ln:src/hud.js|find=let nx = this._localVec.x / range;|nth=1}} <b>Scale by range.</b> <code>range = 520</code> world units fill the radius. The vertical (y) offset is simply ignored: this is a flat top-down scanner.</li>
+  <li>{{ln:src/hud.js|find=if (mag > 0.9) {|nth=1}} <b>Clamp to the rim.</b> Enemies further than 0.9 × range are pinned to the edge in the right direction, so you always know which way to turn.</li>
 </ol>
 <p>The radar can be throttled: the constructor reads <code>options.fps</code> (the quality tier's <code>hudFps</code>) and on the LOW tier only redraws 30 times a second ({{ref:src/hud.js|find=this._radarInterval = options.fps}}).</p>
 

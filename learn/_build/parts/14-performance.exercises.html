@@ -47,7 +47,7 @@ bolt.quat.setFromUnitVectors(this._zNeg, dir);
 bolt.vel.copy(dir).multiplyScalar(lSpeed);   // copy, never store the scratch vector
 bolt.isPlayer = false;
 bolt.harmless = !onScreen;
-bolt.damage = enemy.damage * ENEMY_LASER_DAMAGE_SCALE;
+bolt.damage = enemy.damage * this.diff.enemyLaserDamage;
 bolt.life = 2.2;
 this.vfx.spawnFlash(startPos, 0x5cff7a, 4.2, 0.09);
 this.lasers.push(bolt);</pre>

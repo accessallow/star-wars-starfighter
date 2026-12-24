@@ -30,6 +30,6 @@
 </div>
 <div class="quiz-q" data-correct="3">
   <p class="prompt">Where is the high score stored, and when is it written?</p>
-  <ul class="choices"><li>In a cookie, only when you start a new mission</li><li>In a JSON file in <code>assets/</code></li><li>In memory only; it's lost on reload</li><li>In <code>localStorage</code>, written in <code>_gameOver</code> and also in <code>_destroyEnemy</code> whenever a kill beats the record</li></ul>
-  <div class="explain">The key is <code>HIGHSCORE_KEY = 'sw_rogue_starfighter_highscore'</code>. It's read once in the constructor and written in both places. Writing on every record kill works but is more often than needed.</div>
+  <ul class="choices"><li>In a cookie, only when you start a new mission</li><li>In a JSON file in <code>assets/</code></li><li>In memory only; it's lost on reload</li><li>In <code>localStorage</code>, one entry per difficulty level, written in <code>_gameOver</code> and also in <code>_awardScore</code> whenever points beat the record</li></ul>
+  <div class="explain">The helpers in <code>src/difficulty.js</code> (<code>readHighScore</code> / <code>writeHighScore</code>) build one key per level; PILOT keeps the original <code>'sw_rogue_starfighter_highscore'</code>. It's read when a mission starts and written in both places. Writing on every record kill works but is more often than needed.</div>
 </div>

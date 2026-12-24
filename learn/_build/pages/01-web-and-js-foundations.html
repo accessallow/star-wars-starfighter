@@ -322,7 +322,11 @@ covers this and four related fixes.</p></aside>
 <p>A <a class="term" href="glossary.html#js-map"><code>Map</code></a> is a key-to-value dictionary whose keys can be
 anything (not just strings, unlike a plain object). The game uses Maps as <em>caches</em>: "if I already built this,
 reuse it". TIE fighter templates are built once per variant:</p>
-{{code:src/models.js|find=export function createTieShip(variant = 'fighter') {|after=9|hl=_tieTemplates.get(variant);_tieTemplates.set(variant, tpl);}}
+{{code:src/models.js|find=export function createTieShip(variant = 'fighter', { elite = false } = {}) {|after=12|hl=_tieTemplates.get(variant);_tieTemplates.set(variant, tpl);;ELITE_MATERIALS.get(part.material)}}
+<p>The second parameter shows a handy pattern: <code>{ elite = false } = {}</code> <em>destructures</em> an options
+object with a default, so callers can write <code>createTieShip('fighter')</code> or
+<code>createTieShip('fighter', { elite: true })</code>. Elite TIEs reuse the cached geometry and only swap two
+materials through another Map, <code>ELITE_MATERIALS</code> ({{ref:src/models.js|find=const ELITE_MATERIALS = new Map([}}).</p>
 <p>And <code>environment.js</code> caches backdrop textures by URL. The clever bit: it stores the
 <em>promise</em> of a texture, not the texture, so two requests for the same image while it's still downloading
 share one download:</p>
@@ -390,20 +394,23 @@ for a <code>webgl2</code> context instead of <code>2d</code>. Same element, comp
 
 <h2>localStorage: remembering between visits</h2>
 <p><a class="term" href="glossary.html#localstorage">localStorage</a> is a tiny string-to-string store that survives
-reloads. The high score is read in the constructor and written when you beat it:</p>
-{{code:src/game.js|find=this.highScore = Number(localStorage.getItem(HIGHSCORE_KEY) || 0);}}
-{{code:src/game.js|find=if (this.score > this.highScore) {|nth=1|after=3|title=Inside _gameOver (_destroyEnemy runs the same check on every kill)}}
+reloads. The game keeps one high score per difficulty level, so the storage code lives in
+<code>difficulty.js</code> next to the levels:</p>
+{{code:src/difficulty.js|symbol=highScoreKey}}
+{{code:src/difficulty.js|symbol=readHighScore}}
+{{code:src/difficulty.js|symbol=writeHighScore}}
 <p>Everything is stored as a string, hence <code>String(…)</code> on the way in and <code>Number(…)</code> on the way
 out. <code>getItem</code> returns <code>null</code> for a missing key, and <code>Number(null || 0)</code> is
-<code>0</code>. The quality setting is stored the same way, but more defensively:</p>
+<code>0</code>. Note the key trick: PILOT keeps the original key, so high scores saved before difficulty levels existed
+still count. Every call is wrapped in <code>try/catch</code>, the same way the quality setting is stored:</p>
 {{code:src/quality.js|symbol=getQualityPreference|hl=try {;catch {}}
-<aside class="callout bug"><p>Notice the inconsistency: <code>quality.js</code> wraps every storage call in
-<code>try/catch</code> ("localStorage may be unavailable (privacy mode)"), but <code>game.js</code> calls
-<code>localStorage.getItem</code> unguarded in the constructor. When a browser blocks site storage (some strict
-privacy settings, some embedded iframes), merely <em>touching</em> <code>localStorage</code> throws a
-<code>SecurityError</code>, the constructor stops halfway, and the game never starts. Also, the high-score write
-runs on <em>every kill</em> once you're past the old record: cheap, but writing it once at game over would be
-enough.</p></aside>
+<aside class="callout note"><p>Why the <code>try/catch</code>? When a browser blocks site storage (some strict privacy
+settings, some embedded iframes), merely <em>touching</em> <code>localStorage</code> throws a
+<code>SecurityError</code>. Before difficulty levels were added, <code>game.js</code> read the high score unguarded in
+its constructor, so on such a browser the constructor stopped halfway and the game never started. Moving the calls into
+these guarded helpers fixed that. One leftover: the write still runs on <em>every kill</em> once you're past the old
+record (in {{ref:src/game.js|symbol=_awardScore}}): cheap, but writing once at game over would be enough. That's an
+exercise.</p></aside>
 
 <h2>Promises and async code</h2>
 <p>Downloading files, decoding images and compiling shaders take time, and JavaScript must not freeze while waiting.
@@ -519,14 +526,15 @@ the world and sped up. The fix comment in the code records the effect: about <st
 at wave 4, versus about 5% once fixed. Here is today's version:</p>
 {{code:src/game.js|symbol=_fireEnemyLaser|hl=const startPos = new THREE.Vector3();;const dir = leadPos.sub(startPos).normalize();;vel: dir.clone().multiplyScalar(lSpeed),;pos: startPos,}}
 <ol class="annot">
-  <li>{{ln:src/game.js|find=const startPos = new THREE.Vector3();}} <b>A brand-new vector</b> for the muzzle position. It becomes the bolt's <code>pos</code>, so it must not be shared: one allocation per shot is the price, and it's fine (a few shots per second).</li>
+  <li>{{ln:src/game.js|find=const startPos = new THREE.Vector3();|nth=2}} <b>A brand-new vector</b> for the muzzle position. It becomes the bolt's <code>pos</code>, so it must not be shared: one allocation per shot is the price, and it's fine (a few shots per second).</li>
   <li>{{ln:src/game.js|find=const leadPos = this._tmpVec}} <b>Scratch vector, used correctly:</b> the aim point is a temporary, consumed within this function.</li>
   <li>{{ln:src/game.js|find=const dir = leadPos.sub(startPos).normalize();}} <b><code>dir</code> is still <code>this._tmpVec</code></b>. It's used immediately to orient the bolt (<code>setFromUnitVectors</code> copies the information into a new quaternion), so that's fine…</li>
-  <li>{{ln:src/game.js|find=vel: dir.clone().multiplyScalar(lSpeed),}} <b>…but the velocity is stored, so it's cloned.</b> <code>dir.clone()</code> creates a private Vector3 for this bolt. One word fixed the bug.</li>
+  <li>{{ln:src/game.js|find=vel: dir.clone().multiplyScalar(lSpeed),|nth=2}} <b>…but the velocity is stored, so it's cloned.</b> <code>dir.clone()</code> creates a private Vector3 for this bolt. One word fixed the bug.</li>
 </ol>
-<p>Because bolts now actually hit, the fix needed balancing: <code>ENEMY_AIM_SPREAD_SCALE</code> and
-<code>ENEMY_LASER_DAMAGE_SCALE</code> ({{ref:src/game.js|find=const ENEMY_AIM_SPREAD_SCALE = 2.0;}}) were added to
-make TIE pilots worse shots and soften each hit.</p>
+<p>Because bolts now actually hit, the fix needed balancing: two knobs make TIE pilots worse shots and soften each
+hit. They started as constants in <code>game.js</code>; today every difficulty level sets its own pair,
+<code>enemyAimSpread</code> and <code>enemyLaserDamage</code> ({{ref:src/difficulty.js|find=enemyAimSpread: 2.0,}}
+for PILOT, the original balance).</p>
 
 <h3>See it happen</h3>
 <p>The visualisation below re-creates the bug in 2D. The TIE on the left fires at the X-Wing on the right. The update

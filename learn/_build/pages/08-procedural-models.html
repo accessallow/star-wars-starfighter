@@ -25,8 +25,9 @@ flowchart LR
     MAT["MAT table (shared materials)"]
     XA["getXWingAssets()"]
     XW["createXWing()"]
-    TIE["createTieShip(variant)"]
+    TIE["createTieShip(variant, { elite })"]
     TPL["buildTieTemplate + wing helpers"]
+    BIG["createGunboat / turret / Rebel ships"]
     PU["createPowerupMesh(type)"]
     SKY["createSpiralGalaxy / sky domes"]
   end
@@ -41,6 +42,8 @@ flowchart LR
   TIE --> FX
   XW --> GAME
   TIE --> GAME
+  BIG --> FX
+  BIG --> GAME
   PU --> GAME
   XW --> SIM
   TIE --> SIM
@@ -51,7 +54,9 @@ flowchart LR
 <ul>
   <li><b>Start-up:</b> the <code>StarfighterGame</code> constructor calls <code>createXWing</code> once for the player ({{ref:src/game.js|find=this.playerModel = createXWing(}}).</li>
   <li><b>Under the menu:</b> <code>_prewarmShaders</code> builds one TIE of every variant and every power-up, off-screen, so their shaders compile before you start playing ({{ref:src/game.js|find=for (const v of ['fighter', 'interceptor', 'bomber', 'vader']) warm.add(createTieShip(v));}}).</li>
-  <li><b>Every wave:</b> <code>_spawnWave</code> calls <code>createTieShip(variant)</code> for each enemy ({{ref:src/game.js|find=const mesh = createTieShip(variant);}}).</li>
+  <li><b>Every wave:</b> <code>_addEnemy</code> calls <code>createTieShip(variant, { elite })</code> for each enemy ({{ref:src/game.js|find=const mesh = createTieShip(variant, { elite });}}).
+    Boss waves add a gunboat and its turrets (<code>createGunboat</code>, <code>createGunboatTurret</code>), and objective waves a Rebel
+    transport or cruiser (<code>createRebelTransport</code>, <code>createRebelCruiser</code>).</li>
   <li><b>Kills:</b> a destroyed enemy may drop a power-up built by <code>createPowerupMesh</code> ({{ref:src/game.js|find=const mesh = createPowerupMesh(type);}}).</li>
 </ul>
 <p>The sky domes and galaxies at the end of <code>models.js</code> belong to the environment, so they are covered in <a href="09-environment-and-sky.html">Environment &amp; Sky</a>.</p>
@@ -130,7 +135,7 @@ flowchart TD
   <li><code>RepeatWrapping</code> + <code>repeat.set(0.55, 0.55)</code> controls how the texture tiles across the surface. The UV coordinates of an <code>ExtrudeGeometry</code> come from the shape's own units, so the number was tuned by eye.</li>
 </ul>
 <p>Two textures are painted this way, white hull and dark gunmetal, and wrapped into materials:</p>
-{{code:src/models.js|find=hull: new THREE.MeshStandardMaterial({|before=1|after=14|title=Hull and gunmetal materials use the painted maps}}
+{{code:src/models.js|find=hull: new THREE.MeshStandardMaterial({|nth=1|before=1|after=14|title=Hull and gunmetal materials use the painted maps}}
 <p><a class="term" href="glossary.html#bump-map">Bump mapping</a> fakes small dents. The lighting maths pretends the surface is tilted wherever the grey value changes, so seams catch light without adding a single triangle. <code>bumpScale: 0.022</code> keeps the effect subtle.</p>
 <p>Note the first line of <code>getXWingAssets</code>: <code>if (_xwingAssets) return _xwingAssets;</code> ({{ref:src/models.js|find=if (_xwingAssets) return _xwingAssets;}}). The painting happens once, and every later call returns the cached result. This "lazy cache" pattern shows up all over the file.</p>
 
@@ -301,24 +306,36 @@ renderer.setAnimationLoop(() => {
 
 <h2>TIE fighters: one template per variant</h2>
 <p>The player has one X-Wing, but a wave can have a dozen TIEs, and new waves keep coming. Building and merging a fresh TIE each time would waste CPU and upload the same triangles to the GPU over and over. <code>createTieShip</code> builds each variant <em>once</em> and then reuses it:</p>
-{{code:src/models.js|symbol=createTieShip|hl=let tpl = _tieTemplates.get(variant);for (const part of tpl.parts)}}
+{{code:src/models.js|symbol=createTieShip|hl=let tpl = _tieTemplates.get(variant);ELITE_MATERIALS.get(part.material)}}
 <ol class="annot">
   <li>{{ln:src/models.js|find=let tpl = _tieTemplates.get(variant);}} <b>Look up the cache</b>, a <code>Map</code> keyed by variant name (<code>'fighter'</code>, <code>'interceptor'</code>, <code>'bomber'</code>, <code>'vader'</code>).</li>
   <li>{{ln:src/models.js|find=const src = buildTieTemplate(variant);}} <b>First time only:</b> build the full ship from primitives…</li>
   <li>{{ln:src/models.js|find=const muzzles = src.userData.muzzleOffsets.map((m) => m.position.clone());}} …remember where the guns are (positions only)…</li>
-  <li>{{ln:src/models.js|find=const meshes = mergeStaticMeshes(src);}} …merge it, and keep just the resulting geometry + material pairs. A TIE fighter goes from 21 meshes to 4 (hull, solar panel, glass, red glow).</li>
-  <li>{{ln:src/models.js|find=for (const part of tpl.parts) root.add(new THREE.Mesh(part.geometry, part.material));}} <b>Every call:</b> make new, cheap <code>Mesh</code> objects that <em>share</em> the template's geometry and material. A <code>Mesh</code> is just a small JavaScript object holding a transform and two references; the heavy vertex data is uploaded to the GPU once per variant.</li>
+  <li>{{ln:src/models.js|find=const meshes = mergeStaticMeshes(src);|nth=1}} …merge it, and keep just the resulting geometry + material pairs. A TIE fighter goes from 21 meshes to 4 (hull, solar panel, glass, red glow).</li>
+  <li>{{ln:src/models.js|find=(elite && ELITE_MATERIALS.get(part.material))}} <b>Every call:</b> make new, cheap <code>Mesh</code> objects that <em>share</em> the template's geometry and material. A <code>Mesh</code> is just a small JavaScript object holding a transform and two references; the heavy vertex data is uploaded to the GPU once per variant. An <b>elite</b> TIE uses the very same geometry and only swaps two materials through the <code>ELITE_MATERIALS</code> map (gunmetal hull, crimson-lit panels), so elites cost no extra memory and, after <code>_prewarmShaders</code> has compiled them once, no shader compile either.</li>
   <li>{{ln:src/models.js|find=root.userData = { muzzleOffsets, variant, sharedGeometry: true };}} <b>A flag for the rest of the game</b>: "don't dispose me".</li>
 </ol>
 <p><code>buildTieTemplate</code> is a big <code>if / else</code> on the variant. All four share the same palette of shapes. Here is the classic fighter's wing:</p>
 {{code:src/models.js|symbol=createHexTieWing|title=A hexagonal TIE wing from a 6-sided cylinder and a 6-segment torus}}
 <p>Two clever uses of segment counts here: a <code>CylinderGeometry</code> with only <b>6 radial segments</b>, flattened to 0.12 thick and turned sideways, <em>is</em> a hexagonal panel, and a <code>TorusGeometry</code> with 6 tubular segments is a hexagonal rim. Three box struts rotated 60° apart make the spokes. The interceptor ({{ref:src/models.js|symbol=createInterceptorWing}}) and the bomber/Vader bent wings ({{ref:src/models.js|symbol=createBentTieWing}}) are built from angled boxes.</p>
 
+<h3>The same trick, generalised: bosses and Rebel ships</h3>
+<p>The gunboat boss, its turrets and the Rebel transport and cruiser of the objective waves reuse the TIE recipe through two small helpers:
+{{ref:src/models.js|symbol=bakeTemplate}} (remember the muzzle positions, merge, keep the geometry + material pairs) and
+{{ref:src/models.js|symbol=instantiateTemplate}} (cheap meshes sharing them, plus fresh muzzle markers):</p>
+{{code:src/models.js|symbol=instantiateTemplate}}
+<p>Each factory, for example {{ref:src/models.js|symbol=createGunboat}}, builds its ship from primitives the first time it is called,
+bakes it into a module-level template variable, and instantiates from then on. The gunboat is an elongated six-sided cylinder (the same
+"few segments = faceted" trick as the X-Wing's nose) with boxes for the tower, sponsons and engine block and flat circles for engine glow.
+Its turrets are separate models because they must turn toward you and be shot off one by one; the game keeps them on the
+<code>GUNBOAT_TURRET_MOUNTS</code> points (<a href="06-enemies-and-ai.html">Enemies &amp; AI</a>).</p>
+
 <h3>Disposal: who frees GPU memory?</h3>
 <p>GPU memory isn't garbage-collected like JavaScript objects. A geometry stays on the GPU until you call <code>geometry.dispose()</code> (and the same goes for materials and textures). The two halves of the code take opposite approaches:</p>
 <ul>
   <li><b>TIEs are never disposed.</b> When one dies, the game just removes it from the scene ({{ref:src/game.js|find=// TIE geometry/materials are shared per variant: just detach the ship (nothing to dispose)}}). Disposing would destroy the template that the <em>next</em> TIE will reuse.</li>
   <li><b>Power-ups follow the same rule.</b> <code>getPowerupAssets</code> caches seven geometries and six materials, and <code>createPowerupMesh</code> only builds groups that reference them ({{ref:src/models.js|find=export function createPowerupMesh(type) {}}). The doc comment says it plainly: <em>never dispose them</em>.</li>
+  <li><b>Gunboats and Rebel ships</b> share templates the same way, so they too are only removed from the scene.</li>
   <li><b>The X-Wing</b> is built once per page load and lives forever, so nothing needs freeing.</li>
 </ul>
 <aside class="callout key"><p>Rule of thumb: <b>whoever creates a GPU resource owns it</b>. Shared, cached resources (templates, the <code>MAT</code> table, power-up assets) live for the whole session. Only resources made for one object should be disposed when that object goes away.</p></aside>
@@ -351,7 +368,7 @@ const pivot = xwing.getObjectByName('WingTopRight'); // named nodes replace user
 
 <h2>Pitfalls and weak spots</h2>
 <aside class="callout bug"><p><b>Hundreds of hand-tuned magic numbers.</b> <code>createXWing</code> is ~460 lines of positions like <code>(cfg.sx * 0.43, cfg.sy * 0.14, 1.85)</code>. Many numbers depend on each other: the cannon tip <code>tipX = cfg.sx * 3.45</code>, the muzzle at <code>z = -3.65</code> and the prongs at <code>-3.48</code> all have to agree. Change the wing length and you must hunt down every related constant by hand. Named constants (<code>WING_SPAN</code>, <code>CANNON_Z</code>) would make the intent and the dependencies visible.</p></aside>
-<aside class="callout bug"><p><b>Small duplications.</b> <code>muzzleGlowMat</code> is created <em>inside</em> the wing loop, so there are four identical materials that <code>setMuzzleGlow</code> then sets to the same values one by one ({{ref:src/models.js|find=const muzzleGlowMat = new THREE.MeshBasicMaterial({}}). One shared material would do. Also <code>MAT.rebelRed</code> / <code>MAT.r2Blue</code> at the top of the file are never used: the X-Wing uses its own copies in <code>getXWingAssets</code>.</p></aside>
+<aside class="callout bug"><p><b>Small duplications.</b> <code>muzzleGlowMat</code> is created <em>inside</em> the wing loop, so there are four identical materials that <code>setMuzzleGlow</code> then sets to the same values one by one ({{ref:src/models.js|find=const muzzleGlowMat = new THREE.MeshBasicMaterial({}}). One shared material would do. Also <code>MAT.r2Blue</code> at the top of the file is never used: the X-Wing uses its own copies in <code>getXWingAssets</code>. (<code>MAT.rebelRed</code> was unused too, until the Rebel transport and cruiser borrowed it for their stripes.)</p></aside>
 <aside class="callout warn"><p><b><code>mergeStaticMeshes</code> keeps only <code>position</code>, <code>normal</code> and <code>uv</code></b>. Other attributes, such as vertex colours or a second UV set, are deleted. And if <em>any</em> piece in a bucket lacks UVs, <code>concatGeometries</code> drops UVs for the whole bucket (<code>geos.every(…)</code>), so a textured material would suddenly render with no texture detail. All the primitives used today have UVs, but a hand-built <code>BufferGeometry</code> without them would trigger this silently.</p></aside>
 <aside class="callout warn"><p><b>Building more X-Wings.</b> Unlike TIEs, <code>createXWing</code> has no template cache: every call builds new geometries and merges again. That is fine for one player ship (and the simulator's copy), but if you add AI wingmen, copy the TIE pattern first: build once, then share geometry.</p></aside>
 
@@ -362,7 +379,7 @@ const pivot = xwing.getObjectByName('WingTopRight'); // named nodes replace user
   <li>Hull detail is <b>painted on a canvas</b> with a seeded random generator and becomes a <code>CanvasTexture</code> + bump map.</li>
   <li>Moving parts hang from <b>pivot groups</b> placed at the hinge; the game lerps <code>pivot.rotation.z</code> toward cruise/boost/attack angles.</li>
   <li><code>userData</code> gives the game a tiny API: wing, flame and muzzle lists, <code>setMuzzleGlow</code>, <code>setLaserBoostGlow</code>.</li>
-  <li><b>Merging</b> per material cuts the X-Wing from 107 to 42 draw calls; <b>templates</b> let every TIE of a variant share one merged geometry, so they must never be disposed.</li>
+  <li><b>Merging</b> per material cuts the X-Wing from 107 to 42 draw calls; <b>templates</b> let every TIE of a variant share one merged geometry, so they must never be disposed. Elites swap materials only; the gunboat, turrets and Rebel ships reuse the same template helpers.</li>
 </ul>
 
 <h2>Where to look next</h2>

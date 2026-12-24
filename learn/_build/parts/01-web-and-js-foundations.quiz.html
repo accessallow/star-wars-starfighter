@@ -23,10 +23,10 @@
   <ul class="choices">
     <li>The bolts were too slow to reach the player within their 2.2 s life.</li>
     <li>Collision detection only checked the bolt's end point, so fast bolts tunnelled through the ship.</li>
-    <li>The aim spread was multiplied by <code>ENEMY_AIM_SPREAD_SCALE</code>.</li>
+    <li>The aim spread was doubled by a balance knob (today the difficulty level's <code>enemyAimSpread</code>).</li>
     <li>Every bolt's velocity was the shared scratch vector <code>this._tmpVec</code>, which other code (including the laser loop's own <code>prevPos</code>) kept overwriting.</li>
   </ul>
-  <div class="explain"><code>leadPos.sub(startPos).normalize()</code> returns the same object (<code>this._tmpVec</code>), and so does <code>dir.multiplyScalar(lSpeed)</code>, so all bolts stored one velocity object that was constantly rewritten. The fix is <code>dir.clone()</code>. The spread scale was added <em>after</em> the fix, to rebalance.</div>
+  <div class="explain"><code>leadPos.sub(startPos).normalize()</code> returns the same object (<code>this._tmpVec</code>), and so does <code>dir.multiplyScalar(lSpeed)</code>, so all bolts stored one velocity object that was constantly rewritten. The fix is <code>dir.clone()</code>. The spread knob was added <em>after</em> the fix, to rebalance.</div>
 </div>
 <div class="quiz-q" data-correct="1">
   <p class="prompt">In <code>_bindEvents</code>, why are the handlers written as arrow functions, e.g. <code>window.addEventListener('keydown', (e) =&gt; { … this.keys.add(code); … })</code>?</p>

@@ -44,7 +44,7 @@ filter.Q.value = 9;</pre>
 </article>
 <article class="exercise" data-level="hard">
   <h3>Spatialise the TIE lasers</h3>
-  <p>Right now only explosions are panned and distance-muffled. Make TIE blaster shots come from where the TIE is: louder and brighter when close, panned left/right. Reuse the math of {{ref:src/game.js|symbol=_playExplosionAt}}; the shot is fired in {{ref:src/game.js|find=this.sound.playTieLaser();}}; the sound is built in {{ref:src/audio.js|symbol=playTieLaser}}.</p>
+  <p>Right now only explosions are panned and distance-muffled. Make TIE blaster shots come from where the TIE is: louder and brighter when close, panned left/right. Reuse the math of {{ref:src/game.js|symbol=_playExplosionAt}}; the shot is fired in {{ref:src/game.js|find=    this.sound.playTieLaser();}}; the sound is built in {{ref:src/audio.js|symbol=playTieLaser}}.</p>
   <details class="hint"><summary>Hint 1</summary><p>Give <code>playTieLaser</code> an <code>opts = {}</code> parameter with <code>pan</code> and <code>distance</code>, like <code>playExplosion</code>. Insert a low-pass "muffle" and a <code>StereoPannerNode</code> between the envelope gain and <code>masterGain</code>.</p></details>
   <details class="hint"><summary>Hint 2</summary><p>In game.js, factor the pan/distance math out of <code>_playExplosionAt</code> into a helper that fills a small reusable object, so both sounds share it and no garbage is created per shot.</p></details>
   <details class="hint"><summary>Hint 3</summary><p>Lasers are thin sounds; use a gentler falloff than explosions (e.g. <code>1 / (1 + distance / 220)</code>) and clamp the muffle cutoff to at least ~1200 Hz so far shots stay audible.</p></details>

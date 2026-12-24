@@ -28,9 +28,9 @@ rebelRed: new THREE.MeshStandardMaterial({
 
 <article class="exercise" data-level="medium">
   <h3>Add a new TIE variant: the "striker"</h3>
-  <p>Create a fifth enemy look: a central pod with two short, flat horizontal wings (like the TIE Striker). It should spawn in the late-game "IMPERIAL ARMADA" waves. Where: the variant branches in {{ref:src/models.js|symbol=buildTieTemplate}}, the enemy stats {{ref:src/game.js|find=const ENEMY_SPECS = {}}, the wave plan {{ref:src/game.js|find=this.waveLabel = 'IMPERIAL ARMADA';}} and the shader prewarm list {{ref:src/game.js|find=for (const v of ['fighter', 'interceptor', 'bomber', 'vader']) warm.add(createTieShip(v));}}.</p>
+  <p>Create a fifth enemy look: a central pod with two short, flat horizontal wings (like the TIE Striker). It should spawn in the generated waves (5 onward). Where: the variant branches in {{ref:src/models.js|symbol=buildTieTemplate}}, the enemy stats {{ref:src/game.js|find=const ENEMY_SPECS = {}}, the wave plan {{ref:src/game.js|symbol=_planWave}} and the shader prewarm list {{ref:src/game.js|find=for (const v of ['fighter', 'interceptor', 'bomber', 'vader']) warm.add(createTieShip(v));}}.</p>
   <details class="hint"><summary>Hint 1</summary><p>The non-bomber branch already builds the pod, viewport and pylon. Add an <code>else if (variant === 'striker')</code> next to <code>'interceptor'</code> and <code>'vader'</code> that adds two wide, thin <code>BoxGeometry</code> wings using <code>MAT.tieSolar</code>, plus two muzzle <code>Object3D</code>s pushed into <code>muzzleOffsets</code>.</p></details>
-  <details class="hint"><summary>Hint 2</summary><p><code>_spawnWave</code> reads <code>ENEMY_SPECS[variant]</code>, so the new variant needs an entry there (copy <code>fighter</code>'s and change the label). Add <code>'striker'</code> to the prewarm list so its template is built under the menu, not mid-fight.</p></details>
+  <details class="hint"><summary>Hint 2</summary><p><code>_addEnemy</code> reads <code>ENEMY_SPECS[variant]</code>, so the new variant needs an entry there (copy <code>fighter</code>'s and change the label). Add <code>'striker'</code> to the prewarm list so its template is built under the menu, not mid-fight.</p></details>
   <details class="solution"><summary>Show solution</summary>
     <p>In <code>buildTieTemplate</code>, before the final <code>else</code> (classic fighter):</p>
     <pre class="code" data-lang="js">} else if (variant === 'striker') {
@@ -52,7 +52,7 @@ rebelRed: new THREE.MeshStandardMaterial({
   // …existing variants…
   striker: { label: 'TIE STRIKER', hp: 45, speed: 26, turnRate: 1.1, fireRate: 1.6, score: 180, hitRadius: 5.2, damage: 10 },
 };
-// in _spawnWave's "else" (IMPERIAL ARMADA) branch:
+// in _planWave's generated-wave branch (the dice roll):
 if (r &lt; 0.35) plan.push('fighter');
 else if (r &lt; 0.6) plan.push('striker');
 else if (r &lt; 0.85) plan.push('interceptor');

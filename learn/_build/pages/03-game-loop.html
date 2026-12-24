@@ -59,7 +59,7 @@ frame: about 0.0167 at 60 FPS, 0.0069 at 144 FPS, 0.033 at 30 FPS. That number i
 <code>rotation += speed * dt</code>: speed is "radians per second", so the spin rate is identical on every monitor.</p>
 
 <h3>4. The menu branch</h3>
-{{code:src/game.js|find=    if (this.mode === 'menu') {|after=18|hl=menuFps}}
+{{code:src/game.js|find=    if (this.mode === 'menu') {|nth=2|after=18|hl=menuFps}}
 <ol class="annot">
   <li>{{ln:src/game.js|find=if (this.quality.menuFps < 60) {}} <b>Throttling on weak devices.</b> On the LOW quality tier the menu only redraws 30 times a second:
   it skips frames by accumulating <code>dt</code> until 1/30 s has passed. Nobody notices a slow, bobbing ship at 30 FPS, and the laptop stays cool.</li>

@@ -38,9 +38,10 @@ mesh.rotateY(Math.PI); // TIE noses are -Z; lookAt points +Z at the target</pre>
   <h3>Add a new enemy variant: the "ace"</h3>
   <p>Add a fifth variant called <code>'ace'</code>: an elite TIE with 120 hp, speed 32, turnRate 1.6, fireRate 0.8, score 700, hitRadius 5.0,
   damage 14, label <code>'TIE ACE'</code>. It should use the interceptor model, flank like an interceptor, and dodge torpedoes like one.
-  Add one ace to wave 3. Where: {{ref:src/game.js|symbol=ENEMY_SPECS}}, {{ref:src/game.js|find=const mesh = createTieShip(variant);}} and the
-  role branches in {{ref:src/game.js|find=// Wide pincer flankers}}</p>
-  <details class="hint"><summary>Hint 1</summary><p>Start with the data: add an <code>ace</code> entry to <code>ENEMY_SPECS</code>. <code>_spawnWave</code> reads all stats from there.</p></details>
+  Add one ace to wave 3. (This is a separate <em>variant</em>, unlike the game's elite pilots, which are ordinary variants with a stat bonus.)
+  Where: {{ref:src/game.js|symbol=ENEMY_SPECS}}, {{ref:src/game.js|find=const mesh = createTieShip(variant, { elite });}}, the wave plan
+  {{ref:src/game.js|symbol=_planWave}} and the role branches in {{ref:src/game.js|find=// Wide pincer flankers}}</p>
+  <details class="hint"><summary>Hint 1</summary><p>Start with the data: add an <code>ace</code> entry to <code>ENEMY_SPECS</code>. <code>_addEnemy</code> reads all stats from there.</p></details>
   <details class="hint"><summary>Hint 2</summary><p><code>createTieShip</code> builds models per variant name. An unknown name would fall back to the fighter look (and build a new template), so pass <code>'interceptor'</code> for aces.</p></details>
   <details class="hint"><summary>Hint 3</summary><p>Search <code>_updateEnemies</code> for <code>e.variant === 'interceptor'</code>. There are three spots: the torpedo dodge, the flanking role, and the burst fire. Add <code>|| e.variant === 'ace'</code> where you want the ace to behave like an interceptor.</p></details>
   <details class="solution"><summary>Show solution</summary>
@@ -55,12 +56,12 @@ mesh.rotateY(Math.PI); // TIE noses are -Z; lookAt points +Z at the target</pre>
   hitRadius: 5.0,
   damage: 14
 }</pre>
-    <p>2. Model, in <code>_spawnWave</code>:</p>
-    <pre class="code" data-lang="js">const mesh = createTieShip(variant === 'ace' ? 'interceptor' : variant);</pre>
-    <p>3. Wave 3 plan: add <code>plan.push('ace');</code> after the bombers.</p>
+    <p>2. Model, in <code>_addEnemy</code>:</p>
+    <pre class="code" data-lang="js">const mesh = createTieShip(variant === 'ace' ? 'interceptor' : variant, { elite });</pre>
+    <p>3. Wave 3 plan, in <code>_planWave</code>: add <code>plan.push('ace');</code> after the bombers.</p>
     <p>4. Behaviour, in <code>_updateEnemies</code>, extend the interceptor checks:</p>
     <pre class="code" data-lang="js">// torpedo / lock dodge
-if (this.wave &gt;= 2 &amp;&amp; (e.variant === 'interceptor' || e.variant === 'vader' || e.variant === 'ace') &amp;&amp; e.torpEvadeCooldown &lt;= 0) {
+const canDodge = e.variant === 'interceptor' || e.variant === 'vader' || e.variant === 'ace' || (this.diff.dodgers === 'all' &amp;&amp; e.variant === 'fighter');
 // role
 } else if (e.variant === 'interceptor' || e.variant === 'vader' || e.variant === 'ace') {
 // bursts

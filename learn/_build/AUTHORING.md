@@ -167,6 +167,14 @@ you may mention as "why it's done this way": quality tiers (`src/quality.js`), a
 no shader recompiles), instanced particles/debris/enemy lasers/asteroids, merged static meshes, shader pre-compilation with
 `renderer.compileAsync`, frame-rate-independent chase camera (`1 - Math.exp(-30 * dt)`), pre-baked sky noise textures, pooled
 torpedoes/missiles, HUD warm-up under the menu, enemy lasers fixed (the original stored a shared scratch vector `this._tmpVec`
-as every bolt's velocity, so bolts veered randomly; now `dir.clone()`), `ENEMY_AIM_SPREAD_SCALE`/`ENEMY_LASER_DAMAGE_SCALE`
-balance knobs, the "only on-screen TIEs can hit you" fairness rule, Jedi wave clears enemy fire + invulnerability, shield
+as every bolt's velocity, so bolts veered randomly; now `dir.clone()`), two enemy-laser balance knobs (aim scatter, damage per
+bolt; once constants, now per difficulty level), the "only on-screen TIEs can hit you" fairness rule, Jedi wave clears enemy fire + invulnerability, shield
 impact bubble, cockpit SVG overlay, explosion sound from `assets/audio/explosion.wav`, X-Wing death blast before game over.
+
+A later "difficulty" change (commit 2a4c794) added: difficulty levels in `src/difficulty.js` (CADET / PILOT / ACE / JEDI MASTER, read
+as `this.diff.*`; PILOT is the original balance; per-level high scores through guarded `readHighScore`/`writeHighScore`); `_planWave` +
+`_waveScaling` + `_addEnemy` replacing the old monolithic `_spawnWave` (scaling keeps climbing past wave 9 via an "effective wave"
+`rw`; elite TIEs); a gunboat boss every 5th wave (`_spawnGunboat`, turrets as separate enemies kept on mounts, shield in
+`_damageEnemy`, the single damage entry point); squadron tactics (`_updateSquadTactics` / `_tacticSteer`) and defensive jinks; kill
+streak / manual-flying / speed / flawless scoring (`_scoreKill`, `_awardWaveBonus`); HUD callouts; and objective waves (escort,
+defend, survive: `_setupObjective`, `_updateObjective`, `_resolveObjective`, `this.friendlies`).

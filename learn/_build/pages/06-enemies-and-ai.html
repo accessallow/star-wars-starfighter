@@ -30,21 +30,23 @@ the brain: {{ref:src/game.js|symbol=_updateEnemies}}. Weapons and hit detection 
 <h2>How it connects</h2>
 <figure class="diagram"><pre class="mermaid">
 flowchart LR
-  SPEC[ENEMY_SPECS table] --> SW["_spawnWave(n)"]
-  MOD["createTieShip (models.js)"] --> SW
-  SW --> EN[("this.enemies[]")]
+  SPEC["ENEMY_SPECS + difficulty.js"] --> SW["_spawnWave(n)"]
+  PW["_planWave(n)"] --> SW
+  SW --> AE["_addEnemy / _spawnGunboat"]
+  MOD["createTieShip (models.js)"] --> AE
+  AE --> EN[("this.enemies[]")]
   EN --> UE["_updateEnemies(dt)"]
+  TAC["_updateSquadTactics"] --> UE
   PL["player: position, lockedTarget"] --> UE
-  TP["torpedoesList"] --> UE
-  AS["env.asteroids"] --> UE
-  UE --> FL["_fireEnemyLaser"]
-  UE --> FM["_fireEnemyMissile"]
+  AS["env.asteroids, torpedoes"] --> UE
+  UE --> FIRE["_fireEnemyLaser / _fireEnemyMissile"]
   UE --> DP["_damagePlayer (ramming)"]
-  UE --> DE["_destroyEnemy"]
+  UE --> DE["_damageEnemy → _destroyEnemy"]
   JB["_updateJediBlasts"] --> EMP["_triggerEnemyMalfunction"]
   EMP --> EN
-</pre><figcaption>The enemy system: a data table feeds the spawner, the spawner fills an array, and one update method reads the world
-(player, torpedoes, asteroids) and writes decisions (movement, shots, damage).</figcaption></figure>
+</pre><figcaption>The enemy system: data tables (the ship specs and the difficulty level) feed the spawner, the spawner fills an array,
+a squadron "coordinator" occasionally hands ships a shared manoeuvre, and one update method reads the world (player, torpedoes,
+asteroids) and writes decisions (movement, shots, damage).</figcaption></figure>
 <p>Two things to notice. First, everything lives inside <code>StarfighterGame</code> in <code>src/game.js</code>; there is no separate
 <code>Enemy</code> class. Second, the AI <em>reads</em> lots of player state (position, which ship you have locked, your torpedoes in
 flight) but only <em>writes</em> to the player through three doors: lasers, missiles and ramming. That makes it fairly easy to reason about.</p>
@@ -76,51 +78,68 @@ Here it is a <em>period</em>: seconds to wait between shots. Vader's <code>0.95<
 <code>1.65</code>. If you add a new variant, remember: lower number, more bullets.</p></aside>
 
 <h2>Spawning a wave</h2>
-<p>When a wave starts, {{ref:src/game.js|symbol=_spawnWave}} does three jobs: pick <em>which</em> ships appear, decide
-<em>where</em> they appear, and build each enemy record with stats scaled to the wave number.</p>
+<p>When a wave starts, {{ref:src/game.js|symbol=_spawnWave}} asks {{ref:src/game.js|symbol=_planWave}} <em>which</em> ships
+appear, decides <em>where</em> each one appears, and hands it to {{ref:src/game.js|symbol=_addEnemy}}, which builds the enemy record
+with stats scaled to the wave number and the difficulty level. Boss waves also call {{ref:src/game.js|symbol=_spawnGunboat}} (below),
+and objective waves call <code>_setupObjective</code> (see <a href="13-game-flow-and-levels.html">Game Flow &amp; Levels</a>).</p>
 <h3>Which ships: the wave plan</h3>
-{{code:src/game.js|find=if (waveNum === 1) {|after=27|hl=const total = Math.min(15, 6 + waveNum);;if (waveNum % 2 === 0) plan.push('vader');|title=Hand-written waves 1–4, procedural from 5}}
+{{code:src/game.js|symbol=_planWave|hl=boss = waveNum % 5 === 0;;const vaders =;let total = waveNum;if (r < 0.45) plan.push('fighter');;const extra = this.diff.extraEnemies;|title=Hand-written waves 1–4, generated from wave 5}}
 <ol class="annot">
   <li>{{ln:src/game.js|find=if (waveNum === 1) {}} <b>Waves 1–4 are hand-authored.</b> Each pushes variant names into a <code>plan</code> array:
     5 fighters, then fighters plus interceptors, then bombers join, then Vader's squadron. This is a gentle teaching curve: each wave
     introduces one new enemy type.</li>
-  <li>{{ln:src/game.js|find=const total = Math.min(15, 6 + waveNum);}} <b>Wave 5 onward is procedural.</b> The count grows by one per wave
-    (11 at wave 5) and is capped at 15, so the game never floods the screen.</li>
-  <li>{{ln:src/game.js|find=if (waveNum % 2 === 0) plan.push('vader');}} Vader returns on every even wave as a bonus extra ship.</li>
+  <li>{{ln:src/game.js|find=boss = waveNum % 5 === 0;}} <b>Every 5th wave is a boss wave.</b> The gunboat itself is spawned separately;
+    the plan only holds its (smaller) escort.</li>
+  <li>{{ln:src/game.js|find=const vaders =}} <b>Vader</b> returns on every even wave, flies <em>every</em> wave from wave 10, and brings a
+    second TIE Advanced from wave 18.</li>
+  <li>{{ln:src/game.js|find=let total = waveNum}} <b>Wave 5 onward is generated.</b> The count grows by one per wave to 15 at wave 9.
+    The original code stopped there for good; now one more ship joins every third wave, up to 19.</li>
   <li>{{ln:src/game.js|find=if (r < 0.45) plan.push('fighter');}} Each remaining slot is a weighted dice roll: 45% fighter, 35% interceptor,
     20% bomber. Two playthroughs of wave 9 will look different.</li>
+  <li>{{ln:src/game.js|find=const extra = this.diff.extraEnemies;}} <b>The difficulty level</b> adds ships (ACE +1, JEDI MASTER +2) or
+    removes one (CADET, never below 3). A hard ceiling of 21 protects the frame rate on slow machines.</li>
 </ol>
 <h3>Where they appear</h3>
-{{code:src/game.js|find=const droppingIn = this.isWarping;|after=18|hl=spawnOffset.applyQuaternion(this.playerRoot.quaternion);;mesh.lookAt(this.playerRoot.position);}}
+{{code:src/game.js|find=const droppingIn = this.isWarping;|after=14|hl=spawnOffset.applyQuaternion(this.playerRoot.quaternion);;this._addEnemy(variant}}
 <p>The spawn position is computed in the <em>player's</em> frame of reference and then rotated into the world. The offset uses
 <code>sin(angle)</code> for x and <code>-cos(angle)</code> for z, so an angle of 0 means "straight ahead of the X-Wing" (−Z is forward
 in this game). In a normal spawn the angles fan from −0.8π to +0.8π: the wave surrounds you except for a gap right behind you,
 so nobody spawns in your blind spot. When you drop out of hyperspace, the formation is tighter, pushed 115 units further ahead
 (<code>forwardLead</code>), and shrunk to 35% scale so the ships can "grow" into view during the warp exit.</p>
-<aside class="callout bug"><p><b>TIEs spawn facing away from you.</b> {{ln:src/game.js|find=mesh.lookAt(this.playerRoot.position);}}
+<aside class="callout bug"><p><b>TIEs spawn facing away from you.</b> In <code>_addEnemy</code>, {{ln:src/game.js|find=mesh.lookAt(this.playerRoot.position);}}
 <code>Object3D.lookAt</code> in Three.js points an object's <b>+Z</b> axis at the target (only cameras and lights point −Z). But a TIE's
 nose is −Z (the AI computes forward as <code>(0, 0, -1)</code> and the gun muzzles sit at negative z). So every TIE starts with its
 tail toward you and spends its first second or two swinging around. It reads like a dramatic "peel in", which is probably why nobody
 noticed. A one-line fix is in the exercises.</p></aside>
 <h3>How strong they are: difficulty scaling</h3>
-{{code:src/game.js|find=const scaleHp =|after=37|hl=const speedMult;const turnMult;const fireDiv;const dmgMult;const spread;laserSpeed:|title=Every stat grows with the wave number, up to a cap}}
-<p>This block is the game's whole <a class="term" href="glossary.html#difficulty-curve">difficulty curve</a>. Every multiplier follows the
-same pattern: <code>Math.min(cap, 1 + (waveNum - 1) * step)</code>. Wave 1 gets exactly the base stats; each wave adds a small step;
-a cap stops it from growing forever. Here is what that means for a plain TIE fighter:</p>
+{{code:src/game.js|symbol=_waveScaling|title=Every stat grows with the "effective wave" rw}}
+<p>This block is the game's whole <a class="term" href="glossary.html#difficulty-curve">difficulty curve</a>. Every stat follows the
+same pattern: <code>Math.min(cap, 1 + (rw - 1) * step)</code>, plus a second, slower term <code>Math.min(ceiling, over * smallStep)</code>
+that only starts after wave 9 (<code>over = rw - 9</code>). Wave 1 gets exactly the base stats; each wave adds a small step; the first cap
+is reached around waves 8–11. The original game stopped there, so every wave after 10 played the same apart from the ship count. The
+second term keeps stats creeping up toward a higher ceiling, slowly enough that late waves stay fair.</p>
+<p><code>rw</code> is the <em>effective wave</em>: {{ln:src/game.js|find=this._waveRw = 1 + (waveNum - 1) * this.diff.ramp;}}
+<code>ramp</code> is 1 on PILOT, so <code>rw</code> equals the wave number; on harder levels it is bigger than 1 (ACE 1.2, JEDI MASTER
+1.4), so the curve climbs faster. Here is what the PILOT curve means for a plain TIE fighter:</p>
 <table>
-  <thead><tr><th>TIE fighter</th><th>Wave 1</th><th>Wave 4</th><th>Wave 7</th><th>Wave 10</th></tr></thead>
+  <thead><tr><th>TIE fighter (PILOT)</th><th>Wave 1</th><th>Wave 4</th><th>Wave 7</th><th>Wave 10</th><th>Wave 20</th></tr></thead>
   <tbody>
-    <tr><td>hp (<code>40 + 6/wave</code>, cap +84)</td><td>40</td><td>58</td><td>76</td><td>94</td></tr>
-    <tr><td>speed (+5%/wave, cap ×1.38)</td><td>22</td><td>25.3</td><td>28.6</td><td>30.4</td></tr>
-    <tr><td>turnRate (+5%/wave, cap ×1.4)</td><td>1.05</td><td>1.21</td><td>1.37</td><td>1.47</td></tr>
-    <tr><td>seconds between shots (÷ up to 1.55)</td><td>1.65</td><td>1.36</td><td>1.16</td><td>1.06</td></tr>
-    <tr><td>bolt damage (cap ×1.45, then ×0.6 on firing)</td><td>6</td><td>7.2</td><td>7.8</td><td>9</td></tr>
-    <tr><td>aim <code>spread</code> (shrinks 0.65/wave, floor 2.6)</td><td>8.5</td><td>6.55</td><td>4.6</td><td>2.65</td></tr>
-    <tr><td>bolt speed (<code>235 + 14/wave</code>, cap +95)</td><td>235</td><td>277</td><td>319</td><td>330</td></tr>
+    <tr><td>hp (<code>40 + 6/wave</code>, cap +84; then +4/wave after 15)</td><td>40</td><td>58</td><td>76</td><td>94</td><td>144</td></tr>
+    <tr><td>speed (+5%/wave, cap ×1.38; then +1.5%/wave)</td><td>22</td><td>25.3</td><td>28.6</td><td>30.7</td><td>34.0</td></tr>
+    <tr><td>turnRate (+5%/wave, cap ×1.4; then +1.5%/wave)</td><td>1.05</td><td>1.21</td><td>1.37</td><td>1.49</td><td>1.64</td></tr>
+    <tr><td>seconds between shots (÷ up to 1.55; then ÷ up to 2.0)</td><td>1.65</td><td>1.36</td><td>1.16</td><td>1.04</td><td>0.88</td></tr>
+    <tr><td>bolt damage (cap ×1.45; then up to ×1.9; ×0.6 on firing)</td><td>6</td><td>7.2</td><td>7.8</td><td>8.9</td><td>10.4</td></tr>
+    <tr><td>aim <code>spread</code> (shrinks 0.65/wave, floor 2.6 → 2.1)</td><td>8.5</td><td>6.55</td><td>4.6</td><td>2.65</td><td>2.16</td></tr>
+    <tr><td>bolt speed (<code>235 + 14/wave</code>, cap +95; then +3/wave)</td><td>235</td><td>277</td><td>319</td><td>333</td><td>363</td></tr>
   </tbody>
 </table>
-<p>Notice how the caps kick in around wave 8–11. After that, waves only get harder by having <em>more</em> ships (up to 15) and more
-bombers. Vader is the exception: his hp grows by 35 per wave after wave 4, capped at +350 (so 640 hp from wave 14).</p>
+<p>Vader follows his own hp curve: +35 per wave after wave 4 up to +350, then +20 per wave after wave 14 up to another +250.</p>
+<p>{{ref:src/game.js|symbol=_addEnemy}} turns those numbers into an enemy, layering the difficulty level and the elite bonus on top:</p>
+{{code:src/game.js|find=const sc = this._waveScaling(rw, variant);|after=12|hl=* this.diff.enemyHp * eliteHp;speed: spec.speed * sc.speedMult * this.diff.enemySpeed;fireRate: (spec.fireRate / sc.fireDiv) * this.diff.enemyFireInterval|title=Inside _addEnemy}}
+<p><b>Elite pilots.</b> From the level's <code>eliteStart</code> wave (CADET 10, PILOT 8, ACE 6, JEDI MASTER 5), a growing share of
+each squadron is elite ({{ln:src/game.js|find=const eliteChance =}}, up to 35%): 1.6× hull, 12% faster, quicker to turn and fire,
+20% tighter aim, double points. They are drawn with gunmetal hulls and crimson-lit panels (<code>createTieShip(variant, { elite })</code>,
+see <a href="08-procedural-models.html">Procedural Models</a>) and show up as darker red dots on the radar.</p>
 <aside class="callout why"><p><b>Why many small multipliers instead of one "difficulty" number?</b> Each stat changes how the game
 <em>feels</em> differently. Faster turning makes TIEs harder to stay behind; less spread makes them hit more; more hp makes fights longer.
 Tuning them separately lets a designer say "wave 6 should feel more dangerous, not just longer". The caps protect against the classic
@@ -138,6 +157,11 @@ sensible choice for a small project.</p></aside>
     <tr><td><code>evadeTimer</code>, <code>evadeDir</code>, <code>evadeTriggered</code></td><td>How long to keep evading, in which direction, and whether the "badly damaged" evade already happened</td></tr>
     <tr><td><code>flankSign</code></td><td>+1 or −1, alternating by index: half the squadron goes left, half goes right (a pincer)</td></tr>
     <tr><td><code>vertSign</code></td><td>+1, −1 or 0.4 by <code>idx % 3</code>: spreads the squadron above, below and level with you</td></tr>
+    <tr><td><code>elite</code></td><td>An elite pilot (tougher stats, red trim, double score)</td></tr>
+    <tr><td><code>tactic</code>, <code>tacticSpeed</code></td><td>Added later by the squadron coordinator: the shared manoeuvre this ship is flying, and its temporary speed boost</td></tr>
+    <tr><td><code>jinkTimer</code>, <code>jinkDir</code></td><td>A short defensive swerve when it finds itself in your crosshairs</td></tr>
+    <tr><td><code>attackFriendly</code>, <code>bombRun</code>, <code>runner</code></td><td>Objective waves: hunting the Rebel transport, or carrying bombs to the cruiser</td></tr>
+    <tr><td><code>kind</code></td><td>Only on the boss: <code>'gunboat'</code> or <code>'turret'</code>, which take their own update path</td></tr>
     <tr><td><code>weaveSeed</code></td><td>Random phase so not every TIE weaves in sync</td></tr>
     <tr><td><code>fireTimer</code>, <code>burstLeft</code>, <code>burstCooldown</code>, <code>missileTimer</code></td><td>Weapon countdowns</td></tr>
     <tr><td><code>torpEvadeCooldown</code>, <code>focusTime</code></td><td>Torpedo/lock-on dodging (interceptors and Vader)</td></tr>
@@ -173,7 +197,7 @@ stateDiagram-v2
   [*] --> attack: spawned
   attack --> evade: closer than 82 units (timer 2.6 to 3.7 s)
   attack --> evade: wave 3+, hp below 55% (once, 1.25 s)
-  attack --> evade: interceptor or Vader, torpedo near or locked 0.78 s (1.1 s)
+  attack --> evade: agile TIE, torpedo near or locked for lockReaction s (1.1 s)
   evade --> attack: timer runs out or farther than 235 units
   attack --> malfunction: hit by Jedi wave
   evade --> malfunction: hit by Jedi wave
@@ -183,9 +207,10 @@ stateDiagram-v2
 <ol class="annot">
   <li>{{ln:src/game.js|find=// Hit-triggered evasion}} <b>Wounded-animal reflex.</b> From wave 3, a TIE that drops below 55% hp breaks off once
     (<code>evadeTriggered</code> stops it from repeating). It makes damaged ships feel alive, and it rewards the player with a moment to reposition.</li>
-  <li>{{ln:src/game.js|find=if (dist < 82 && e.aiMode === 'attack') {}} <b>Too close: break away.</b> When an attacking TIE gets within 82 units
+  <li>{{ln:src/game.js|find=if (dist < 82 && e.aiMode === 'attack'}} <b>Too close: break away.</b> When an attacking TIE gets within 82 units
     it switches to evade for 2.6–3.7 seconds. This is what produces the classic "strafing run": dive in, overshoot, swing out, come back.
-    Without it, TIEs would just orbit at point-blank range.</li>
+    Without it, TIEs would just orbit at point-blank range. The one exception is a TIE flying the "tail" tactic (below), which sits
+    close behind you on purpose.</li>
   <li>{{ln:src/game.js|find=if (e.evadeTimer <= 0}} <b>Back to the fight</b> when the timer expires <em>or</em> the TIE is
     already far enough away (235 units). The distance escape stops a TIE from fleeing across the whole map.</li>
   <li>Clearing <code>evadeDir</code> to zero means "no special evade direction", which the steering code later interprets as "plain peel-away".</li>
@@ -200,22 +225,24 @@ and pick the best). For two states, the plain string + <code>if</code> used here
 it would be time to move each mode's logic into its own function.</p></aside>
 
 <h3>Dodging torpedoes and lock-ons</h3>
-<p>Interceptors and Vader (wave 2+) get an extra sense: they notice danger.</p>
-{{code:src/game.js|find=// 1. Torpedo & sustained target-lock evasion|after=29|hl=) + dt;;e.focusTime > 0.78;e.evadeDir.crossVectors(refDir, this._up);}}
+<p>Interceptors and Vader get an extra sense: they notice danger. On ACE and JEDI MASTER plain fighters have it too, and the level also
+decides from which wave it starts (<code>dodgeFromWave</code>) and how fast the pilots react (<code>lockReaction</code>).</p>
+{{code:src/game.js|find=// 1. Torpedo & sustained target-lock evasion|after=30|hl=const canDodge;) + dt;;e.focusTime > this.diff.lockReaction;e.evadeDir.crossVectors(refDir, this._up);}}
 <ol class="annot">
   <li>{{ln:src/game.js|find=for (const tp of this.torpedoesList) {}} <b>Torpedo radar.</b> Scan your torpedoes in flight. A torpedo counts as a
     threat if it is within 95 units and either homing on <em>this</em> TIE or already within 85 units. (The nested double check is a little
     awkward: a torpedo homing on this ship counts from 95 units, any other torpedo from 85.)</li>
   <li>{{ln:src/game.js|find=if (this.lockedTarget === e && this.lockProgress >= 0.85) {}} <b>"I'm being targeted" meter.</b>
-    <code>focusTime</code> fills up while you hold a strong lock on this TIE and drains at half speed otherwise. After 0.78 seconds of lock,
-    the pilot panics. This is why interceptors seem to jink away just as you line up a shot: they do!</li>
+    <code>focusTime</code> fills up while you hold a strong lock on this TIE and drains at half speed otherwise. After
+    <code>lockReaction</code> seconds of lock (CADET 1.2, PILOT 0.78, ACE 0.6, JEDI MASTER 0.45) the pilot panics. This is why
+    interceptors seem to jink away just as you line up a shot: they do!</li>
   <li>{{ln:src/game.js|find=e.evadeDir.crossVectors(refDir, this._up);}} <b>Which way to jink.</b> The cross product of "direction the threat
     is travelling" and "world up" is a vector <em>sideways</em> to the threat. Dodging perpendicular to a projectile is the most effective
     escape (running straight away just lets it catch up). <code>flankSign</code> picks left or right, <code>vertSign</code> adds a climb or dive.</li>
   <li>{{ln:src/game.js|find=e.torpEvadeCooldown = 3.1;}} A 3.1 s cooldown keeps the dodge from being spammed: you get a window to land a second torpedo.</li>
 </ol>
-<aside class="callout try"><p>Change <code>e.focusTime &gt; 0.78</code> to <code>e.focusTime &gt; 3</code> in
-{{ref:src/game.js|find=e.focusTime > 0.78}}. Interceptors now let you hold a lock much longer before they react.
+<aside class="callout try"><p>Change PILOT's <code>lockReaction: 0.78</code> to <code>3</code> in
+{{ref:src/difficulty.js|find=lockReaction: 0.78,}}. Interceptors now let you hold a lock much longer before they react.
 Play wave 2 and feel how much easier it gets. Then try <code>0.3</code> for paranoid pilots.</p></aside>
 
 <h2>Where do I want to go? Steering behaviours</h2>
@@ -229,8 +256,11 @@ behaviours</a>. You compute a few simple desires and blend them:</p>
   <li><b>Orbit / broadside</b>: fly perpendicular to the line to the target, so you circle it.</li>
   <li><a class="term" href="glossary.html#separation">Separation</a> and <a class="term" href="glossary.html#obstacle-avoidance">avoidance</a>: push away from things that are too close.</li>
 </ul>
-{{code:src/game.js|find=// 2. Role-based Pincer Flanking|after=42|hl=desired.set(-toPlayerNorm.z * e.flankSign;.addScaledVector(playerRight, e.flankSign * flankSpread)|title=Attack mode: each variant has a role}}
+{{code:src/game.js|find=// 2. Role-based Pincer Flanking|after=47|hl=desired.set(-toPlayerNorm.z * e.flankSign;.addScaledVector(playerRight, e.flankSign * flankSpread)|title=Attack mode: each variant has a role}}
 <ol class="annot">
+  <li>{{ln:src/game.js|find=this._steerAtFriendly(e, desired, dt)) {}} <b>Orders come first.</b> A ship hunting a
+    Rebel ship in an objective wave, or flying a squadron tactic, steers by those orders (<code>_steerAtFriendly</code>,
+    <code>_tacticSteer</code>, both below). Only a ship with no orders falls through to its role.</li>
   <li>{{ln:src/game.js|find=const t = performance.now() * 0.00055 + e.weaveSeed;}} <code>t</code> is a slowly increasing clock, offset per ship by
     <code>weaveSeed</code>. Feeding it into <code>Math.sin</code> makes ships bob up and down a little so their paths are never perfectly straight.</li>
   <li>{{ln:src/game.js|find=// Standoff missile carrier: holds 175-280m orbit}} <b>Bombers keep their distance.</b> Far away (&gt; 280): seek the player.
@@ -245,7 +275,7 @@ behaviours</a>. You compute a few simple desires and blend them:</p>
   <li><b>The perpendicular trick.</b> <code>(-toPlayer.z, ?, toPlayer.x)</code> is the direction to the player rotated 90° around the vertical
     axis. Multiplied by <code>flankSign</code>, it is "circle clockwise" or "circle anticlockwise". Adding a little of
     <code>toPlayerNorm</code> (0.24, 0.26) turns the circle into an inward spiral: a strafing pass.</li>
-  <li>{{ln:src/game.js|find=desired.normalize();|nth=1}} Normalising at the end keeps <code>desired</code> a pure direction (length 1)
+  <li>{{ln:src/game.js|find=desired.normalize();|nth=4}} Normalising at the end keeps <code>desired</code> a pure direction (length 1)
     no matter how the pieces were added.</li>
 </ol>
 {{code:src/game.js|find=// Evasive break-turn|after=9|title=Evade mode}}
@@ -256,8 +286,59 @@ sideways axis. If the TIE happens to be fleeing along world X, the "weave" just 
 The effect is subtle because the vector is normalised afterwards, but it is a frame-of-reference slip worth knowing about. Also note that
 <code>t</code> comes from <code>performance.now()</code> (wall-clock time), not game time, so the weave keeps "ticking" while the game is paused.</p></aside>
 
+<h3>Squadron tactics: coordinated manoeuvres</h3>
+<p>Everything so far is one pilot reacting on its own. Real wingmen coordinate, and that is what
+{{ref:src/game.js|symbol=_updateSquadTactics}} adds: every <code>tacticInterval</code> seconds (CADET 16, PILOT 12, ACE 9, JEDI MASTER 7,
+with some randomness) it picks <em>one</em> manoeuvre, assigns it to the ships best placed to fly it, and announces it with a HUD callout.</p>
+{{code:src/game.js|symbol=_updateSquadTactics|hl=const ahead = (e) =>;options.push('pincer');;options.push('tail');;options.push('bombing');;options.push('headon');;this.hud.showCallout}}
+<table>
+  <thead><tr><th>Tactic</th><th>Who</th><th>What happens</th></tr></thead>
+  <tbody>
+    <tr><td><b>pincer</b></td><td>the two nearest non-bombers ahead of you</td><td>They swing out to points 150 units ahead and 80 to either side, wait for each other (or 4.5 s), then turn in and fire together.</td></tr>
+    <tr><td><b>tail</b></td><td>an agile TIE behind you</td><td>It closes to 55 units on your six ("BOGEY ON YOUR SIX"). Its shots there are harmless misses (the fairness rule). After a few seconds it <em>overshoots</em> past you into view and turns on you.</td></tr>
+    <tr><td><b>bombing</b></td><td>a bomber ahead of you</td><td>It climbs to a point ahead, dives straight at you, releases a missile pair (or a laser burst before missiles unlock), and breaks away climbing.</td></tr>
+    <tr><td><b>headon</b></td><td>Vader or an elite ahead of you</td><td>It lines up dead ahead and charges, firing all the way, a joust.</td></tr>
+  </tbody>
+</table>
+<p>Each ship's part is a tiny state machine inside its <code>tactic</code> object (<code>phase: 'setup' → 'strike'</code>, <code>'overshoot'</code>,
+<code>'dive' → 'break'</code>…), stepped by {{ref:src/game.js|symbol=_tacticSteer}}. A shared <code>group</code> object lets the two pincer
+ships wait for each other. Two details make it work in practice:</p>
+{{code:src/game.js|find=const catchUp = Math.min(2.4|after=8|title=Inside _tacticSteer: sprinting into position}}
+<ul>
+  <li><b>Catching up.</b> TIEs cruise <em>slower</em> than the X-Wing (a wave-1 fighter flies 22 units/s, you fly 46). A setup point that
+    moves with you is unreachable at cruise speed, so while a ship is far from its point it sprints at up to 1.2× <em>your</em> speed
+    (<code>tacticSpeed</code>, capped at 2.4× its own), which the movement code multiplies in.</li>
+  <li><b>Picking the right ships.</b> A ship behind you can't get to a point ahead of you in time, so the forward manoeuvres only go to ships
+    already in front (<code>ahead(e)</code>), and the tail chase only to a ship already behind. Every phase also has a timeout, so a ship
+    never gets stuck in a tactic it can't finish. Evading (a lock dodge, getting hurt) cancels the tactic.</li>
+</ul>
+<aside class="callout why"><p><b>Why a coordinator instead of smarter individual pilots?</b> Coordination needs information no single ship
+has ("is my wingman in position?"). A small manager object that hands out roles, like a squadron leader, keeps each ship's own logic
+simple and makes the behaviour easy to announce on the HUD. Announcing it matters: a pincer you were warned about feels like a challenge,
+the same pincer unannounced feels like bad luck.</p></aside>
+
+<h3>Jinking out of your sights</h3>
+{{code:src/game.js|find=// Defensive jink:|after=9}}
+<p>When you point your nose at a TIE (the dot product of your forward vector and the direction to it is above 0.985, within about 10°)
+and it is within 280 units, it has a <code>jinkRate</code> chance per second (CADET 0.12 … JEDI MASTER 0.8; elites ×1.5) to swerve for
+about half a second. The swerve direction is a random vector crossed with the line to you, so it is always <em>sideways</em> to your aim.
+Multiplying the chance by <code>dt</code> keeps it frame-rate independent: at 60 fps each frame rolls <code>rate × 1/60</code>.</p>
+
+<h3>The gunboat boss</h3>
+<p>Every 5th wave adds a bigger ship: an Imperial gunboat with four turrets. It is not one enemy but five entries in
+<code>this.enemies</code>: the hull (<code>kind: 'gunboat'</code>) and four turrets (<code>kind: 'turret'</code>). They skip the TIE
+logic entirely (<code>if (e.kind === 'gunboat') { …; continue; }</code>) and use {{ref:src/game.js|symbol=_updateGunboat}} and
+{{ref:src/game.js|symbol=_updateTurret}}. The hull circles you slowly, launches a TIE fighter from its hangar now and then, and pushes
+your X-Wing aside if you fly into it. After the hull moves, {{ref:src/game.js|symbol=_placeTurrets}} copies each turret's mount point
+through the hull's world matrix, so turrets are ordinary enemies at ordinary world positions: targeting, radar, lasers and torpedoes
+all work on them without a single special case.</p>
+<p>The hull is <code>shielded</code> until all four turrets are destroyed. That rule lives in one place,
+{{ref:src/game.js|symbol=_damageEnemy}}, which every weapon now calls (lasers, beam, torpedoes, ramming); see
+<a href="07-weapons-and-collisions.html">Weapons &amp; Collisions</a>. Auto-targeting also ranks a shielded hull lower, so it picks the
+turrets first.</p>
+
 <h3>Avoidance and separation</h3>
-{{code:src/game.js|find=// 4. Obstacle (asteroid) & Wingman separation steering|after=33|hl=const weight = ((safeR - ad) / safeR) * 2.2;;const weight = ((24 - sd) / 24) * 1.4;}}
+{{code:src/game.js|find=// 4. Obstacle (asteroid) & Wingman separation steering|after=36|hl=const weight = ((safeR - ad) / safeR) * 2.2;;const weight = ((sepR - sd) / sepR)}}
 <ol class="annot">
   <li>{{ln:src/game.js|find=const safeR = ast.radius + 30;}} Every asteroid gets a "personal space" bubble 30 units bigger than the rock.</li>
   <li>{{ln:src/game.js|find=const adSq = adx * adx + ady * ady + adz * adz;}} The distance is compared <em>squared</em> first. Square roots
@@ -266,8 +347,9 @@ The effect is subtle because the vector is normalised afterwards, but it is a fr
   <li>{{ln:src/game.js|find=const weight = ((safeR - ad) / safeR) * 2.2;}} <b>The push grows linearly</b> from 0 at the edge of the bubble to
     2.2 at the centre, in the direction away from the rock. Compare that with <code>desired</code>, which has length 1: right next to an
     asteroid, avoidance wins over attacking by more than 2 to 1. Self-preservation beats aggression.</li>
-  <li>{{ln:src/game.js|find=if (sdSq > 0.01 && sdSq < 24 * 24) {}} <b>Separation</b>: the same idea for other TIEs within 24 units, with a
-    gentler weight (1.4). It stops wingmen from flying through each other.</li>
+  <li>{{ln:src/game.js|find=if (sdSq > 0.01 && sdSq < sepR * sepR) {}} <b>Separation</b>: the same idea for other TIEs within 24 units, with a
+    gentler weight (1.4). It stops wingmen from flying through each other. A gunboat gets a much bigger bubble (its hit radius + 22) and a
+    stronger push (3), so TIEs fly around it rather than through it. Turrets are skipped: they sit on the hull.</li>
   <li>{{ln:src/game.js|find=desired.add(avoidVec).normalize();}} All pushes are summed and blended into <code>desired</code>. Summing weighted
     vectors is the simplest way to combine steering behaviours. Its known weakness: two equal and opposite pushes cancel out, and the
     ship can get stuck between two rocks (rare here because the arena is mostly open).</li>
@@ -292,9 +374,9 @@ be 250,000 and you would want a <a class="term" href="glossary.html#broad-phase"
     <a class="term" href="glossary.html#slerp">Slerp</a> (spherical linear interpolation) blends two rotations smoothly. Moving a fraction
     <code>dt × turnRate</code> of the way each frame means: with a fighter's 1.05 at 60 fps, the ship closes about 1.75% of the remaining angle
     per frame, which is roughly 65% of it per second.</li>
-  <li>{{ln:src/game.js|find=e.mesh.position.addScaledVector(enemyForward, e.speed * dt);}} Finally move forward along the <em>new</em> nose at
-    constant speed. TIEs never slow down; turning is their only control, which makes them behave like real fighters (and like Reynolds'
-    "vehicles").</li>
+  <li>{{ln:src/game.js|find=e.mesh.position.addScaledVector(enemyForward, e.speed * e.tacticSpeed * dt);}} Finally move forward along the
+    <em>new</em> nose at constant speed. TIEs never slow down; turning is their only control, which makes them behave like real fighters
+    (and like Reynolds' "vehicles"). <code>tacticSpeed</code> is 1 except while a squadron tactic asks for a sprint.</li>
 </ol>
 <aside class="callout key"><p>"Move a fraction of the remaining distance each frame" gives an <em>exponential</em> approach: fast when the
 error is big, slow when it is small. That's why a TIE whips around hard when you pass it, then gently settles on its heading. It also
@@ -522,8 +604,9 @@ and watch the TIEs bend around its dashed bubble. (4) Tick <b>Recreate the share
   <li>{{ln:src/game.js|find=e.fireTimer -= dt;}} <b>Countdown timers</b> are the standard way to schedule anything in a game loop:
     subtract <a class="term" href="glossary.html#delta-time">dt</a> each frame, act when it reaches zero, reset it. Because it counts
     seconds rather than frames, it fires at the same rate at 30 fps and 144 fps.</li>
-  <li>{{ln:src/game.js|find=else if (e.aiMode === 'attack' && dist < 360 && e.fireTimer <= 0) {}} Only attacking TIEs within 360 units shoot.
-    Evading ships hold fire, which gives you breathing room after a pass.</li>
+  <li>{{ln:src/game.js|find=else if (e.aiMode === 'attack' && !e.attackFriendly}} Only attacking TIEs within 360 units shoot at you.
+    Evading ships hold fire, which gives you breathing room after a pass, and ships busy with a Rebel transport or cruiser fire at that
+    instead (<code>_fireEnemyLaserAt</code>).</li>
   <li>{{ln:src/game.js|find=const aimDot = enemyForward.dot(toPlayerNorm);}} <b>The "nose on target" test.</b> The dot product of two unit
     vectors is the cosine of the angle between them. <code>&gt; 0.86</code> means "within about 30° of pointing at you". TIEs have fixed
     forward guns, so they must turn toward you to shoot, exactly like the films.</li>
@@ -535,10 +618,11 @@ and watch the TIEs bend around its dashed bubble. (4) Tick <b>Recreate the share
     perfect sync, which would sound and look robotic.</li>
 </ol>
 {{code:src/game.js|find=// Enemy Homing Missiles|after=11}}
-<p>Missiles use the same timer pattern. From wave 4, bombers <em>and Vader</em> launch a homing missile every 5.5–12 seconds if they are in
-attack mode and 110–390 units away (not too close: a missile needs room to be dodgeable). Note that wave 4's hand-written plan contains no
-bombers, so at wave 4 only Vader fires missiles; bombers start launching them from wave 5. If an asteroid blocks the shot, the timer retries
-after 0.6 s instead of waiting a whole cycle.</p>
+<p>Missiles use the same timer pattern. From the level's <code>missileWave</code> (wave 4; wave 3 on JEDI MASTER, wave 5 on CADET),
+bombers <em>and Vader</em> launch a homing missile every 5.5–12 seconds if they are in attack mode and 110–390 units away (not too close: a
+missile needs room to be dodgeable). Note that wave 4's hand-written plan contains no bombers, so at wave 4 only Vader fires missiles. If an
+asteroid blocks the shot, the timer retries after 0.6 s instead of waiting a whole cycle. A bomber flying the "bombing" tactic fires its own
+missile pair at the end of its dive.</p>
 
 <h2>Aiming: lead, spread and fairness</h2>
 <p>Deciding <em>to</em> shoot is the AI's job; deciding <em>where</em> to shoot happens in {{ref:src/game.js|symbol=_fireEnemyLaser}}.</p>
@@ -554,14 +638,16 @@ after 0.6 s instead of waiting a whole cycle.</p>
     makes TIEs bad at it early (wave 1: 0, aim straight at you) and good at it later (0.85 from wave 7). Since the X-Wing turns, even a full lead
     would miss a jinking player, which is fine: dodging should work.</li>
   <li>{{ln:src/game.js|find=const spread = (enemy.spread}} <b>Spread</b> is random scatter added to the aim point, in each axis, between ±half of
-    <code>spread × ENEMY_AIM_SPREAD_SCALE</code>. At wave 1 that's ±8.5 units around a ship whose hit radius is 3.6, so most bolts miss.
+    <code>spread × enemyAimSpread</code> (a difficulty setting: 2.0 on PILOT). At wave 1 that's ±8.5 units around a ship whose hit radius
+    is 3.6, so most bolts miss.
     The <code>??</code> fallback only matters for enemies created without a <code>spread</code> field (none in the current code).</li>
   <li>{{ln:src/game.js|find=// Aim 9-16 units wide of the ship (its hit radius is 3.6)}} Off-screen shots are pushed 9–16 units off target and flagged
     <code>harmless</code>, so even if they pass through you, <code>_updateLasers</code> will not count them. You see and hear fire whizzing past
     from behind, but every hit came from a ship you could see.</li>
-  <li>{{ln:src/game.js|find=vel: dir.clone().multiplyScalar(lSpeed),}} The bolt gets its <em>own</em> velocity vector. That innocent
+  <li>{{ln:src/game.js|find=vel: dir.clone().multiplyScalar(lSpeed),|nth=2}} The bolt gets its <em>own</em> velocity vector. That innocent
     <code>.clone()</code> is the fix for the biggest bug this game ever had.</li>
-  <li>{{ln:src/game.js|find=damage: enemy.damage * ENEMY_LASER_DAMAGE_SCALE,}} Damage is scaled by a global balance knob (0.6).</li>
+  <li>{{ln:src/game.js|find=damage: enemy.damage * this.diff.enemyLaserDamage,|nth=2}} Damage is scaled by the level's balance knob
+    (CADET 0.45, PILOT 0.6, ACE 0.78, JEDI MASTER 0.95).</li>
 </ol>
 <aside class="callout why"><p><b>Why the on-screen rule?</b> Being shot to death by something you never saw feels unfair, even if it is
 "realistic". Many shooters secretly reduce accuracy for enemies behind the player or outside the view. The trick is to keep the
@@ -595,8 +681,9 @@ velocities changed. Worse, inside the loop the "velocity" became the bolt's own 
 <code>position × dt</code>: away from the world origin, at a speed proportional to how far from the origin the fight was. Bolts flew off in
 directions that had nothing to do with the player.</p>
 <p>The fix is the one-word change you saw above: <code>dir.clone()</code> gives each bolt its own vector. But with bolts suddenly flying true,
-TIEs became more than ten times deadlier, so two balance knobs were added: <code>ENEMY_AIM_SPREAD_SCALE = 2.0</code> doubles the scatter
-(more near misses that you see streak past) and <code>ENEMY_LASER_DAMAGE_SCALE = 0.6</code> softens each hit.</p>
+TIEs became more than ten times deadlier, so two balance knobs were added: one doubles the scatter (more near misses that you see streak
+past) and one softens each hit to 60%. They began as constants in <code>game.js</code>; today each difficulty level sets them
+(<code>enemyAimSpread</code> and <code>enemyLaserDamage</code> in <code>src/difficulty.js</code>), and PILOT keeps the original 2.0 and 0.6.</p>
 <aside class="callout key"><p><b>Rule of thumb for scratch objects:</b> use them only for values that live and die within one function call.
 Anything you <code>push</code> into an array, store on an object, or keep until next frame must be a fresh object (<code>new</code> or
 <code>.clone()</code>). This bug class is called <a class="term" href="glossary.html#aliasing">aliasing</a>: two names for one object, where changing one silently changes the other.</p></aside>
@@ -618,6 +705,8 @@ honest, and makes asteroids useful cover: duck behind a big rock and the TIEs on
 <p>The malfunction snapshots the ship's current velocity (<code>empVel</code>), then for one second the AI is skipped entirely
 (<code>continue</code> at the end of that branch): no steering, no shooting, the ship coasts in a straight line while lightning arcs crawl
 over it, then it explodes with a blue blast (and you still get the score). Targeting drops the ship, and other TIEs ignore it for separation.
+The gunboat hull is the one exception: it is too big to short out, so the wave tears 40% off its hull once instead, and never deals the
+killing blow ({{ref:src/game.js|find=// Too big to short out}}).
 This is a nice example of a state that <em>overrides</em> the normal FSM rather than being one of its states: checking it first and bailing out
 with <code>continue</code> is simple and robust.</p>
 <aside class="callout warn"><p>Each malfunction creates new materials and geometry for the arcs (<code>new THREE.LineBasicMaterial</code>,
@@ -625,7 +714,7 @@ with <code>continue</code> is simple and robust.</p>
 hits up to 16 ships within moments, that is a burst of allocations. On low-end devices this is one of the places a hitch could come from.</p></aside>
 
 <h2>Ramming</h2>
-{{code:src/game.js|find=// Check collision with player ship|after=7}}
+{{code:src/game.js|find=// Check collision with player ship|after=4}}
 <p>If a TIE's centre gets within <code>hitRadius + 3</code> of yours, both ships take damage: 25 to you, 50 to the TIE.</p>
 <aside class="callout bug"><p><b>Ramming damage is per frame, not per collision.</b> Nothing pushes the ships apart and there is no
 cooldown, so the check fires again on every frame the ships overlap. A wave-1 fighter (40 hp) dies on the first frame. A wave-10 Vader with 500 hp
@@ -652,26 +741,30 @@ simplicity for scalability. For a single-file game with four enemy types, the cu
   <li><b>Backwards spawn orientation</b> (<code>lookAt</code> points +Z at the player; TIEs fly nose −Z). See the exercise.</li>
   <li><b>Per-frame ramming damage</b> with no cooldown (above).</li>
   <li><b><code>fireRate</code> is a period</b>, not a rate. Easy to get backwards when tuning.</li>
-  <li><b>Magic numbers everywhere</b>: 82, 235, 0.86, 0.78, 3.1, 0.14, 24, 30, 2.2, 1.4... Only the spec fields and two balance knobs are
-    named. Pulling the AI distances into <code>ENEMY_SPECS</code> (for example <code>breakOffDist</code>) would make tuning much easier.
+  <li><b>Magic numbers everywhere</b>: 82, 235, 0.86, 3.1, 0.14, 24, 30, 2.2, 1.4, and the tactics' 150, 80, 55… The ship specs and the
+    difficulty levels are named data, but the AI distances are not. Pulling them into <code>ENEMY_SPECS</code> (for example
+    <code>breakOffDist</code>) would make tuning much easier.
     See the <a class="term" href="glossary.html#magic-number">magic number</a> entry.</li>
   <li><b>World-axis weave</b> and <b>wall-clock <code>t</code></b> in evade mode (above).</li>
   <li><b>Turn smoothing</b> uses <code>dt × turnRate</code> rather than <code>1 − e<sup>−turnRate·dt</sup></code>; nearly identical at normal frame
     rates, slightly different when frames are long.</li>
   <li><b>Duplication with the World Simulator.</b> {{ref:src/simulator.js|find=_updateEnemies(dt) {}} has its own simplified copy of this AI
     (for example its evade exits at 260 units instead of 235). A change to one does not reach the other.</li>
-  <li><b>God-class size.</b> <code>_updateEnemies</code> alone is ~270 lines inside a 3,400-line <a class="term" href="glossary.html#god-class">god class</a>.
+  <li><b>God-class size.</b> <code>_updateEnemies</code> alone is ~300 lines inside a 4,400-line <a class="term" href="glossary.html#god-class">god class</a>
+    (the boss, tactics and objectives added another thousand).
     Splitting it into <code>_updateEnemyEmp</code>, <code>_chooseAiMode</code>, <code>_steerEnemy</code>, <code>_enemyWeapons</code> would make each piece
     readable and testable on its own.</li>
 </ul>
 
 <h2>Recap</h2>
 <ul>
-  <li><code>ENEMY_SPECS</code> holds base stats; <code>_spawnWave</code> picks ships (hand-written waves 1–4, dice rolls after) and scales every stat
-    with capped multipliers.</li>
+  <li><code>ENEMY_SPECS</code> holds base stats; <code>_planWave</code> picks ships (hand-written waves 1–4, dice rolls after, a gunboat every
+    5th wave) and <code>_addEnemy</code> scales every stat with the wave curve, the difficulty level and the elite bonus. The curve no longer
+    stops at wave 9.</li>
   <li>Each TIE runs a two-state FSM (<code>attack</code>/<code>evade</code>) with hysteresis: enter evade at 82 units, leave by timer or at 235.</li>
   <li>Movement is <b>steering</b>: compute a <code>desired</code> direction from the ship's role (seek, flank, orbit, flee), add avoidance and
     separation pushes, slerp the orientation part of the way, fly forward at constant speed.</li>
+  <li>A squadron coordinator hands out shared manoeuvres (pincer, tail, bombing run, head-on pass), and TIEs jink out of your crosshairs.</li>
   <li>Firing uses countdown timers, a 30° nose cone, line-of-sight checks, lead targeting and random spread; off-screen TIEs only fire harmless near misses.</li>
   <li>The original bolts shared one scratch vector as their velocity; <code>.clone()</code> fixed it, and two balance knobs re-tuned the fight.</li>
 </ul>

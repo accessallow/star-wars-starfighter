@@ -205,9 +205,10 @@ it simplifies to the four lines you see:</p>
 call <code>_raySphereIntersect</code> with an unnormalised vector, you'll get wrong distances and no error. A short comment or an
 <code>assert</code> would protect future-you. Also note it writes into <code>this._tmpVec3</code>: don't pass <code>_tmpVec3</code> in as an argument.</p></aside>
 <h3>Damage over time</h3>
-{{code:src/game.js|find=// Impact flare, sparks, and continuous DPS|after=18|hl=enemy.hp -= dps * dt;}}
+{{code:src/game.js|find=// Impact flare, sparks, and continuous DPS|after=15|hl=this._damageEnemy(enemy, dps * dt, beamEnd, boosted);}}
 <p>A beam has no "shots", so damage is a rate: 105 <a class="term" href="glossary.html#hit-points">hp</a> per second (315 when boosted),
 multiplied by <code>dt</code> every frame. A wave-1 fighter (40 hp) melts in 0.38 s of steady contact; a bomber (115 hp) in about 1.1 s.
+The damage goes through <code>_damageEnemy</code>, the single door every weapon uses (see "One door for damage" below).
 <code>_getWeaponDamageScale</code> ({{ref:src/game.js|symbol=_getWeaponDamageScale}}) adds 8% every five waves (capped at +64%) so your
 guns keep up with tougher TIEs. Because the damage is multiplied by <code>dt</code>, it is
 <a class="term" href="glossary.html#frame-rate-independence">frame-rate independent</a>: one second of beam does the same damage at 30 and 144 fps.
@@ -219,13 +220,14 @@ the player's primary weapon, projectiles for enemies and heavy weapons.</p></asi
 
 <h2>Target lock</h2>
 <p>Two features depend on which TIE is "locked": beam aim assist and torpedo homing. {{ref:src/game.js|symbol=_updateTargeting}} picks it.</p>
-{{code:src/game.js|find=let best = this.enemies.includes|after=16|hl=const score = dot * 2.2 - dist * 0.0012;}}
+{{code:src/game.js|find=let best = this.enemies.includes|after=17|hl=const score = dot * 2.2 - dist * 0.0012}}
 <ol class="annot">
   <li>{{ln:src/game.js|find=let best = this.enemies.includes}} Keep the current target if it still exists and isn't EMP'd. But once
     the manual-target timer has expired, re-pick anyway.</li>
-  <li>{{ln:src/game.js|find=const score = dot * 2.2 - dist * 0.0012;}} <b>A scoring function.</b> Every enemy is scored: "how centred is it"
+  <li>{{ln:src/game.js|find=const score = dot * 2.2 - dist * 0.0012}} <b>A scoring function.</b> Every enemy is scored: "how centred is it"
     (dot product with your nose, −1..1, weighted 2.2) minus "how far is it" (0.0012 per unit). A TIE dead ahead at 500 units scores 1.6;
-    one 30° off at 100 units scores 1.79. Tuning two weights is much easier than writing a tangle of <code>if</code>s.</li>
+    one 30° off at 100 units scores 1.79. A third term subtracts 1.5 from a shielded gunboat hull, so auto-targeting goes for its turrets
+    first. Tuning a few weights is much easier than writing a tangle of <code>if</code>s.</li>
   <li>{{ln:src/game.js|find=const inLockCone =}} Lock progress fills at 2.1 per second while the target is within ~25° (dot &gt; 0.90) and
     580 units, and drains slowly otherwise. Torpedoes only home if progress is at least 0.6.</li>
   <li>{{ln:src/game.js|find=this.manualTargetTimer = 5.0;}} <kbd>Tab</kbd> calls {{ref:src/game.js|symbol=_cycleTarget}}, which picks the next
@@ -261,6 +263,9 @@ mesh, which is both faster to draw and creates no Three.js objects while playing
   <li>{{ln:src/game.js|find=if (!remove && l.isPlayer) {}} A branch for <em>player</em> bolts hitting enemies. Since the X-Wing switched to hitscan
     beams, nothing creates a laser with <code>isPlayer: true</code>: this is <a class="term" href="glossary.html#dead-code">dead code</a> left over from
     the old weapon.</li>
+  <li>{{ln:src/game.js|find=else if (!remove && l.friendlyTarget) {}} Objective waves: a bolt a TIE fired at the Rebel transport or cruiser
+    (<code>_fireEnemyLaserAt</code>) is tested against <em>that</em> ship's sphere instead, and damages it through <code>_damageFriendly</code>.
+    Such bolts are marked <code>harmless</code> to you.</li>
   <li>{{ln:src/game.js|find=else if (!remove && !l.isPlayer && !l.harmless) {}} Enemy bolts only hurt you if they aren't <code>harmless</code>
     (the off-screen fairness rule from <a href="06-enemies-and-ai.html">Enemies &amp; AI</a>).</li>
   <li>{{ln:src/game.js|find=if (this._distSqPointToSegment(this.playerRoot.position, prevPos, l.pos) <= 3.6 * 3.6) {}} <b>The swept test.</b> Instead of asking
@@ -387,7 +392,8 @@ A segment-vs-sphere test is the sweet spot for small fast bullets against round-
 {{code:src/game.js|symbol=fireTorpedo|hl=const rig = this._torpedoRigs.pop();const target = this.lockProgress >= 0.6}}
 <ol class="annot">
   <li>{{ln:src/game.js|find=if (this.torpedoes <= 0}} Ammo and a 0.65 s cooldown. You carry six;
-    one regenerates every 3.5 s (in <code>_updatePlayer</code>) and torpedo power-ups add two.</li>
+    one regenerates every few seconds (<code>torpedoRegen</code>: 3.5 s on PILOT, up to 6.5 s on JEDI MASTER; in <code>_updatePlayer</code>)
+    and torpedo power-ups add two.</li>
   <li>{{ln:src/game.js|find=const rig = this._torpedoRigs.pop()}} <b>Pooling, the classic way.</b> Four torpedo "rigs" (core sphere, glowing
     sprites, ribbon trail; built by {{ref:src/fx.js|symbol=createTorpedoRig}}) are created at start-up. Firing pops one off the pool; a new one is
     created only if all are in use. When a torpedo ends, {{ref:src/game.js|symbol=_releaseTorpedoRig}} hides it and pushes it back.</li>
@@ -400,7 +406,7 @@ A segment-vs-sphere test is the sweet spot for small fast bullets against round-
 direction toward the target direction by <code>dt × 5.2</code> (about five times the turn eagerness of a TIE fighter), re-normalise,
 and set the speed to 195. A torpedo without a target keeps its launch speed of 175. If the target dies, <code>enemies.includes</code> fails and the
 torpedo just continues straight.</p>
-{{code:src/game.js|find=let hit = t.life <= 0;|after=13}}
+{{code:src/game.js|find=let hit = t.life <= 0;|after=10}}
 <p>Torpedo vs TIE is a plain point-in-sphere test with a generous <code>hitRadius + 4</code> (about 9–10 units). At 195 units per second the
 torpedo moves 3.3 units per 60-fps frame, so a direct hit can't tunnel. Torpedo vs asteroid, below, uses the swept test.</p>
 {{code:src/game.js|find=// Meteoroid collision: destroy small ones|after=24|hl=this._deflectAsteroid(ast, torpDir, 44, t.mesh.position);}}
@@ -424,17 +430,20 @@ the step is 5.4 units, smaller than the 9-unit sphere, so tunnelling isn't a pra
 (the code comment says so).</p></aside>
 
 <h2>Taking damage: shields, hull and death</h2>
-{{code:src/game.js|symbol=_damagePlayer|hl=this.shieldRegenDelay = 3.6;;const absorbed = Math.min(this.shield, amount);;const leftover = amount - absorbed;}}
+{{code:src/game.js|symbol=_damagePlayer|hl=this.shieldRegenDelay = this.diff.shieldRegenDelay;;const absorbed = Math.min(this.shield, amount);;this._breakStreak();}}
 <ol class="annot">
   <li>{{ln:src/game.js|find=_damagePlayer(amount, hitPos = null) {}} Guard: no damage outside <code>'playing'</code> mode or during the
     2.5 s grace period after "Continue".</li>
   <li>{{ln:src/game.js|find=this.shieldFx.hit(hitPos, 1.25);}} <b>Jedi <a class="term" href="glossary.html#invulnerability">invulnerability</a>.</b>
     After a Jedi blast, every hit just flashes the shield bubble and does nothing until the next wave.</li>
-  <li>{{ln:src/game.js|find=this.shieldRegenDelay = 3.6;}} Any hit pauses shield regeneration for 3.6 s. The regen itself (7.5 per second) lives in
+  <li>{{ln:src/game.js|find=this.shieldRegenDelay = this.diff.shieldRegenDelay;}} Any hit pauses shield regeneration (3.6 s on PILOT, 3.0 on CADET,
+    5.5 on JEDI MASTER). The regen itself (7.5 per second on PILOT, 4.2 on JEDI MASTER) lives in
     {{ref:src/game.js|find=if (this.shieldRegenDelay > 0) {}}. This "recharge only after you stop taking hits" rule (made famous by Halo) rewards
-    breaking off from a fight.</li>
+    breaking off from a fight; the slower recharge on hard levels is a big part of what makes them hard.</li>
   <li>{{ln:src/game.js|find=const absorbed = Math.min(this.shield, amount);}} <b>Shield first, hull second.</b> The shield absorbs as much as it has;
     any leftover goes to the hull. A 30-damage hit with 20 shield left: shield → 0, hull −10.</li>
+  <li>{{ln:src/game.js|find=this._breakStreak();}} <b>Hull damage has a second cost:</b> it ends your kill streak and spoils the wave's
+    "flawless" bonus (<code>_waveHullHit</code>). Shield hits don't. See <a href="13-game-flow-and-levels.html">Game Flow &amp; Levels</a>.</li>
   <li>{{ln:src/game.js|find=if (hadShield) this.shieldFx.hit(hitPos}} The <code>ShieldBubble</code> (from <code>src/fx.js</code>) lights up at the
     impact direction, brighter for bigger hits. Hull hits shake the camera harder (0.9 vs 0.5) so you <em>feel</em> the difference.</li>
   <li>{{ln:src/game.js|find=this._beginPlayerDeath();}} Hull at zero: death.</li>
@@ -449,21 +458,37 @@ the step is 5.4 units, smaller than the 9-unit sphere, so tunnelling isn't a pra
 the rock's centre, and takes 18 damage. Pushing out (called <a class="term" href="glossary.html#collision-resolution">collision resolution</a>) is what stops the same overlap from being detected
 again next frame. Compare this with ramming a TIE (previous lesson), where nothing separates the ships and damage repeats every frame.</p>
 
+<h2>One door for damage</h2>
+<p>The beam, the (unused) player bolts, torpedoes and ramming all hurt enemies through one helper. Before the gunboat existed each of them
+did <code>e.hp -= …; if (e.hp &lt;= 0) this._destroyEnemy(i)</code> itself; a shielded boss would have needed the same special case in four
+places, so the rule moved into one function:</p>
+{{code:src/game.js|symbol=_damageEnemy}}
+<p>A shielded enemy only throws a rate-limited shimmer of sparks; anything else loses hp and, at zero, is destroyed. Note that it looks the
+enemy's index up with <code>indexOf</code> at the moment of death instead of trusting an index passed in: destroying a gunboat can remove
+several entries at once (below), so an index captured earlier could point at the wrong ship.</p>
+
 <h2>Destroying an enemy</h2>
-{{code:src/game.js|symbol=_destroyEnemy|hl=this.scene.remove(e.mesh);;this.enemies.splice(index, 1);}}
+{{code:src/game.js|symbol=_destroyEnemy|hl=this._scoreKill(e.score);;this.scene.remove(e.mesh);;if (at >= 0) this.enemies.splice(at, 1);}}
 <ol class="annot">
-  <li>{{ln:src/game.js|find=this.score += e.score;}} Score and kills go up; a new high score is written to
-    <a class="term" href="glossary.html#localstorage">localStorage</a> immediately (synchronous, but small; it happens at most once per kill).</li>
-  <li>{{ln:src/game.js|find=const scale = e.variant === 'vader' ? 2.2}} Bigger ships, bigger explosion, louder sound, more camera shake.
+  <li>{{ln:src/game.js|find=this._scoreKill(e.score);}} Score and kills go up. <code>_scoreKill</code> extends your kill streak and applies the
+    streak, manual-flying and difficulty multipliers; a new high score is written to
+    <a class="term" href="glossary.html#localstorage">localStorage</a> immediately (synchronous, but small).</li>
+  <li>{{ln:src/game.js|find=const scale = e.kind === 'gunboat' ? 3.6}} Bigger ships, bigger explosion, louder sound, more camera shake.
     <code>blueBlast</code> gives the Force-blue explosion for Jedi kills and boosted-laser kills.</li>
-  <li>{{ln:src/game.js|find=// Drop random powerups}} Bombers and Vader always drop a <a class="term" href="glossary.html#power-up">power-up</a>; others 32% of
-    the time. Type odds: 45% shield, 35% torpedoes, 20% laser boost.</li>
+  <li>{{ln:src/game.js|find=if (e.kind === 'turret' && e.parent) {}} <b>Boss bookkeeping.</b> A dead turret leaves its gunboat's list; when the
+    last one goes, the hull's shield drops ("GUNBOAT SHIELDS DOWN"). A dead gunboat chains secondary explosions along its hull and removes any
+    turrets still attached.</li>
+  <li>{{ln:src/game.js|find=// Drop random powerups}} Bombers, Vader and the gunboat always drop <a class="term" href="glossary.html#power-up">power-ups</a>
+    (the gunboat one of each); others drop one with the level's <code>dropChance</code> (32% on PILOT, 18% on JEDI MASTER). Type odds: 45% shield,
+    35% torpedoes, 20% laser boost.</li>
   <li>{{ln:src/game.js|find=// TIE geometry/materials are shared per variant}} TIE geometry and materials are shared by every ship of the same variant, so
     removing the ship from the scene is enough; disposing them would break every other TIE.</li>
 </ol>
 <aside class="callout warn"><p><code>_destroyEnemy</code> is called from inside other loops (<code>_updateEnemies</code>, <code>_updateTorpedoes</code>,
-<code>_updatePlayerBeams</code>) and it <code>splice</code>s <code>this.enemies</code>. That's safe only because those loops either iterate backwards
-or <code>break</code> right after. If you ever add a forward <code>for</code> loop over enemies that can kill one, you'll silently skip the next enemy.</p></aside>
+<code>_updatePlayerBeams</code>) and it <code>splice</code>s <code>this.enemies</code>, sometimes several entries at once (a gunboat takes its
+turrets with it). That's safe only because those loops either iterate backwards or <code>break</code> right after a hit, and because a gunboat
+can only die once its turrets are already gone. If you ever add a forward <code>for</code> loop over enemies that can kill one, you'll silently
+skip the next enemy.</p></aside>
 
 <h2>Try it: instanced, pooled bolts with swept hits</h2>
 <p>This live demo rebuilds the enemy-bolt system in miniature: plain records in an array, one <code>InstancedMesh</code> with capacity 256 drawn in
