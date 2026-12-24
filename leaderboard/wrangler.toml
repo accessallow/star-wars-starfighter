@@ -1,0 +1,23 @@
+# Cloudflare Worker behind the Rogue Starfighter leaderboards. See README.md for setup and deployment.
+name = "starfighter-leaderboard"
+main = "src/worker.js"
+compatibility_date = "2026-11-01"
+
+# Scores live in D1. `wrangler d1 create starfighter-leaderboard` prints the database_id to paste here.
+[[d1_databases]]
+binding = "DB"
+database_name = "starfighter-leaderboard"
+database_id = "7a645dea-c44d-4cdb-92bd-cb86cb77c81a"
+
+# One Durable Object ("the lobby") holds every open game's WebSocket: the live pilot count and record broadcasts.
+[[durable_objects.bindings]]
+name = "LOBBY"
+class_name = "Lobby"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Lobby"]
+
+[vars]
+# Pages allowed to call the API (the game and showcase on GitHub Pages, and the local dev server)
+ALLOWED_ORIGINS = "https://accessallow.github.io,http://localhost:8123,http://127.0.0.1:8123"

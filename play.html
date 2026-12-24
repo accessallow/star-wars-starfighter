@@ -36,6 +36,7 @@
           <div id="hud-score" class="hud-value">000000</div>
           <div id="hud-mult" class="hud-mult hidden"></div>
           <div class="hud-sub">KILLS: <span id="hud-kills">0</span> &nbsp;|&nbsp; HIGH: <span id="hud-highscore">0</span></div>
+          <div id="hud-online" class="hud-online hidden"></div>
         </div>
 
         <div class="hud-panel hud-wave-panel">
@@ -343,6 +344,21 @@
           </div>
         </div>
 
+        <!-- Pilot name and live leaderboard line (src/leaderboard-ui.js) -->
+        <div class="pilot-select">
+          <label class="pilot-label" for="pilot-name">PILOT</label>
+          <div class="pilot-field">
+            <span class="pilot-prefix" aria-hidden="true">REBEL PILOT</span>
+            <input id="pilot-name" type="text" maxlength="15" autocomplete="nickname" spellcheck="false" placeholder="YOUR NAME" aria-describedby="pilot-note" />
+          </div>
+          <button id="btn-pilot-clear" class="pilot-btn" type="button" title="Not you? Clear the name for another pilot">CLEAR</button>
+          <button id="btn-leaderboard" class="pilot-btn board" type="button" title="Leaderboard (or hold L at any time)">LEADERBOARD <kbd>L</kbd></button>
+        </div>
+        <div class="pilot-meta">
+          <span id="pilot-note" class="pilot-note"></span>
+          <span id="lb-live" class="lb-live" aria-live="polite"></span>
+        </div>
+
         <div class="difficulty-select">
           <div class="difficulty-title">DIFFICULTY</div>
           <div id="difficulty-options" class="difficulty-options" role="radiogroup" aria-label="Difficulty"></div>
@@ -351,6 +367,7 @@
 
         <div class="menu-actions">
           <button id="btn-start" class="btn-primary">LAUNCH X-WING</button>
+          <button id="btn-music-menu" class="btn-secondary music-toggle" type="button" data-music-toggle aria-pressed="true" title="Music on or off (N in flight); remembered on this device">MUSIC: ON</button>
           <button id="btn-custom-music" class="btn-secondary" title="Load your own Star Wars theme MP3/OGG/WAV">LOAD THEME MP3</button>
           <button id="btn-quality" class="btn-secondary" title="Graphics quality (AUTO detects low-end devices). Press ` in flight for the performance overlay.">QUALITY: AUTO</button>
           <input id="music-file-input" type="file" accept="audio/*" class="hidden" />
@@ -368,6 +385,7 @@
         <div class="menu-actions">
           <button id="btn-resume" class="btn-primary">RESUME FLIGHT</button>
           <button id="btn-restart-pause" class="btn-secondary">RESTART MISSION</button>
+          <button id="btn-music-pause" class="btn-secondary music-toggle" type="button" data-music-toggle aria-pressed="true" title="Music on or off (N in flight); remembered on this device">MUSIC: ON</button>
         </div>
       </div>
     </div>
@@ -377,6 +395,7 @@
       <div class="menu-card compact">
         <div class="starwars-subtitle danger">RED LEADER DOWN</div>
         <h2 class="game-subtitle">STARFIGHTER DESTROYED</h2>
+        <p id="gameover-congrats" class="gameover-congrats hidden" aria-live="polite"></p>
         <div class="stats-summary">
           <div class="stat-box">
             <span class="stat-label">FINAL SCORE</span>
@@ -392,6 +411,7 @@
           </div>
         </div>
         <p id="gameover-note" class="gameover-note"></p>
+        <div id="gameover-board" class="gameover-board"></div>
         <div class="menu-actions">
           <button id="btn-continue" class="btn-primary">CONTINUE</button>
           <button id="btn-restart" class="btn-secondary">NEW MISSION</button>
@@ -400,6 +420,9 @@
       </div>
     </div>
   </div>
+
+  <!-- Leaderboard while L is held (or the launch screen's LEADERBOARD button) -->
+  <div id="lb-panel" class="lb-panel hidden" role="dialog" aria-label="Leaderboard"></div>
 
   <script type="module" src="./src/main.js"></script>
 </body>

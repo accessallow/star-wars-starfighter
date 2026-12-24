@@ -10,3 +10,8 @@ assets/boss_battle.mp3
 assets/eclipse_legion.mp3
 assets/imperial_takeover.mp3
 assets/space_battle.mp3
+
+# Leaderboard worker (local state, dependencies and dev secrets)
+leaderboard/node_modules/
+leaderboard/.wrangler/
+leaderboard/.dev.vars

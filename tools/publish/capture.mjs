@@ -45,7 +45,8 @@ async function openGame() {
       }
     };
   });
-  await page.goto(url + (url.includes('?') ? '&' : '?') + 'quality=high', { waitUntil: 'load' });
+  // lb=off: recording plays real missions, which must not request run tokens from or count on the live leaderboards
+  await page.goto(url + (url.includes('?') ? '&' : '?') + 'quality=high&lb=off', { waitUntil: 'load' });
   await sleep(3500);
   await page.evaluate(() => window.__clock.start());
   return page;

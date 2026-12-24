@@ -1,0 +1,14 @@
+{
+  "name": "starfighter-leaderboard",
+  "private": true,
+  "description": "Cloudflare Worker behind the Rogue Starfighter leaderboards (D1 database + a Durable Object for live presence)",
+  "scripts": {
+    "dev": "wrangler dev --local --port 8787",
+    "deploy": "wrangler deploy",
+    "db:init:local": "wrangler d1 execute starfighter-leaderboard --local --file=schema.sql",
+    "db:init:remote": "wrangler d1 execute starfighter-leaderboard --remote --file=schema.sql"
+  },
+  "devDependencies": {
+    "wrangler": "^4.177.0"
+  }
+}

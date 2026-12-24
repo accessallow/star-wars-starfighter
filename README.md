@@ -51,6 +51,7 @@ A browser-playable 3D Star Wars space combat game built with **HTML5**, **Three.
 - **Endless Escalation & Gunboat Bosses**: Squadrons keep getting faster, tougher and sharper-eyed past wave 9 instead of levelling off, grow to 19 ships, and field red-trimmed **elite** TIEs (more hull, better aim, double points). Vader flies every wave from wave 10. Every 5th wave an **Imperial gunboat** circles the fight launching TIE fighters: its hull is shielded until you destroy its four turrets.
 - **Squadron Tactics**: Every few seconds the Imperials coordinate a manoeuvre, announced on the HUD: a **pincer** from both sides, a TIE closing on **your six** before overshooting into view, a **bomber attack run** ending in a missile pair, or a **head-on pass** by Vader or an elite. TIEs also jink out of your crosshairs, more often on harder levels.
 - **Evasive Manoeuvres & Flares**: Six flight patterns on the number keys: **barrel roll** (`1`), **break turn** (`2`), **Split-S** (`3`), **loop** (`4`), **throttle cut** (`5`) and **weave** (hold `6`), plus **decoy flares** (`H`, a rack per wave). While a manoeuvre runs many TIE bolts become near misses; breaks, Split-S and loops shake every missile lock (a roll shakes close ones); breaks, Split-S, loops and throttle cuts make a TIE on your tail overshoot into your sights; flares pull incoming missiles onto decoys. Each move cools down after use and most cost boost energy; the HUD shows which are ready and suggests one when a missile locks on or a bandit sits on your six. Cooldowns, dodge strength and flare count scale with difficulty.
+- **Shared Leaderboards & Live Pilots**: Enter a pilot name on the launch screen and the game calls you *Rebel Pilot <name>* (kept on your device; CLEAR it when someone else flies). Every mission's first game over is ranked on a shared board for its difficulty (score, kills and wave; all-time and this week), with a congratulation for a new record, a top-5 place or a personal best. Hold `L` at any time for the top 5; during a mission the HUD shows how many pilots are flying right now, other pilots' new records arrive as callouts at calm moments, and you see the score to beat at launch and each pilot you pass. The showcase page has a live Hall of Fame. The service is a small Cloudflare Worker in `leaderboard/` (see its README).
 - **Galaxy Map in Hyperspace**: During every jump the tactical scanner becomes a galaxy map of all 18 sectors: the one you're leaving in green, the destination in red with a flashing jump line, and the sectors already visited this run in cyan along your route ("sectors charted" count). Hold `Space` during the jump to expand it into a full hologram with every sector named; the first time you do, the jump lasts one extra second so you can take it in.
 - **Objective Waves**: **Escort** a Rebel transport through the sector (waves 7, 13, 19…), **defend** a Rebel cruiser from a bomber wing (8, 14, 26…), and **hold the line** for 60 seconds against endless reinforcements and, in space, an asteroid storm (11, 17, 23…). Success pays a mission bonus and refills your shields.
 - **Risk & Reward Scoring**: A **kill streak** multiplier grows by ×0.5 every 3 kills up to ×4 and is lost when your hull takes damage; flying with auto-target off adds 25% per kill; clearing a wave quickly and without hull damage earns **speed** and **flawless** bonuses.
@@ -89,6 +90,7 @@ A browser-playable 3D Star Wars space combat game built with **HTML5**, **Three.
 | **6** (hold) | Weave (jink while held; drains boost) |
 | **H** | Decoy flares (pull incoming missiles away) |
 | **Space** (hold, during a hyperspace jump) | Expand the galaxy map into a hologram |
+| **L** (hold) | Leaderboard: top 5 for your level, all-time and this week |
 | **Z** | Hold to focus locked target |
 | **Tab** | Cycle enemy target |
 | **T** | Toggle Auto-Target |
@@ -135,6 +137,7 @@ star-wars-starfighter/
 ├── simulator.html      # World simulator & builder (sector tuning sandbox)
 ├── site/               # Showcase CSS/JS and media (animated WebP reels, stills)
 ├── learn/              # Starfighter Academy: interactive course about this codebase
+├── leaderboard/        # Cloudflare Worker + D1 + Durable Object behind the shared leaderboards
 ├── styles.css          # HUD, reticle, battery indicator, and menu styling
 ├── server.py           # Local no-cache Python HTTP dev server
 ├── package.json        # Three.js dependency metadata
@@ -157,6 +160,9 @@ star-wars-starfighter/
     ├── difficulty.js   # Difficulty levels (Cadet / Pilot / Ace / Jedi Master) and per-level high scores
     ├── maneuvers.js    # Evasive manoeuvres (roll, break, Split-S, loop, throttle cut, weave) and decoy flares
     ├── galaxy-map.js   # Galaxy map shown during hyperspace jumps (scanner view; hold Space for the hologram)
+    ├── leaderboard.js  # Leaderboard client (boards, run tokens, submissions, live socket) and the pilot name
+    ├── leaderboard-ui.js     # Pilot name field, hold-L board, game-over results, live callouts and rivalry
+    ├── leaderboard-config.js # The leaderboard API's address (empty = leaderboards off)
     ├── models.js       # Procedural 3D X-Wing, TIEs, gunboat, Rebel transport & cruiser, galaxies, power-ups
     ├── environment.js  # Space skybox, planetary sectors, asteroid fields
     ├── hud.js          # Tactical radar, target brackets, X/Y/Z coordinate rulers

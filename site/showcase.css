@@ -259,3 +259,28 @@ body.jumping main, body.jumping .nav, body.jumping footer { transition: opacity 
   .crawl-stage { position: static; height: auto; perspective: none; mask-image: none; -webkit-mask-image: none; padding: 80px 0; }
   .crawl { position: static; transform: none; }
 }
+
+/* ============ HALL OF FAME (site/hall-of-fame.js) ============ */
+.hof-bar { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px 20px; margin: 40px 0 18px; }
+.hof-tabs { display: inline-flex; border: 1px solid var(--line); border-radius: 999px; padding: 4px; background: rgba(8, 16, 30, 0.6); }
+.hof-tabs button { border: 0; border-radius: 999px; padding: 8px 18px; background: transparent; color: var(--dim); font: 700 12px/1 var(--display); letter-spacing: 0.16em; text-transform: uppercase; cursor: pointer; }
+.hof-tabs button[aria-selected="true"] { background: var(--gold); color: #120f00; }
+.hof-live { margin: 0; color: #9fe8b6; font-size: 15px; }
+.hof-live .dot { display: inline-block; width: 8px; height: 8px; margin-right: 8px; border-radius: 50%; background: #44ff77; box-shadow: 0 0 8px #44ff77; vertical-align: 1px; }
+.hof-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 16px; }
+.hof-msg { grid-column: 1 / -1; margin: 0; padding: 30px; text-align: center; color: var(--dim); border: 1px dashed var(--line); border-radius: 6px; }
+.hof-card { padding: 18px 18px 14px; border: 1px solid var(--line); border-radius: 6px; background: linear-gradient(160deg, rgba(14, 30, 54, 0.75), rgba(5, 9, 18, 0.75)); }
+.hof-card.master { border-color: rgba(255, 59, 74, 0.35); }
+.hof-card header { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 12px; padding-bottom: 10px; border-bottom: 1px solid var(--line); }
+.hof-card h3 { margin: 0; font: 800 14px/1 var(--display); letter-spacing: 0.2em; color: var(--cyan); text-transform: uppercase; }
+.hof-card.master h3 { color: #ff8a8a; }
+.hof-card header span { font-size: 13px; color: var(--dim); }
+.hof-card ol { list-style: none; margin: 0; padding: 0; }
+.hof-card li { display: grid; grid-template-columns: 2ch 1fr auto; column-gap: 10px; padding: 6px 0; border-top: 1px solid rgba(255, 255, 255, 0.05); }
+.hof-card li:first-child { border-top: 0; }
+.hof-card .r { color: var(--dim); font-variant-numeric: tabular-nums; }
+.hof-card .n { color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hof-card .s { color: var(--gold); font-weight: 700; font-variant-numeric: tabular-nums; }
+.hof-card .k { grid-column: 2 / -1; font-size: 12px; color: var(--dim); }
+.hof-card li:first-child .n { color: var(--gold); font-weight: 700; }
+.hof-empty { margin: 0; padding: 14px 0; color: var(--dim); font-size: 14px; }

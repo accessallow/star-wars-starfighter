@@ -30,6 +30,7 @@ import { AdaptiveResolution, rememberGpuInfo, resolveQuality } from './quality.j
 import { DIFFICULTIES, getDifficultyId, setDifficultyId, readHighScore, writeHighScore } from './difficulty.js';
 import { ManeuverSystem, MANEUVER_KEYS, FLARE_KEY } from './maneuvers.js';
 import { GalaxyMap } from './galaxy-map.js';
+import { LeaderboardUI } from './leaderboard-ui.js';
 
 const ARENA_RADIUS = 1200;
 const POWERUP_PULL_RANGE = 165;
@@ -47,6 +48,9 @@ const CRUISE_WING_ANGLES = [0.04, -0.04, -0.04, 0.04];
 const BOOST_WING_ANGLES = [0.16, -0.16, -0.16, 0.16];
 const ATTACK_WING_ANGLES = [0.27, -0.27, -0.27, 0.27];
 const _ONE = new THREE.Vector3(1, 1, 1);
+const MUSIC_MUTED_KEY = 'sw_rogue_music_muted';
+/** True for elements that take typed text, where game keys must not fire. */
+const isTypingTarget = (el) => Boolean(el && (el.isContentEditable || el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT'));
 // gunboat hull contact (see _gunboatContact)
 const GUNBOAT_HULL_RADIUS = 7.2 * GUNBOAT_SCALE;
 const _gbRel = new THREE.Vector3();
@@ -109,9 +113,17 @@ export class StarfighterGame {
     this.quality = resolveQuality();
     document.body.classList.toggle('low-fx', this.quality.lowFxCss);
     this.sound = new SoundEngine();
+    let musicMuted = false;
+    try {
+      musicMuted = localStorage.getItem(MUSIC_MUTED_KEY) === '1';
+    } catch {
+      /* storage blocked */
+    }
     this.hud = new HudManager({ dpr: this.quality.hudDpr, fps: this.quality.hudFps });
     // Galaxy map shown during hyperspace jumps (scanner view; hold SPACE for the hologram)
     this.galaxyMap = new GalaxyMap(document.getElementById('hud'));
+    // Shared leaderboards: pilot name, the board on L, game-over results, live presence (leaderboard-ui.js)
+    this.leaderboard = new LeaderboardUI(this);
     this.visitedSectors = []; // sector ids in the order this run visited them
     this.warpExtraHold = 0; // extra seconds of deep-hyperspace cruise still to spend (see _updateHyperspace)
     this._warpMapHeld = false;
@@ -546,6 +558,8 @@ export class StarfighterGame {
     // ...including both galaxy-map views: the first jump of a session otherwise paid for decoding, laying
     // out and uploading the galaxy picture (measured: one 100-500 ms frame on the first jump only)
     this.galaxyMap.prewarm(this.env.getThemes());
+    // the music switch is remembered between visits
+    this.setMusicMuted(musicMuted);
 
     this._bindEvents();
     if (new URLSearchParams(window.location.search).has('perf')) this.togglePerfOverlay();
@@ -642,6 +656,7 @@ export class StarfighterGame {
     // never arrive, so held keys would stay "down" and the ship would keep turning, boosting or firing.
     const releaseAllInput = () => {
       this.keys.clear();
+      if (this.leaderboard) this.leaderboard.hidePanel();
       this._releaseWarpMap();
       this.mouseDownLeft = false;
       this.mouseDownRight = false;
@@ -659,6 +674,8 @@ export class StarfighterGame {
     });
 
     window.addEventListener('keydown', (e) => {
+      // typing in a text field (the pilot name) must not fly the ship or flip settings (M mutes, G fullscreen...)
+      if (isTypingTarget(e.target)) return;
       this.sound.init();
       const code = e.code;
       this.keys.add(code);
@@ -674,6 +691,9 @@ export class StarfighterGame {
       // Holding a key auto-repeats keydown: the held-keys Set above already covers continuous actions,
       // so one-shot actions (toggles, torpedo, Jedi blast, pause) fire once per press only.
       if (e.repeat) return;
+
+      // Hold L: the leaderboard, on any screen (a running fight keeps going underneath)
+      if (code === 'KeyL') this.leaderboard.showPanel();
 
       // During a jump, a fresh SPACE press opens the galaxy hologram until it is released. (A SPACE already
       // held from firing when the jump began sends no new keydown, so it does not open the map.)
@@ -730,6 +750,7 @@ export class StarfighterGame {
 
     window.addEventListener('keyup', (e) => {
       this.keys.delete(e.code);
+      if (e.code === 'KeyL') this.leaderboard.hidePanel();
       if (e.code === 'Space') this._releaseWarpMap();
     });
 
@@ -882,11 +903,29 @@ export class StarfighterGame {
 
   toggleMusic() {
     this.sound.init();
-    this.sound.setMusicMuted(!this.sound.musicMuted);
-    const btn = document.getElementById('btn-music');
-    if (btn) {
-      btn.textContent = `MUSIC: ${this.sound.musicMuted ? 'OFF' : 'ON'}`;
-      btn.classList.toggle('active', !this.sound.musicMuted);
+    this.setMusicMuted(!this.sound.musicMuted);
+  }
+
+  /**
+   * Music on/off from any of its switches (N, the HUD button, the main-menu and pause-menu buttons), remembered
+   * on this device, with every switch's label kept in step.
+   */
+  setMusicMuted(muted) {
+    this.sound.setMusicMuted(muted);
+    try {
+      localStorage.setItem(MUSIC_MUTED_KEY, muted ? '1' : '0');
+    } catch {
+      /* storage blocked: the choice lasts for this visit */
+    }
+    const hudBtn = document.getElementById('btn-music');
+    if (hudBtn) {
+      hudBtn.textContent = `MUSIC: ${muted ? 'OFF' : 'ON'}`;
+      hudBtn.classList.toggle('active', !muted);
+    }
+    for (const btn of document.querySelectorAll('[data-music-toggle]')) {
+      btn.textContent = muted ? 'MUSIC: OFF' : 'MUSIC: ON';
+      btn.setAttribute('aria-pressed', String(!muted));
+      btn.classList.toggle('off', muted);
     }
   }
 
@@ -968,6 +1007,7 @@ export class StarfighterGame {
     this._toggleOverlay('gameover-screen', false);
 
     this._spawnWave(1);
+    this.leaderboard.onRunStart(this.difficultyId);
   }
 
   continueGame() {
@@ -1089,6 +1129,7 @@ export class StarfighterGame {
     document.getElementById('final-wave').textContent = String(this.wave);
     document.getElementById('final-kills').textContent = String(this.kills);
     this._renderContinueState();
+    this.leaderboard.onGameOver({ score: this.score, kills: this.kills, wave: this.wave, difficulty: this.difficultyId });
 
     this.hud.setVisible(false);
     this._toggleOverlay('gameover-screen', true);
@@ -1109,6 +1150,7 @@ export class StarfighterGame {
     this.sound.setMusicIntensity(0.32);
     this._toggleOverlay('gameover-screen', false);
     this._toggleOverlay('start-screen', true);
+    this.leaderboard.onMenu();
     this._lastTime = performance.now();
   }
 
@@ -1166,6 +1208,7 @@ export class StarfighterGame {
   /** Adds points for a kill or bonus, scaled by the difficulty level; keeps the level's high score. */
   _awardScore(points) {
     this.score += points * this.diff.scoreMult;
+    this.leaderboard.onScore(this.score);
     if (this.score > this.highScore) {
       this.highScore = Math.floor(this.score);
       writeHighScore(this.difficultyId, this.highScore);

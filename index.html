@@ -4,12 +4,12 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Rogue Starfighter — a 3D space-combat game for the browser</title>
-  <meta name="description" content="Fly a T-65 X-Wing through 18 painted sectors, dogfight TIE squadrons and gunboat bosses, roll and loop out of trouble and jump to hyperspace. A free 3D space-combat game built with Three.js and WebGL that runs in your browser." />
+  <meta name="description" content="Fly a T-65 X-Wing through 18 painted sectors, dogfight TIE squadrons and gunboat bosses, roll and loop out of trouble, climb the shared leaderboards and jump to hyperspace. A free 3D space-combat game built with Three.js and WebGL that runs in your browser." />
   <meta name="theme-color" content="#03050b" />
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M16 3 19 14 30 16 19 18 16 29 13 18 2 16 13 14Z' fill='%23ffe81f'/%3E%3C/svg%3E" />
   <meta property="og:type" content="website" />
   <meta property="og:title" content="Rogue Starfighter — fly an X-Wing in your browser" />
-  <meta property="og:description" content="Dogfight TIE squadrons and gunboat bosses across 18 painted sectors, shake missiles with evasive manoeuvres, unleash the Jedi Blast Wave and chart your jumps on the galaxy map. Free, no install." />
+  <meta property="og:description" content="Dogfight TIE squadrons and gunboat bosses across 18 painted sectors, shake missiles with evasive manoeuvres, unleash the Jedi Blast Wave, chart your jumps on the galaxy map and climb the live leaderboards. Free, no install." />
   <meta property="og:url" content="https://accessallow.github.io/star-wars-starfighter/" />
   <meta property="og:image" content="https://accessallow.github.io/star-wars-starfighter/site/media/og-card.jpg" />
   <meta name="twitter:card" content="summary_large_image" />
@@ -31,6 +31,7 @@
     </a>
     <ul>
       <li><a href="#gameplay">Gameplay</a></li>
+      <li><a href="#hall-of-fame">Leaderboard</a></li>
       <li><a href="#sectors">Sectors</a></li>
       <li><a href="#flight-log">Gallery</a></li>
       <li><a href="#controls">Controls</a></li>
@@ -164,7 +165,28 @@
           <div><b>Squadron tactics</b><span>TIEs coordinate pincers, tail chases, bombing runs and head-on passes, and elite pilots with red trim join as the waves climb.</span></div>
           <div><b>Mission objectives</b><span>Escort a Rebel transport, defend a cruiser from a bomber wing, or hold the line for sixty seconds in an asteroid storm.</span></div>
           <div><b>Evasive manoeuvres</b><span>Six flight patterns on the number keys turn bolts into near misses, break missile locks and send chasers overshooting into your sights.</span></div>
-          <div><b>Streaks and bonuses</b><span>A kill streak multiplies your score until your hull takes a hit; fast, flawless waves and flying without auto-target pay extra.</span></div>
+          <div><b>Shared leaderboards</b><span>Fly as Rebel Pilot &lt;your name&gt; and your first flight ranks on a live board for its level. Kill streaks, fast and flawless waves and flying without auto-target all push you up.</span></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ HALL OF FAME (live leaderboards; site/hall-of-fame.js) ============ -->
+    <section id="hall-of-fame">
+      <div class="wrap">
+        <div class="center reveal">
+          <p class="kicker">Live from the front</p>
+          <h2>Hall of <em>Fame</em></h2>
+          <p class="lede">The best Rebel pilots on every difficulty level, straight from the game's shared leaderboards. Enter your pilot name on the launch screen to join them.</p>
+        </div>
+        <div class="hof-bar reveal">
+          <div class="hof-tabs" role="tablist" aria-label="Leaderboard period">
+            <button type="button" role="tab" aria-selected="true" data-period="all">All-time</button>
+            <button type="button" role="tab" aria-selected="false" data-period="week">This week</button>
+          </div>
+          <p class="hof-live" aria-live="polite"></p>
+        </div>
+        <div class="hof-grid reveal" data-state="idle">
+          <p class="hof-msg">Loading the leaderboards…</p>
         </div>
       </div>
     </section>
@@ -272,6 +294,7 @@
               <dt><kbd class="k">T</kbd> <kbd class="k">B</kbd></dt><dd>Auto-target / auto-stabilise</dd>
               <dt><kbd class="k">P</kbd></dt><dd>Pause</dd>
               <dt><kbd class="k">M</kbd> <kbd class="k">N</kbd></dt><dd>Sound / music</dd>
+              <dt><kbd class="k gold">L</kbd></dt><dd>Hold for the leaderboard</dd>
             </dl>
           </div>
           <div class="ctl">
@@ -360,5 +383,6 @@
   </div>
 
   <script type="module" src="site/showcase.js"></script>
+  <script type="module" src="site/hall-of-fame.js"></script>
 </body>
 </html>

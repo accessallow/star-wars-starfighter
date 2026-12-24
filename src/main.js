@@ -75,6 +75,12 @@ document.getElementById('btn-mute').addEventListener('click', () => {
   game.toggleMute();
 });
 
+// Music switches on the main menu and the pause menu (they stay in step with N and the HUD button)
+for (const id of ['btn-music-menu', 'btn-music-pause']) {
+  const btn = document.getElementById(id);
+  if (btn) btn.addEventListener('click', () => game.toggleMusic());
+}
+
 document.getElementById('btn-music').addEventListener('click', () => {
   game.toggleMusic();
 });
