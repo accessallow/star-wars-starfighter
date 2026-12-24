@@ -4,12 +4,12 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Rogue Starfighter — a 3D space-combat game for the browser</title>
-  <meta name="description" content="Fly a T-65 X-Wing through 18 painted sectors, dogfight TIE squadrons and jump to hyperspace. A free 3D space-combat game built with Three.js and WebGL that runs in your browser." />
+  <meta name="description" content="Fly a T-65 X-Wing through 18 painted sectors, dogfight TIE squadrons and gunboat bosses, roll and loop out of trouble and jump to hyperspace. A free 3D space-combat game built with Three.js and WebGL that runs in your browser." />
   <meta name="theme-color" content="#03050b" />
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M16 3 19 14 30 16 19 18 16 29 13 18 2 16 13 14Z' fill='%23ffe81f'/%3E%3C/svg%3E" />
   <meta property="og:type" content="website" />
   <meta property="og:title" content="Rogue Starfighter — fly an X-Wing in your browser" />
-  <meta property="og:description" content="Dogfight TIE squadrons across 18 painted sectors, unleash the Jedi Blast Wave and jump to hyperspace. Free, no install." />
+  <meta property="og:description" content="Dogfight TIE squadrons and gunboat bosses across 18 painted sectors, shake missiles with evasive manoeuvres, unleash the Jedi Blast Wave and chart your jumps on the galaxy map. Free, no install." />
   <meta property="og:url" content="https://accessallow.github.io/star-wars-starfighter/" />
   <meta property="og:image" content="https://accessallow.github.io/star-wars-starfighter/site/media/og-card.jpg" />
   <meta name="twitter:card" content="summary_large_image" />
@@ -110,8 +110,8 @@
           <div>
             <p class="kicker">01 — Dogfight</p>
             <h3>Fly 360°, fight anywhere</h3>
-            <p>Bank, climb and loop with full freedom. Auto-targeting brackets the closest TIE, a held focus-lock swings your nose onto it, and quad lasers converge on the reticle. Bombers, interceptors and Vader's own TIE Advanced fly flanking runs and break off when you close in.</p>
-            <ul class="chips"><li>Quad lasers</li><li>Focus lock</li><li>Laser overcharge</li><li>Shield bubble</li></ul>
+            <p>Bank, climb and loop with full freedom. Auto-targeting brackets the closest TIE, a held focus-lock swings your nose onto it, and quad lasers converge on the reticle. Bombers, interceptors and Vader's own TIE Advanced fly pincers, tail chases and bombing runs. When they get on your six, answer with a barrel roll, a break turn, a Split-S or a loop, and pop decoy flares to pull their missiles away.</p>
+            <ul class="chips"><li>Quad lasers</li><li>Focus lock</li><li>Evasive manoeuvres</li><li>Decoy flares</li><li>Shield bubble</li></ul>
           </div>
         </article>
 
@@ -123,8 +123,8 @@
           <div>
             <p class="kicker">02 — Hyperspace</p>
             <h3>Clear the wave, punch it</h3>
-            <p>Wipe out a squadron and the X-Wing aligns its jump vector, turns toward open stars and streaks into a shader-driven hyperspace tunnel. You drop out somewhere new, with the next wing already waiting for you.</p>
-            <ul class="chips"><li>Procedural warp tunnel</li><li>Seamless sector swap</li><li>Escalating waves</li></ul>
+            <p>Wipe out a squadron and the X-Wing aligns its jump vector, turns toward open stars and streaks into a shader-driven hyperspace tunnel. On the way, the scanner becomes a galaxy map of all 18 sectors: where you came from, where you're headed and every system you've charted this run. Hold <kbd class="k gold">Space</kbd> and it opens into a full hologram. You drop out somewhere new, with the next wing already waiting for you.</p>
+            <ul class="chips"><li>Procedural warp tunnel</li><li>Galaxy map</li><li>Seamless sector swap</li><li>Escalating waves</li></ul>
           </div>
         </article>
 
@@ -153,6 +153,19 @@
             <ul class="chips"><li>Live instruments</li><li>Torpedo lock</li><li>Boost</li></ul>
           </div>
         </article>
+
+        <div class="center reveal">
+          <p class="kicker">Every run is different</p>
+          <h2>Built to be <em>replayed</em></h2>
+        </div>
+        <div class="tech feats reveal">
+          <div><b>Four difficulty levels</b><span>Cadet to Jedi Master set TIE aim, damage and numbers, your shield recovery, continues and a score multiplier up to ×2.2. Each keeps its own high score.</span></div>
+          <div><b>Gunboat bosses</b><span>Every fifth wave an Imperial gunboat launches fighters and hides behind shields until you shoot out its four turrets.</span></div>
+          <div><b>Squadron tactics</b><span>TIEs coordinate pincers, tail chases, bombing runs and head-on passes, and elite pilots with red trim join as the waves climb.</span></div>
+          <div><b>Mission objectives</b><span>Escort a Rebel transport, defend a cruiser from a bomber wing, or hold the line for sixty seconds in an asteroid storm.</span></div>
+          <div><b>Evasive manoeuvres</b><span>Six flight patterns on the number keys turn bolts into near misses, break missile locks and send chasers overshooting into your sights.</span></div>
+          <div><b>Streaks and bonuses</b><span>A kill streak multiplies your score until your hull takes a hit; fast, flawless waves and flying without auto-target pay extra.</span></div>
+        </div>
       </div>
     </section>
 
@@ -259,6 +272,16 @@
               <dt><kbd class="k">T</kbd> <kbd class="k">B</kbd></dt><dd>Auto-target / auto-stabilise</dd>
               <dt><kbd class="k">P</kbd></dt><dd>Pause</dd>
               <dt><kbd class="k">M</kbd> <kbd class="k">N</kbd></dt><dd>Sound / music</dd>
+            </dl>
+          </div>
+          <div class="ctl">
+            <h3>Evasive</h3>
+            <dl>
+              <dt><kbd class="k gold">1</kbd> <kbd class="k gold">2</kbd></dt><dd>Barrel roll / break turn</dd>
+              <dt><kbd class="k gold">3</kbd> <kbd class="k gold">4</kbd></dt><dd>Split-S / loop</dd>
+              <dt><kbd class="k gold">5</kbd> <kbd class="k gold">6</kbd></dt><dd>Throttle cut / weave (hold)</dd>
+              <dt><kbd class="k gold">H</kbd></dt><dd>Decoy flares</dd>
+              <dt><kbd class="k">Space</kbd></dt><dd>Hold in hyperspace: galaxy map</dd>
             </dl>
           </div>
         </div>

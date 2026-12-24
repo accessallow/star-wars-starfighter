@@ -194,6 +194,7 @@ h2 em { font-style: normal; color: var(--gold); }
 .tech div { padding: 16px 18px; border: 1px solid var(--line); border-radius: 5px; background: rgba(8, 16, 30, 0.6); }
 .tech b { display: block; font: 800 13px/1.2 var(--display); letter-spacing: 0.08em; color: var(--gold); margin-bottom: 6px; text-transform: uppercase; }
 .tech span { font-size: 15px; color: #a9bdd4; line-height: 1.45; }
+.tech.feats { grid-template-columns: repeat(auto-fit, minmax(330px, 1fr)); margin: 30px 0 0; }
 .fleet { position: absolute; right: -6%; bottom: 4%; width: min(640px, 60vw); opacity: 0.22; pointer-events: none; z-index: -1; transform: translateX(var(--fleet, 0px)); }
 
 /* ---------- controls ---------- */

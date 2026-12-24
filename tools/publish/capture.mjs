@@ -90,24 +90,35 @@ const keys = (page, codes, on) => page.evaluate((codes, on) => {
 
 const EVERY = 4;   // 60 / 4 = 15 fps clips
 const SCENES = {
-  // Chase-cam dogfight in an atmospheric sky: auto-aim focus lock (Z) with the guns open (Space)
+  // Chase-cam dogfight in an atmospheric sky: auto-aim focus lock (Z) with the guns open (Space),
+  // a barrel roll (1) early on and decoy flares (H) near the end
   async gameplay(page, dir) {
     await launch(page, 'bespin_cloud_city_sky', 200, { wave: 4, noJump: true });
     await keys(page, ['KeyZ', 'Space'], true);
     await record(page, dir, 100, EVERY, async (i) => {
+      if (i === 16) await page.evaluate(() => { const g = window.starfighter; g.boostEnergy = 100; g.maneuvers.cooldown.roll = 0; g.maneuvers.trigger('roll'); });
+      if (i === 80) await page.evaluate(() => window.starfighter.maneuvers.fireFlares());
       if (i === 40) await keys(page, ['ShiftLeft'], true);
       if (i === 62) await keys(page, ['ShiftLeft'], false);
       if (i === 55) await page.evaluate(() => window.starfighter.fireTorpedo());
     });
   },
-  // Finish the wave, then ride the jump into the next sector
+  // Finish the wave, then ride the jump into the next sector: the scanner turns into the galaxy map, and
+  // holding Space (a real key press, as a player would) opens the hologram for a moment
   async hyperspace_jump(page, dir) {
     await launch(page, 'mon_cala_reef', 120);
     await page.evaluate(() => {
       const g = window.starfighter;
       for (let i = g.enemies.length - 1; i >= 0; i--) g._destroyEnemy(i);
     });
-    await record(page, dir, 105, EVERY);
+    let pressedAt = -1;
+    await record(page, dir, 120, EVERY, async (i) => {
+      if (pressedAt < 0 && (await page.evaluate(() => window.starfighter.warpIgnited && window.starfighter.warpElapsed > 1.0))) {
+        pressedAt = i;
+        await page.keyboard.down('Space');
+      }
+      if (pressedAt >= 0 && i === pressedAt + 30) await page.keyboard.up('Space');
+    });
   },
   // Five-ring Jedi blast wave: enemies malfunction, then detonate
   async jedi_blast(page, dir) {
