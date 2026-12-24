@@ -43,8 +43,37 @@ const MAT = {
     metalness: 0.45,
     emissive: 0x66110c,
     emissiveIntensity: 0.45
-  })
+  }),
+  // Elite TIEs: gunmetal hull and crimson-lit solar panels, so they read as a threat at a glance
+  eliteHull: new THREE.MeshStandardMaterial({
+    color: 0x5d636e,
+    roughness: 0.3,
+    metalness: 0.6,
+    emissive: 0x2a0a0a,
+    emissiveIntensity: 0.5
+  }),
+  eliteSolar: new THREE.MeshStandardMaterial({
+    color: 0x3a1418,
+    roughness: 0.26,
+    metalness: 0.55,
+    emissive: 0x7a1010,
+    emissiveIntensity: 0.55
+  }),
+  // Imperial gunboat (boss): dark plating, lit viewports and blue-white ion engines
+  gunboatPlate: new THREE.MeshStandardMaterial({
+    color: 0x6d7684,
+    roughness: 0.48,
+    metalness: 0.52,
+    emissive: 0x161b24,
+    emissiveIntensity: 0.4
+  }),
+  gunboatWindow: new THREE.MeshBasicMaterial({ color: 0xffc46b }),
+  ionGlow: new THREE.MeshBasicMaterial({ color: 0x9fdcff })
 };
+const ELITE_MATERIALS = new Map([
+  [MAT.tieHull, MAT.eliteHull],
+  [MAT.tieSolar, MAT.eliteSolar]
+]);
 
 let _xwingAssets = null;
 
@@ -691,7 +720,7 @@ const _tieTemplates = new Map();
  * variant (~4 draw calls per ship instead of ~20, and no per-spawn GPU uploads/leaks).
  * Never dispose the returned meshes' geometry/material: they are shared.
  */
-export function createTieShip(variant = 'fighter') {
+export function createTieShip(variant = 'fighter', { elite = false } = {}) {
   let tpl = _tieTemplates.get(variant);
   if (!tpl) {
     const src = buildTieTemplate(variant);
@@ -702,7 +731,8 @@ export function createTieShip(variant = 'fighter') {
     _tieTemplates.set(variant, tpl);
   }
   const root = new THREE.Group();
-  for (const part of tpl.parts) root.add(new THREE.Mesh(part.geometry, part.material));
+  // Elites share the geometry and only swap two materials (no extra draw calls or shader variants)
+  for (const part of tpl.parts) root.add(new THREE.Mesh(part.geometry, (elite && ELITE_MATERIALS.get(part.material)) || part.material));
   const muzzleOffsets = tpl.muzzles.map((p) => {
     const m = new THREE.Object3D();
     m.position.copy(p);
@@ -711,6 +741,222 @@ export function createTieShip(variant = 'fighter') {
   });
   root.userData = { muzzleOffsets, variant, sharedGeometry: true };
   return root;
+}
+
+let _gunboatTemplate = null;
+let _turretTemplate = null;
+
+/** Clones a merged template (shared geometry/materials) and re-creates its muzzle markers. */
+function instantiateTemplate(tpl, extraUserData = {}) {
+  const root = new THREE.Group();
+  for (const part of tpl.parts) root.add(new THREE.Mesh(part.geometry, part.material));
+  const muzzleOffsets = tpl.muzzles.map((p) => {
+    const m = new THREE.Object3D();
+    m.position.copy(p);
+    root.add(m);
+    return m;
+  });
+  root.userData = { muzzleOffsets, sharedGeometry: true, ...extraUserData };
+  return root;
+}
+
+function bakeTemplate(src) {
+  const muzzles = (src.userData.muzzleOffsets || []).map((m) => m.position.clone());
+  for (const m of src.userData.muzzleOffsets || []) m.removeFromParent();
+  const meshes = mergeStaticMeshes(src);
+  return { parts: meshes.map((m) => ({ geometry: m.geometry, material: m.material })), muzzles };
+}
+
+/**
+ * Imperial gunboat, the boss of every 5th wave: an armoured wedge about 34 m long with a command tower,
+ * two hangar sponsons and a bank of ion engines. Nose toward -Z like the TIEs. Its turrets are separate
+ * ships (createGunboatTurret) that the game keeps on GUNBOAT_TURRET_MOUNTS.
+ */
+export function createGunboat() {
+  if (!_gunboatTemplate) {
+    const root = new THREE.Group();
+    const hull = new THREE.Mesh(new THREE.CylinderGeometry(2.0, 4.4, 30, 6), MAT.gunboatPlate);
+    hull.rotateX(-Math.PI / 2); // narrow end forward (-Z)
+    hull.scale.set(1.35, 1, 0.62);
+    root.add(hull);
+    const keel = new THREE.Mesh(new THREE.BoxGeometry(3.2, 1.4, 22), MAT.tieDark);
+    keel.position.set(0, -1.9, 2.5);
+    root.add(keel);
+    const spine = new THREE.Mesh(new THREE.BoxGeometry(2.4, 1.1, 20), MAT.tieHull);
+    spine.position.set(0, 2.2, 2.5);
+    root.add(spine);
+    // command tower with a lit viewport band
+    const tower = new THREE.Mesh(new THREE.BoxGeometry(4.2, 2.6, 5.4), MAT.tieDark);
+    tower.position.set(0, 3.9, 8.2);
+    root.add(tower);
+    const bridge = new THREE.Mesh(new THREE.BoxGeometry(4.3, 0.45, 0.3), MAT.gunboatWindow);
+    bridge.position.set(0, 4.4, 5.45);
+    root.add(bridge);
+    const fin = new THREE.Mesh(new THREE.BoxGeometry(0.35, 3.2, 4.6), MAT.tieHull);
+    fin.position.set(0, 6.4, 10.2);
+    root.add(fin);
+    // hangar sponsons
+    for (const side of [-1, 1]) {
+      const pod = new THREE.Mesh(new THREE.BoxGeometry(2.6, 2.2, 11), MAT.tieHull);
+      pod.position.set(side * 5.6, -0.3, 3.4);
+      root.add(pod);
+      const strut = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.7, 4), MAT.tieDark);
+      strut.position.set(side * 3.8, -0.2, 3.4);
+      root.add(strut);
+      const bay = new THREE.Mesh(new THREE.BoxGeometry(0.2, 1.2, 4.2), MAT.gunboatWindow);
+      bay.position.set(side * 6.95, -0.4, 4.4);
+      root.add(bay);
+      for (let k = 0; k < 4; k++) {
+        const port = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.22, 0.5), MAT.gunboatWindow);
+        port.position.set(side * 2.9, 0.9, -6 + k * 2.6);
+        root.add(port);
+      }
+    }
+    // ion engine bank
+    for (const [x, y] of [[-2.4, 0.2], [0, 0.4], [2.4, 0.2], [-1.2, -1.6], [1.2, -1.6]]) {
+      const bell = new THREE.Mesh(new THREE.CylinderGeometry(1.0, 1.2, 1.6, 12), MAT.tieDark);
+      bell.rotateX(Math.PI / 2);
+      bell.position.set(x, y, 15.4);
+      root.add(bell);
+      const glow = new THREE.Mesh(new THREE.CircleGeometry(0.85, 14), MAT.ionGlow);
+      glow.position.set(x, y, 16.25);
+      root.add(glow);
+    }
+    _gunboatTemplate = bakeTemplate(root);
+  }
+  return instantiateTemplate(_gunboatTemplate, { variant: 'gunboat' });
+}
+
+const REBEL_MAT = {
+  hull: new THREE.MeshStandardMaterial({ color: 0xd9d3c7, roughness: 0.55, metalness: 0.25, emissive: 0x23211d, emissiveIntensity: 0.35 }),
+  dark: new THREE.MeshStandardMaterial({ color: 0x7c7a74, roughness: 0.6, metalness: 0.35, emissive: 0x14130f, emissiveIntensity: 0.3 }),
+  window: new THREE.MeshBasicMaterial({ color: 0xbfe6ff }),
+  engine: new THREE.MeshBasicMaterial({ color: 0x8fd0ff })
+};
+let _transportTemplate = null;
+let _cruiserTemplate = null;
+
+/**
+ * Rebel transport for escort missions: a rounded cockpit fuselage, a spine of four cargo modules and a
+ * twin engine block; about 26 m long, nose toward -Z, red Alliance stripes.
+ */
+export function createRebelTransport() {
+  if (!_transportTemplate) {
+    const root = new THREE.Group();
+    const cockpit = new THREE.Mesh(new THREE.SphereGeometry(2.4, 16, 12), REBEL_MAT.hull);
+    cockpit.scale.set(1, 0.85, 1.35);
+    cockpit.position.z = -11;
+    root.add(cockpit);
+    const canopy = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.5, 0.2), REBEL_MAT.window);
+    canopy.position.set(0, 0.9, -13.9);
+    root.add(canopy);
+    const spine = new THREE.Mesh(new THREE.BoxGeometry(1.4, 1.4, 20), REBEL_MAT.dark);
+    spine.position.z = 0;
+    root.add(spine);
+    for (let k = 0; k < 4; k++) {
+      const pod = new THREE.Mesh(new THREE.BoxGeometry(4.6, 3.2, 3.6), REBEL_MAT.hull);
+      pod.position.set(0, 0.2, -5 + k * 4.2);
+      root.add(pod);
+      const stripe = new THREE.Mesh(new THREE.BoxGeometry(4.7, 0.5, 0.8), MAT.rebelRed);
+      stripe.position.set(0, 1.0, -5 + k * 4.2);
+      root.add(stripe);
+    }
+    const engineBlock = new THREE.Mesh(new THREE.BoxGeometry(6.4, 2.6, 4), REBEL_MAT.dark);
+    engineBlock.position.z = 12;
+    root.add(engineBlock);
+    for (const x of [-1.8, 1.8]) {
+      const bell = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.3, 1.4, 14), REBEL_MAT.dark);
+      bell.rotateX(Math.PI / 2);
+      bell.position.set(x, 0, 14.6);
+      root.add(bell);
+      const glow = new THREE.Mesh(new THREE.CircleGeometry(0.95, 16), REBEL_MAT.engine);
+      glow.position.set(x, 0, 15.35);
+      root.add(glow);
+    }
+    _transportTemplate = bakeTemplate(root);
+  }
+  return instantiateTemplate(_transportTemplate, { variant: 'transport' });
+}
+
+/**
+ * Rebel cruiser for defence missions: a long rounded hull (about 110 m) with a forward command section,
+ * a dorsal bridge and a bank of six engines. Nose toward -Z.
+ */
+export function createRebelCruiser() {
+  if (!_cruiserTemplate) {
+    const root = new THREE.Group();
+    const body = new THREE.Mesh(new THREE.SphereGeometry(10, 24, 16), REBEL_MAT.hull);
+    body.scale.set(1.25, 0.95, 4.6);
+    root.add(body);
+    const prow = new THREE.Mesh(new THREE.SphereGeometry(8, 20, 14), REBEL_MAT.hull);
+    prow.scale.set(1.6, 0.7, 1.1);
+    prow.position.z = -40;
+    root.add(prow);
+    const bridge = new THREE.Mesh(new THREE.BoxGeometry(5, 4, 8), REBEL_MAT.dark);
+    bridge.position.set(0, 10.5, -8);
+    root.add(bridge);
+    const bridgeWin = new THREE.Mesh(new THREE.BoxGeometry(5.1, 0.8, 0.3), REBEL_MAT.window);
+    bridgeWin.position.set(0, 11.4, -12.1);
+    root.add(bridgeWin);
+    const stripe = new THREE.Mesh(new THREE.BoxGeometry(25.2, 1.4, 30), MAT.rebelRed);
+    stripe.position.set(0, 0, -6);
+    stripe.scale.set(1, 1, 1);
+    root.add(stripe);
+    for (let k = 0; k < 14; k++) {
+      for (const side of [-1, 1]) {
+        const win = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.45, 1.2), REBEL_MAT.window);
+        win.position.set(side * 12.2, 2.5, -30 + k * 4.2);
+        root.add(win);
+      }
+    }
+    const engineBank = new THREE.Mesh(new THREE.BoxGeometry(22, 12, 8), REBEL_MAT.dark);
+    engineBank.position.z = 46;
+    root.add(engineBank);
+    for (const [x, y] of [[-7, 3], [0, 3], [7, 3], [-7, -3], [0, -3], [7, -3]]) {
+      const glow = new THREE.Mesh(new THREE.CircleGeometry(2.4, 18), REBEL_MAT.engine);
+      glow.position.set(x, y, 50.1);
+      root.add(glow);
+    }
+    _cruiserTemplate = bakeTemplate(root);
+  }
+  return instantiateTemplate(_cruiserTemplate, { variant: 'cruiser' });
+}
+
+/** Turret mount points on the gunboat, in its local frame (dorsal fore, tower, port and starboard sponsons). */
+export const GUNBOAT_TURRET_MOUNTS = [
+  [0, 2.9, -6.5],
+  [0, 5.4, 9.2],
+  [-5.6, 1.1, 1.2],
+  [5.6, 1.1, 1.2]
+];
+
+/** Twin-barrelled point-defence turret: a dome with two cannons along -Z (it is aimed as a whole). */
+export function createGunboatTurret() {
+  if (!_turretTemplate) {
+    const root = new THREE.Group();
+    const dome = new THREE.Mesh(new THREE.SphereGeometry(1.25, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.62), MAT.tieDark);
+    root.add(dome);
+    const collar = new THREE.Mesh(new THREE.CylinderGeometry(1.35, 1.5, 0.45, 14), MAT.tieHull);
+    collar.position.y = -0.2;
+    root.add(collar);
+    const sensor = new THREE.Mesh(new THREE.SphereGeometry(0.22, 8, 6), MAT.tieRedGlow);
+    sensor.position.set(0, 0.55, -0.95);
+    root.add(sensor);
+    const muzzleOffsets = [];
+    for (const side of [-1, 1]) {
+      const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.2, 2.8, 8), MAT.tieSolar);
+      barrel.rotateX(Math.PI / 2);
+      barrel.position.set(side * 0.42, 0.35, -1.9);
+      root.add(barrel);
+      const muzzle = new THREE.Object3D();
+      muzzle.position.set(side * 0.42, 0.35, -3.35);
+      root.add(muzzle);
+      muzzleOffsets.push(muzzle);
+    }
+    root.userData.muzzleOffsets = muzzleOffsets;
+    _turretTemplate = bakeTemplate(root);
+  }
+  return instantiateTemplate(_turretTemplate, { variant: 'turret' });
 }
 
 function buildTieTemplate(variant = 'fighter') {

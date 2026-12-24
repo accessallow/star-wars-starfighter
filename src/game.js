@@ -3,7 +3,16 @@ import { SoundEngine } from './audio.js';
 import { buildSpaceEnvironment } from './environment.js';
 import { HudManager } from './hud.js';
 import { CockpitOverlay } from './cockpit.js';
-import { createPowerupMesh, createTieShip, createXWing } from './models.js';
+import {
+  createGunboat,
+  createGunboatTurret,
+  createPowerupMesh,
+  createRebelCruiser,
+  createRebelTransport,
+  createTieShip,
+  createXWing,
+  GUNBOAT_TURRET_MOUNTS
+} from './models.js';
 import {
   CombatVfx,
   LightPool,
@@ -17,9 +26,9 @@ import {
   createTorpedoRig
 } from './fx.js';
 import { AdaptiveResolution, rememberGpuInfo, resolveQuality } from './quality.js';
+import { DIFFICULTIES, getDifficultyId, setDifficultyId, readHighScore, writeHighScore } from './difficulty.js';
 
 const ARENA_RADIUS = 1200;
-const HIGHSCORE_KEY = 'sw_rogue_starfighter_highscore';
 const POWERUP_PULL_RANGE = 165;
 const MAX_LASER_BOOST_TIME = 10.0;
 const SMALL_ASTEROID_MAX_RADIUS = 10.5;
@@ -28,16 +37,19 @@ const MAX_JEDI_BLASTS = 3;
 const ENEMY_LASER_CAPACITY = 256;
 // Enemy laser balance. In the original game every in-flight enemy bolt shared one scratch vector as
 // its velocity, so bolts were knocked off course every frame and almost never hit (~0.4% of shots at
-// wave 4, against ~5% once fixed). Bolts now fly true; these two knobs keep the fight fair:
-// - aim scatter: more bolts streak past as near misses (raise it to make TIE pilots worse shots)
-// - damage per bolt that connects (lower it to make hits hurt less)
-const ENEMY_AIM_SPREAD_SCALE = 2.0;
-const ENEMY_LASER_DAMAGE_SCALE = 0.6;
+// wave 4, against ~5% once fixed). Bolts now fly true; two knobs per difficulty level keep the fight fair
+// (see difficulty.js): enemyAimSpread (more bolts streak past as near misses) and enemyLaserDamage.
 const EMP_ZONES = ['wing', 'hull', 'surface'];
 const CRUISE_WING_ANGLES = [0.04, -0.04, -0.04, 0.04];
 const BOOST_WING_ANGLES = [0.16, -0.16, -0.16, 0.16];
 const ATTACK_WING_ANGLES = [0.27, -0.27, -0.27, 0.27];
 const _ONE = new THREE.Vector3(1, 1, 1);
+
+const OBJECTIVE_LABELS = {
+  escort: 'ESCORT THE TRANSPORT',
+  defend: 'DEFEND THE CRUISER',
+  survive: 'HOLD THE LINE'
+};
 
 const ENEMY_SPECS = {
   fighter: {
@@ -134,7 +146,17 @@ export class StarfighterGame {
     this.autoStab = true;
 
     this.score = 0;
-    this.highScore = Number(localStorage.getItem(HIGHSCORE_KEY) || 0);
+    // Difficulty level (difficulty.js): chosen on the launch screen, fixed for the whole mission
+    this.difficultyId = getDifficultyId();
+    this.diff = DIFFICULTIES[this.difficultyId];
+    this.continuesLeft = this.diff.continues;
+    this.highScore = readHighScore(this.difficultyId);
+    // Risk & reward (see _awardScore): kill streak, per-wave clock and hull-damage flag for wave bonuses
+    this.streak = 0;
+    this.bestStreak = 0;
+    this._waveClock = 0;
+    this._waveHullHit = false;
+    this._waveBonusGiven = true;
     this.kills = 0;
     this.wave = 1;
     this.waveLabel = 'TIE PATROL';
@@ -186,6 +208,10 @@ export class StarfighterGame {
 
     // Dynamic entity pools
     this.enemies = [];
+    this._tactics = { timer: 6 };
+    // Objective waves (escort / defend / survive): the Rebel ships to protect and the active objective
+    this.friendlies = [];
+    this.objective = null;
     this.lasers = [];
     this.torpedoesList = [];
     this.enemyMissiles = [];
@@ -472,6 +498,9 @@ export class StarfighterGame {
     this._up = new THREE.Vector3(0, 1, 0);
     this._eRight = new THREE.Vector3();
     this._eForward = new THREE.Vector3();
+    this._ePlayerFwd = new THREE.Vector3();
+    this._tacticTarget = new THREE.Vector3();
+    this._tacticUp = new THREE.Vector3();
     this._eToPlayer = new THREE.Vector3();
     this._eAvoid = new THREE.Vector3();
     this._eTargetQuat = new THREE.Quaternion();
@@ -512,6 +541,12 @@ export class StarfighterGame {
     const warm = new THREE.Group();
     warm.position.set(0, -5000, 0);
     for (const v of ['fighter', 'interceptor', 'bomber', 'vader']) warm.add(createTieShip(v));
+    // elite trim + gunboat materials, so the first elite or boss wave does not stall on shader compiles
+    warm.add(createTieShip('fighter', { elite: true }));
+    warm.add(createGunboat());
+    warm.add(createGunboatTurret());
+    warm.add(createRebelTransport());
+    warm.add(createRebelCruiser());
     for (const t of ['shield', 'torpedo', 'laser']) warm.add(createPowerupMesh(t));
     warm.add(new THREE.Mesh(this.enemyMissileGeo, this.enemyMissileMat));
     warm.add(new THREE.Mesh(this.shieldFx.mesh.geometry, this.shieldFx.material));
@@ -825,6 +860,14 @@ export class StarfighterGame {
     this.sound.setMusicIntensity(1.0);
     this._clearDynamicObjects();
 
+    this.diff = DIFFICULTIES[this.difficultyId];
+    this.continuesLeft = this.diff.continues;
+    this.highScore = readHighScore(this.difficultyId);
+    this._tactics = { timer: 6 };
+    this.streak = 0;
+    this.bestStreak = 0;
+    const diffTag = document.getElementById('hud-difficulty');
+    if (diffTag) diffTag.textContent = this.diff.short;
     this.score = 0;
     this.kills = 0;
     this.wave = 1;
@@ -889,7 +932,12 @@ export class StarfighterGame {
   }
 
   continueGame() {
-    if (this.mode !== 'gameover') return;
+    if (this.mode !== 'gameover' || this.continuesLeft <= 0) return;
+    this.continuesLeft -= 1;
+    // A continue on the harder levels costs part of the score
+    const penalty = Math.floor(this.score * this.diff.continuePenalty);
+    this.score -= penalty;
+    this.streak = 0;
     this.sound.init();
     this.sound.startMusic(this.wave);
     this.sound.setMusicIntensity(this.isWarping ? 0.45 : 1.0);
@@ -947,7 +995,8 @@ export class StarfighterGame {
     this.hud.setVisible(true);
     this.cockpit.setVisible(this.cameraMode === 'cockpit');
     this._toggleOverlay('gameover-screen', false);
-    this.hud.showWaveBanner(`RESUMING WAVE ${this.wave}`, 'SHIELDS RESTORED — STAY ON TARGET');
+    const left = Number.isFinite(this.continuesLeft) ? ` — ${this.continuesLeft} CONTINUE${this.continuesLeft === 1 ? '' : 'S'} LEFT` : '';
+    this.hud.showWaveBanner(`RESUMING WAVE ${this.wave}`, penalty > 0 ? `-${penalty} POINTS${left}` : `SHIELDS RESTORED — STAY ON TARGET${left}`);
   }
 
   pause() {
@@ -992,15 +1041,115 @@ export class StarfighterGame {
     }
     if (this.score > this.highScore) {
       this.highScore = Math.floor(this.score);
-      localStorage.setItem(HIGHSCORE_KEY, String(this.highScore));
+      writeHighScore(this.difficultyId, this.highScore);
     }
 
     document.getElementById('final-score').textContent = String(Math.floor(this.score));
     document.getElementById('final-wave').textContent = String(this.wave);
     document.getElementById('final-kills').textContent = String(this.kills);
+    this._renderContinueState();
 
     this.hud.setVisible(false);
     this._toggleOverlay('gameover-screen', true);
+  }
+
+  /** Back to the launch screen from the game-over screen (to pick another difficulty). */
+  returnToMenu() {
+    if (this.mode !== 'gameover') return;
+    this._clearDynamicObjects();
+    this._postDeathFx = 0;
+    this.mode = 'menu';
+    this._menuAngle = 0;
+    this._menuAccum = 0;
+    this.hud.setVisible(false);
+    this.cockpit.setVisible(false);
+    this.playerModel.visible = true;
+    this.playerModel.rotation.set(0, 0, 0);
+    this.sound.setMusicIntensity(0.32);
+    this._toggleOverlay('gameover-screen', false);
+    this._toggleOverlay('start-screen', true);
+    this._lastTime = performance.now();
+  }
+
+  /** Picks the difficulty for the next mission (launch screen only; a running mission keeps its level). */
+  setDifficulty(id) {
+    if (!DIFFICULTIES[id]) return;
+    setDifficultyId(id);
+    this.difficultyId = id;
+    if (this.mode === 'menu') {
+      this.diff = DIFFICULTIES[id];
+      this.highScore = readHighScore(id);
+    }
+  }
+
+  /** Kill-streak multiplier: +0.5 for every 3 kills without hull damage, up to x4. */
+  _streakMultiplier() {
+    return Math.min(4, 1 + Math.floor(this.streak / 3) * 0.5);
+  }
+
+  /** Score multiplier for kills: difficulty x streak x 1.25 when flying without auto-target. */
+  _killMultiplier() {
+    return this.diff.scoreMult * this._streakMultiplier() * (this.autoAim ? 1 : 1.25);
+  }
+
+  /** A kill: extends the streak (calling out each new multiplier tier) and scores with the kill multiplier. */
+  _scoreKill(points) {
+    const before = this._streakMultiplier();
+    this.streak += 1;
+    this.bestStreak = Math.max(this.bestStreak, this.streak);
+    const after = this._streakMultiplier();
+    if (after > before) this.hud.showCallout(`KILL STREAK x${after.toFixed(1)}`, 'good');
+    this._awardScore(points * this._streakMultiplier() * (this.autoAim ? 1 : 1.25));
+  }
+
+  /** Hull damage ends a streak (shield hits do not). */
+  _breakStreak() {
+    if (this._streakMultiplier() > 1) this.hud.showCallout('HULL HIT — STREAK LOST', 'danger');
+    this.streak = 0;
+  }
+
+  /** Wave cleared: a speed bonus against a par time, and a flawless bonus if the hull was never hit. */
+  _awardWaveBonus() {
+    const par = 22 + 4 * (this._waveSize || 5);
+    const timed = !(this.objective && this.objective.type === 'survive');
+    const speed = timed ? Math.round(Math.max(0, par - this._waveClock) * 30 * this.wave) : 0;
+    const flawless = this._waveHullHit ? 0 : 400 * this.wave;
+    const parts = [];
+    if (speed > 0) parts.push(`SPEED +${Math.round(speed * this.diff.scoreMult)}`);
+    if (flawless > 0) parts.push(`FLAWLESS +${Math.round(flawless * this.diff.scoreMult)}`);
+    if (speed + flawless > 0) this._awardScore(speed + flawless);
+    // a callout, not the banner: the hyperspace jump that follows takes the banner over at once
+    this.hud.showCallout(`WAVE ${this.wave} CLEAR${parts.length ? ` • ${parts.join(' • ')}` : ''}`, 'good', 4);
+  }
+
+  /** Adds points for a kill or bonus, scaled by the difficulty level; keeps the level's high score. */
+  _awardScore(points) {
+    this.score += points * this.diff.scoreMult;
+    if (this.score > this.highScore) {
+      this.highScore = Math.floor(this.score);
+      writeHighScore(this.difficultyId, this.highScore);
+    }
+  }
+
+  /** Game-over screen: the difficulty, and whether (and how often) the pilot may continue. */
+  _renderContinueState() {
+    const btn = document.getElementById('btn-continue');
+    const note = document.getElementById('gameover-note');
+    const left = this.continuesLeft;
+    const canContinue = left > 0;
+    if (btn) {
+      btn.classList.toggle('hidden', !canContinue);
+      btn.textContent = Number.isFinite(left) ? `CONTINUE (${left} LEFT)` : 'CONTINUE';
+    }
+    if (note) {
+      let text = `DIFFICULTY: ${this.diff.label} • BEST STREAK ${this.bestStreak}`;
+      if (!canContinue) {
+        text += this.diff.continues === 0 ? ' — NO SECOND CHANCES' : ' — NO CONTINUES LEFT';
+      } else if (this.diff.continuePenalty > 0) {
+        text += ` — A CONTINUE COSTS ${Math.round(this.diff.continuePenalty * 100)}% OF YOUR SCORE`;
+      }
+      note.textContent = text;
+    }
   }
 
   _toggleOverlay(id, show) {
@@ -1024,6 +1173,10 @@ export class StarfighterGame {
     this.lightPool.releaseAll();
 
     this.enemies.length = 0;
+    for (const f of this.friendlies) this.scene.remove(f.mesh);
+    this.friendlies.length = 0;
+    this.objective = null;
+    for (const ast of this.env.asteroids) ast.storm = false;
     this.torpedoesList.length = 0;
     this.enemyMissiles.length = 0;
     this.powerups.length = 0;
@@ -1089,32 +1242,38 @@ export class StarfighterGame {
     if (n > 0) this.enemyLaserMesh.instanceMatrix.needsUpdate = true;
   }
 
-  _spawnWave(waveNum) {
-    this.wave = waveNum;
-    this.jediInvulnerable = false;
+  /** Which ships a wave fields, and its name. Waves 1-4 are scripted; 5+ are generated and keep scaling. */
+  _planWave(waveNum) {
     const plan = [];
-
+    let label;
+    let boss = false;
     if (waveNum === 1) {
-      this.waveLabel = 'TIE PATROL';
+      label = 'TIE PATROL';
       for (let i = 0; i < 5; i++) plan.push('fighter');
     } else if (waveNum === 2) {
-      this.waveLabel = 'INTERCEPTOR SQUADRON';
+      label = 'INTERCEPTOR SQUADRON';
       for (let i = 0; i < 4; i++) plan.push('fighter');
       for (let i = 0; i < 3; i++) plan.push('interceptor');
     } else if (waveNum === 3) {
-      this.waveLabel = 'IMPERIAL BOMBER WING';
+      label = 'IMPERIAL BOMBER WING';
       for (let i = 0; i < 4; i++) plan.push('fighter');
       for (let i = 0; i < 3; i++) plan.push('interceptor');
       for (let i = 0; i < 2; i++) plan.push('bomber');
     } else if (waveNum === 4) {
-      this.waveLabel = "VADER'S BLACK SQUADRON";
+      label = "VADER'S BLACK SQUADRON";
       plan.push('vader');
       for (let i = 0; i < 4; i++) plan.push('interceptor');
       for (let i = 0; i < 3; i++) plan.push('fighter');
     } else {
-      this.waveLabel = 'IMPERIAL ARMADA';
-      const total = Math.min(15, 6 + waveNum);
-      if (waveNum % 2 === 0) plan.push('vader');
+      // Every 5th wave brings a gunboat (spawned separately) with a lighter escort
+      boss = waveNum % 5 === 0;
+      // Vader flies every other wave until wave 10, then every wave, and with a wingman from wave 18
+      const vaders = waveNum >= 18 ? 2 : waveNum >= 10 || waveNum % 2 === 0 ? 1 : 0;
+      // The armada stopped growing at 15 ships by wave 9; it now keeps growing slowly, up to 19
+      let total = waveNum <= 9 ? Math.min(15, 6 + waveNum) : Math.min(19, 15 + Math.floor((waveNum - 9) / 3));
+      if (boss) total = Math.min(10, 3 + Math.floor(waveNum / 5) * 2);
+      label = boss ? 'IMPERIAL GUNBOAT' : waveNum >= 10 ? 'IMPERIAL VANGUARD' : 'IMPERIAL ARMADA';
+      for (let v = 0; v < vaders; v++) plan.push('vader');
       for (let i = 0; i < total; i++) {
         const r = Math.random();
         if (r < 0.45) plan.push('fighter');
@@ -1122,11 +1281,50 @@ export class StarfighterGame {
         else plan.push('bomber');
       }
     }
+    // Difficulty: harder levels field extra ships (CADET one fewer, never below 3)
+    const extra = this.diff.extraEnemies;
+    for (let k = 0; k < extra; k++) plan.push(waveNum === 1 || k % 2 === 0 ? 'fighter' : 'interceptor');
+    for (let k = 0; k < -extra && plan.length > 3; k++) {
+      const idx = plan.lastIndexOf('fighter');
+      plan.splice(idx >= 0 ? idx : plan.length - 1, 1);
+    }
+    if (plan.length > 21) plan.length = 21; // frame-time budget on low-end machines
+    return { plan, label, boss };
+  }
+
+  /**
+   * Per-wave enemy scaling, on an "effective wave" rw that climbs faster on harder levels. Through wave 9
+   * this is the original curve; it used to stop there (every later wave played the same), so past it
+   * each stat keeps creeping up toward a higher ceiling.
+   */
+  _waveScaling(rw, variant) {
+    const over = Math.max(0, rw - 9);
+    return {
+      hpAdd:
+        variant === 'vader'
+          ? Math.min(350, Math.max(0, rw - 4) * 35) + Math.min(250, Math.max(0, rw - 14) * 20)
+          : Math.min(84, Math.max(0, rw - 1) * 6) + Math.min(80, Math.max(0, rw - 15) * 4),
+      speedMult: Math.min(1.38, 1 + (rw - 1) * 0.05) + Math.min(0.22, over * 0.015),
+      turnMult: Math.min(1.4, 1 + (rw - 1) * 0.05) + Math.min(0.25, over * 0.015),
+      fireDiv: Math.min(1.55, 1 + (rw - 1) * 0.07) + Math.min(0.45, over * 0.03),
+      dmgMult: Math.min(1.45, 1 + (rw - 1) * 0.055) + Math.min(0.45, over * 0.025),
+      spread: Math.max(2.6 - Math.min(0.5, over * 0.04), (variant === 'vader' ? 4.5 : 8.5) - (rw - 1) * 0.65),
+      laserSpeed: 235 + Math.min(95, (rw - 1) * 14) + Math.min(45, over * 3)
+    };
+  }
+
+  _spawnWave(waveNum) {
+    this.wave = waveNum;
+    this.jediInvulnerable = false;
+    const { plan, label, boss } = this._planWave(waveNum);
+    const objectiveType = this._objectiveForWave(waveNum);
+    this.waveLabel = objectiveType ? OBJECTIVE_LABELS[objectiveType] : label;
+    for (const f of this.friendlies) this.scene.remove(f.mesh);
+    this.friendlies.length = 0;
+    this.objective = null;
+    this._waveRw = 1 + (waveNum - 1) * this.diff.ramp;
 
     plan.forEach((variant, idx) => {
-      const spec = ENEMY_SPECS[variant];
-      const mesh = createTieShip(variant);
-
       // On warp drop-out, place the enemy wing in front-and-flank ambush formation along arrival corridor
       const droppingIn = this.isWarping;
       const tSpread = plan.length > 1 ? idx / (plan.length - 1) - 0.5 : 0;
@@ -1141,57 +1339,545 @@ export class StarfighterGame {
         -Math.cos(angle) * dist - forwardLead
       );
       spawnOffset.applyQuaternion(this.playerRoot.quaternion);
-      mesh.position.copy(this.playerRoot.position).add(spawnOffset);
-      mesh.lookAt(this.playerRoot.position);
-      if (droppingIn) {
-        mesh.scale.setScalar(0.35);
-      }
-
-      this.scene.add(mesh);
-
-      const scaleHp =
-        variant === 'vader'
-          ? spec.hp + Math.min(350, Math.max(0, waveNum - 4) * 35)
-          : spec.hp + Math.min(84, Math.max(0, waveNum - 1) * 6);
-      const speedMult = Math.min(1.38, 1 + (waveNum - 1) * 0.05);
-      const turnMult = Math.min(1.4, 1 + (waveNum - 1) * 0.05);
-      const fireDiv = Math.min(1.55, 1 + (waveNum - 1) * 0.07);
-      const dmgMult = Math.min(1.45, 1 + (waveNum - 1) * 0.055);
-      const spread = Math.max(2.6, (variant === 'vader' ? 4.5 : 8.5) - (waveNum - 1) * 0.65);
-
-      this.enemies.push({
-        variant,
-        label: spec.label,
-        mesh,
-        hp: scaleHp,
-        maxHp: scaleHp,
-        speed: spec.speed * speedMult,
-        turnRate: spec.turnRate * turnMult,
-        fireRate: spec.fireRate / fireDiv,
-        fireTimer: 0.6 + Math.random() * 1.2,
-        laserSpeed: 235 + Math.min(95, (waveNum - 1) * 14),
-        spread,
-        score: spec.score,
-        hitRadius: spec.hitRadius,
-        damage: Math.round(spec.damage * dmgMult),
-        aiMode: 'attack', // 'attack' | 'evade'
-        evadeTimer: 0,
-        evadeTriggered: false,
-        flankSign: idx % 2 === 0 ? 1 : -1,
-        vertSign: idx % 3 === 0 ? 1 : idx % 3 === 1 ? -1 : 0.4,
-        evadeDir: new THREE.Vector3(),
-        torpEvadeCooldown: 0,
-        focusTime: 0,
-        burstLeft: 0,
-        burstCooldown: 0,
-        missileTimer: 6.5 + Math.random() * 4.5,
-        weaveSeed: Math.random() * Math.PI * 2
-      });
+      this._addEnemy(variant, spawnOffset.add(this.playerRoot.position), idx);
     });
+    if (boss) this._spawnGunboat();
+    if (objectiveType) this._setupObjective(objectiveType);
 
+    this._waveClock = 0;
+    this._waveHullHit = false;
+    this._waveBonusGiven = false;
+    this._waveSize = this.enemies.length;
+    // first coordinated manoeuvre a little after the squadron arrives
+    this._tactics.timer = Math.min(this._tactics.timer, this.diff.tacticInterval * 0.6 + 2);
     this.sound.setMusicTrackForWave(waveNum);
     this.sound.setMusicIntensity(1.0);
-    this.hud.showWaveBanner(`WAVE ${waveNum}: ${this.waveLabel}`, this.currentSectorName);
+    const elites = this.enemies.filter((e) => e.elite).length;
+    this.hud.showWaveBanner(`WAVE ${waveNum}: ${this.waveLabel}`, elites > 0 ? `${this.currentSectorName} — ${elites} ELITE PILOT${elites > 1 ? 'S' : ''}` : this.currentSectorName);
+  }
+
+  /** Creates one TIE (fighter / interceptor / bomber / vader) at a world position, scaled for this wave. */
+  _addEnemy(variant, position, idx = this.enemies.length) {
+    const spec = ENEMY_SPECS[variant];
+    const rw = this._waveRw ?? 1;
+    // Elite pilots (red-trimmed): from the level's eliteStart wave, a growing share of each squadron
+    const eliteChance = variant === 'vader' || this.wave < this.diff.eliteStart ? 0 : Math.min(0.35, 0.08 + (this.wave - this.diff.eliteStart) * 0.035);
+    const elite = Math.random() < eliteChance;
+    const mesh = createTieShip(variant, { elite });
+    mesh.position.copy(position);
+    mesh.lookAt(this.playerRoot.position);
+    if (this.isWarping) mesh.scale.setScalar(0.35);
+    this.scene.add(mesh);
+
+    const sc = this._waveScaling(rw, variant);
+    const eliteHp = elite ? 1.6 : 1;
+    const hp = Math.round((spec.hp + sc.hpAdd) * this.diff.enemyHp * eliteHp);
+    const enemy = {
+      variant,
+      elite,
+      label: elite ? `ELITE ${spec.label}` : spec.label,
+      mesh,
+      hp,
+      maxHp: hp,
+      speed: spec.speed * sc.speedMult * this.diff.enemySpeed * (elite ? 1.12 : 1),
+      turnRate: spec.turnRate * sc.turnMult * (elite ? 1.15 : 1),
+      fireRate: (spec.fireRate / sc.fireDiv) * this.diff.enemyFireInterval / (elite ? 1.2 : 1),
+      fireTimer: 0.6 + Math.random() * 1.2,
+      laserSpeed: sc.laserSpeed,
+      spread: sc.spread * (elite ? 0.8 : 1),
+      score: spec.score * (elite ? 2 : 1),
+      hitRadius: spec.hitRadius,
+      damage: Math.round(spec.damage * sc.dmgMult * (elite ? 1.2 : 1)),
+      aiMode: 'attack', // 'attack' | 'evade'
+      evadeTimer: 0,
+      evadeTriggered: false,
+      flankSign: idx % 2 === 0 ? 1 : -1,
+      vertSign: idx % 3 === 0 ? 1 : idx % 3 === 1 ? -1 : 0.4,
+      evadeDir: new THREE.Vector3(),
+      torpEvadeCooldown: 0,
+      focusTime: 0,
+      burstLeft: 0,
+      burstCooldown: 0,
+      missileTimer: 6.5 + Math.random() * 4.5,
+      weaveSeed: Math.random() * Math.PI * 2
+    };
+    this.enemies.push(enemy);
+    return enemy;
+  }
+
+  /**
+   * Boss of every 5th wave: an Imperial gunboat that circles the fight, launches TIE fighters and is
+   * shielded until its four point-defence turrets are destroyed. Turrets are ordinary entries in
+   * this.enemies (targetable, on radar, counted as hostiles) whose positions follow the hull.
+   */
+  _spawnGunboat() {
+    const bossNum = Math.max(1, Math.floor(this.wave / 5));
+    const fwd = this._tmpVec2.set(0, 0, -1).applyQuaternion(this.playerRoot.quaternion);
+    const side = this._tmpVec3.set(1, 0, 0).applyQuaternion(this.playerRoot.quaternion);
+    const mesh = createGunboat();
+    mesh.position.copy(this.playerRoot.position).addScaledVector(fwd, 300).addScaledVector(side, 60).add(this._tmpVec.set(0, 25, 0));
+    // broadside to the player: nose along the player's right
+    mesh.quaternion.setFromUnitVectors(this._zNeg, this._tmpVec.copy(side).negate());
+    if (this.isWarping) mesh.scale.setScalar(0.35);
+    this.scene.add(mesh);
+    const hp = Math.round((1700 + (bossNum - 1) * 450) * this.diff.enemyHp);
+    const boat = {
+      variant: 'gunboat',
+      kind: 'gunboat',
+      isLarge: true,
+      label: 'IMPERIAL GUNBOAT [SHIELDED]',
+      mesh,
+      hp,
+      maxHp: hp,
+      shielded: true,
+      speed: 9 * this.diff.enemySpeed,
+      turnRate: 0.32,
+      score: 5000,
+      hitRadius: 13,
+      turrets: [],
+      launchTimer: 6,
+      launched: [],
+      orbitSign: Math.random() < 0.5 ? 1 : -1,
+      shieldSparkTimer: 0,
+      fireTimer: 0,
+      aiMode: 'attack'
+    };
+    this.enemies.push(boat);
+    const turretHp = Math.round((150 + (bossNum - 1) * 40) * this.diff.enemyHp);
+    const sc = this._waveScaling(this._waveRw ?? 1, 'interceptor');
+    GUNBOAT_TURRET_MOUNTS.forEach((mount, k) => {
+      const tm = createGunboatTurret();
+      tm.position.copy(mesh.position);
+      if (this.isWarping) tm.scale.setScalar(0.35);
+      this.scene.add(tm);
+      const turret = {
+        variant: 'turret',
+        kind: 'turret',
+        label: 'GUNBOAT TURRET',
+        mesh: tm,
+        parent: boat,
+        mount: new THREE.Vector3(...mount),
+        speed: 0,
+        hp: turretHp,
+        maxHp: turretHp,
+        hitRadius: 3.2,
+        score: 450,
+        fireRate: 1.5 * this.diff.enemyFireInterval / Math.min(1.6, sc.fireDiv),
+        fireTimer: 1.5 + k * 0.6,
+        burstLeft: 0,
+        burstCooldown: 0,
+        laserSpeed: sc.laserSpeed,
+        spread: 6,
+        damage: Math.round(12 * sc.dmgMult),
+        aiMode: 'attack'
+      };
+      boat.turrets.push(turret);
+      this.enemies.push(turret);
+    });
+    this._placeTurrets(boat);
+  }
+
+  // ---- Objective waves -------------------------------------------------------------------------
+  //   escort  (waves 7, 13, 19...)  a Rebel transport crosses the sector; a third of the TIEs hunt it.
+  //           It jumps to safety after 60 s or as soon as the squadron is destroyed.
+  //   defend  (waves 8, 14, 26...)  bombers make for a Rebel cruiser; every bomb that lands costs it
+  //           hull. Stop the bombers before they sink it.
+  //   survive (waves 11, 17, 23...) 60 s of endless reinforcements (and, in space, an asteroid storm);
+  //           when the clock runs out the Imperials retreat.
+  // Success pays a mission bonus and refills the shields; failure costs the bonus and the kill streak.
+  // Boss waves (every 5th) never carry an objective.
+
+  _objectiveForWave(w) {
+    if (w < 7 || w % 5 === 0) return null;
+    if ((w - 7) % 6 === 0) return 'escort';
+    if ((w - 8) % 6 === 0) return 'defend';
+    if ((w - 11) % 6 === 0) return 'survive';
+    return null;
+  }
+
+  _setupObjective(type) {
+    const P = this.playerRoot.position;
+    const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(this.playerRoot.quaternion);
+    fwd.y = 0;
+    if (fwd.lengthSq() < 0.01) fwd.set(0, 0, -1);
+    fwd.normalize();
+    const right = new THREE.Vector3(-fwd.z, 0, fwd.x);
+    const obj = { type, t: 0, resolved: false, success: false };
+    this.objective = obj;
+
+    if (type === 'escort') {
+      const mesh = createRebelTransport();
+      mesh.position.copy(P).addScaledVector(fwd, 190).addScaledVector(right, -170).add(new THREE.Vector3(0, 12, 0));
+      mesh.quaternion.setFromUnitVectors(this._zNeg, right);
+      this.scene.add(mesh);
+      const hp = Math.round(320 * this.diff.friendlyHp);
+      const f = { kind: 'transport', label: 'REBEL TRANSPORT', mesh, hp, maxHp: hp, hitRadius: 10, speed: 15, dir: right.clone() };
+      this.friendlies.push(f);
+      obj.friendly = f;
+      obj.duration = 60;
+      obj.attackers = Math.min(4, Math.max(2, Math.ceil(this.enemies.length / 3)));
+      obj.assignTimer = 0;
+      this._assignTransportAttackers(obj);
+    } else if (type === 'defend') {
+      const mesh = createRebelCruiser();
+      mesh.position.copy(P).addScaledVector(fwd, 280).addScaledVector(right, 150).add(new THREE.Vector3(0, -25, 0));
+      mesh.quaternion.setFromUnitVectors(this._zNeg, fwd);
+      this.scene.add(mesh);
+      const hp = Math.round(100 * this.diff.friendlyHp);
+      const f = { kind: 'cruiser', label: 'REBEL CRUISER', mesh, hp, maxHp: hp, hitRadius: 32, speed: 2, dir: fwd.clone() };
+      this.friendlies.push(f);
+      obj.friendly = f;
+      // The bomber wing comes in from the far side of the cruiser
+      const away = this._tmpVec.copy(f.mesh.position).sub(P).setY(0).normalize();
+      const across = new THREE.Vector3(-away.z, 0, away.x);
+      const n = 3 + Math.floor(this.wave / 6) + Math.max(0, this.diff.extraEnemies);
+      // a bomb takes a fixed share of a standard hull: a few bombers getting through sinks it
+      // (CADET's tougher cruiser survives one more; JEDI MASTER's one fewer)
+      obj.bombDamage = 100 / Math.max(2, n - 1);
+      obj.bombsHit = 0;
+      for (let k = 0; k < n; k++) {
+        const pos = f.mesh.position.clone()
+          .addScaledVector(away, 480 + Math.random() * 80)
+          .addScaledVector(across, (k - (n - 1) / 2) * 45)
+          .add(new THREE.Vector3(0, (Math.random() - 0.5) * 70, 0));
+        const b = this._addEnemy('bomber', pos, k);
+        b.bombRun = f;
+        b.runner = true;
+        b.mesh.quaternion.setFromUnitVectors(this._zNeg, this._tmpVec2.copy(f.mesh.position).sub(pos).normalize());
+      }
+      this._waveSize = this.enemies.length;
+      this.hud.showCallout(`${n} BOMBERS INBOUND ON THE CRUISER`, 'danger', 3.5);
+    } else {
+      obj.duration = 60;
+      obj.reinforceTarget = Math.max(5, Math.min(12, Math.round(this.enemies.length * 0.7)));
+      obj.reinforceTimer = 3;
+      obj.stormTimer = 2;
+      obj.storm = !this.env.isAtmosphere();
+    }
+  }
+
+  /** Escort: keeps a few TIEs on the transport (replacing the ones shot down, after a short lull). */
+  _assignTransportAttackers(obj) {
+    const f = obj.friendly;
+    if (!f || f.dead || f.gone) return;
+    const current = this.enemies.filter((e) => e.attackFriendly === f).length;
+    const free = this.enemies.filter((e) => !e.kind && !e.attackFriendly && !e.tactic && e.variant !== 'vader' && !e.empTriggered);
+    free.sort((a, b) => a.mesh.position.distanceToSquared(f.mesh.position) - b.mesh.position.distanceToSquared(f.mesh.position));
+    for (let k = 0; k < obj.attackers - current && k < free.length; k++) free[k].attackFriendly = f;
+  }
+
+  _updateObjective(dt) {
+    const obj = this.objective;
+    if (this.isWarping) return;
+    obj.t += dt;
+    const f = obj.friendly;
+
+    // friendly ships cruise on, and push the X-Wing aside rather than letting it fly through them
+    for (const fr of this.friendlies) {
+      if (fr.dead || fr.gone) continue;
+      fr.mesh.position.addScaledVector(fr.dir, fr.speed * dt);
+      const d = this.playerRoot.position.distanceTo(fr.mesh.position);
+      if (d < fr.hitRadius + 3) {
+        const push = this._tmpVec.copy(this.playerRoot.position).sub(fr.mesh.position).normalize();
+        this.playerRoot.position.copy(fr.mesh.position).addScaledVector(push, fr.hitRadius + 3.5);
+      }
+    }
+    if (obj.resolved) return;
+
+    if (obj.type === 'escort') {
+      obj.assignTimer -= dt;
+      if (obj.assignTimer <= 0) {
+        obj.assignTimer = 4;
+        this._assignTransportAttackers(obj);
+      }
+      if (obj.t >= obj.duration) this._resolveObjective(true);
+    } else if (obj.type === 'defend') {
+      if (!this.enemies.some((e) => e.runner)) this._resolveObjective(true);
+    } else if (obj.type === 'survive') {
+      if (obj.t >= obj.duration) {
+        // the Imperials break off and jump out
+        for (const e of this.enemies) {
+          this.vfx.spawnFlash(e.mesh.position, 0xffffff, 6, 0.25);
+          this._disposeEnemyEmp(e);
+          this.scene.remove(e.mesh);
+        }
+        this.enemies.length = 0;
+        this.lockedTarget = null;
+        this._resolveObjective(true);
+        return;
+      }
+      obj.reinforceTimer -= this.enemies.length === 0 ? 1 : dt; // an empty sky refills fast
+      if (obj.reinforceTimer <= 0 && !this.jediInvulnerable) {
+        obj.reinforceTimer = 1.6;
+        if (this.enemies.length < obj.reinforceTarget) {
+          const a = Math.random() * Math.PI * 2;
+          const pos = this._tmpVec.set(Math.cos(a) * 300, (Math.random() - 0.5) * 120, Math.sin(a) * 300).add(this.playerRoot.position);
+          const r = Math.random();
+          const e = this._addEnemy(r < 0.5 ? 'fighter' : r < 0.85 ? 'interceptor' : 'bomber', pos);
+          this.vfx.spawnFlash(e.mesh.position, 0xffffff, 7, 0.3);
+        }
+      }
+      if (obj.storm) {
+        obj.stormTimer -= dt;
+        if (obj.stormTimer <= 0) {
+          obj.stormTimer = 1.8 + Math.random() * 1.2;
+          this._hurlAsteroid();
+        }
+      }
+    }
+  }
+
+  /** Asteroid storm: flings a rock at the X-Wing's flight path from ahead (always visible coming in). */
+  _hurlAsteroid() {
+    const rocks = this.env.asteroids.filter((a) => !a.destroyed);
+    if (!rocks.length) return;
+    const ast = rocks[Math.floor(Math.random() * rocks.length)];
+    const fwd = this._tmpVec2.set(0, 0, -1).applyQuaternion(this.playerRoot.quaternion);
+    const P = this.playerRoot.position;
+    ast.mesh.position.copy(P).addScaledVector(fwd, 320 + Math.random() * 120)
+      .add(this._tmpVec3.set((Math.random() - 0.5) * 300, (Math.random() - 0.5) * 160, (Math.random() - 0.5) * 300));
+    // aim at where the X-Wing will be, give or take
+    const aim = this._tmpVec3.copy(P).addScaledVector(fwd, this.speed * 3).add(this._tmpVec.set((Math.random() - 0.5) * 60, (Math.random() - 0.5) * 40, (Math.random() - 0.5) * 60));
+    ast.vel.copy(aim).sub(ast.mesh.position).normalize().multiplyScalar(60 + Math.random() * 35);
+    ast.storm = true;
+  }
+
+  /** Steering for TIEs hunting a friendly ship (escort attackers, defend bombers). Fills `desired`. */
+  _steerAtFriendly(e, desired, dt) {
+    const f = e.attackFriendly || e.bombRun;
+    if (!f || f.dead || f.gone) {
+      e.attackFriendly = null;
+      e.bombRun = null;
+      e.runner = false;
+      return false;
+    }
+    const toF = desired.copy(f.mesh.position).sub(e.mesh.position);
+    const dist = toF.length();
+    toF.divideScalar(Math.max(0.001, dist));
+
+    if (e.bombRun) {
+      if (dist < f.hitRadius + 16) {
+        // bombs away: the cruiser takes the hit, the bomber pulls up and joins the dogfight
+        const hitPos = this._tmpVec3.copy(e.mesh.position).addScaledVector(toF, dist - f.hitRadius * 0.6);
+        this._spawnExplosion(hitPos, 2.2);
+        this._playExplosionAt(hitPos, 1.6);
+        this._damageFriendly(f, this.objective?.bombDamage ?? 25, hitPos);
+        if (this.objective) this.objective.bombsHit++;
+        if (!f.dead) this.hud.showCallout(`CRUISER HIT — HULL ${Math.round((Math.max(0, f.hp) / f.maxHp) * 100)}%`, 'danger');
+        e.bombRun = null;
+        e.runner = false;
+        e.aiMode = 'evade';
+        e.evadeTimer = 2.2;
+        e.evadeDir.copy(toF).negate().add(this._up).normalize();
+        return false;
+      }
+      e.tacticSpeed = 1.15;
+      return true;
+    }
+
+    // escort attacker: strafing runs on the transport
+    e.fPeel = Math.max(0, (e.fPeel || 0) - dt);
+    if (e.fPeel > 0) {
+      desired.copy(toF).negate().addScaledVector(this._up, 0.6);
+      return true;
+    }
+    if (dist < f.hitRadius + 35) {
+      e.fPeel = 1.8 + Math.random();
+      return true;
+    }
+    const fwd = this._eForward.set(0, 0, -1).applyQuaternion(e.mesh.quaternion);
+    if (dist < 320 && e.fireTimer <= 0 && fwd.dot(toF) > 0.9) {
+      this._fireEnemyLaserAt(e, f);
+      e.fireTimer = e.fireRate * 1.5 + Math.random() * 0.5;
+    }
+    return true;
+  }
+
+  /** An enemy bolt aimed at a friendly ship (it can only hurt that ship, never the X-Wing). */
+  _fireEnemyLaserAt(enemy, f) {
+    if (this.jediInvulnerable || this.lasers.length >= ENEMY_LASER_CAPACITY) return;
+    const muzzles = enemy.mesh.userData.muzzleOffsets;
+    const startPos = new THREE.Vector3();
+    muzzles[Math.floor(Math.random() * muzzles.length)].getWorldPosition(startPos);
+    const aim = this._tmpVec.copy(f.mesh.position).add(this._tmpVec2.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar(f.hitRadius * 1.4));
+    const dir = aim.sub(startPos).normalize();
+    const lSpeed = enemy.laserSpeed || 235;
+    this.vfx.spawnFlash(startPos, 0x5cff7a, 4.2, 0.09);
+    this.lasers.push({
+      pos: startPos,
+      quat: new THREE.Quaternion().setFromUnitVectors(this._zNeg, dir),
+      vel: dir.clone().multiplyScalar(lSpeed),
+      isPlayer: false,
+      harmless: true,
+      friendlyTarget: f,
+      damage: enemy.damage * this.diff.enemyLaserDamage,
+      life: 2.2
+    });
+    if (startPos.distanceTo(this.playerRoot.position) < 260) this.sound.playTieLaser();
+  }
+
+  _damageFriendly(f, amount, pos) {
+    if (f.dead || f.gone) return;
+    f.hp -= amount;
+    this._spawnImpactSparks(pos, 0xffc070, 5, 0.3, 26);
+    if (f.hp <= 0) {
+      f.hp = 0;
+      f.dead = true;
+      const P = f.mesh.position.clone();
+      const scale = f.kind === 'cruiser' ? 5 : 3;
+      this._spawnExplosion(P, scale);
+      const ax = this._tmpVec2.set(0, 0, -1).applyQuaternion(f.mesh.quaternion);
+      for (const k of [-0.6, -0.2, 0.3, 0.7]) {
+        this._spawnExplosion(this._tmpVec.copy(P).addScaledVector(ax, k * f.hitRadius * 2), scale * 0.55);
+      }
+      this._playExplosionAt(P, 2.5);
+      this.cameraShake = Math.max(this.cameraShake, 0.8);
+      this.scene.remove(f.mesh);
+      this.friendlies = this.friendlies.filter((x) => x !== f);
+      for (const e of this.enemies) {
+        if (e.attackFriendly === f) e.attackFriendly = null;
+        if (e.bombRun === f) {
+          e.bombRun = null;
+          e.runner = false;
+        }
+      }
+      if (this.objective && this.objective.friendly === f) this._resolveObjective(false);
+    }
+  }
+
+  /** Mission outcome: bonus + shield refill, or the bonus and the streak are lost. Friendly ships jump out. */
+  _resolveObjective(success) {
+    const obj = this.objective;
+    if (!obj || obj.resolved) return;
+    obj.resolved = true;
+    obj.success = success;
+    const f = obj.friendly;
+    if (success) {
+      const bonus = 1500 * this.wave;
+      this._awardScore(bonus);
+      this.shield = this.maxShield;
+      const what = obj.type === 'escort' ? 'TRANSPORT SAFE' : obj.type === 'defend' ? (obj.bombsHit ? 'CRUISER SAVED' : 'BOMBER RUN STOPPED') : 'LINE HELD';
+      this.hud.showCallout(`MISSION SUCCESS — ${what} +${Math.round(bonus * this.diff.scoreMult)}`, 'good', 4);
+      this.sound.playPowerup();
+      if (f && !f.dead) {
+        // the Rebel ship jumps to hyperspace
+        f.gone = true;
+        this.vfx.spawnFlash(f.mesh.position, 0xbfe6ff, f.kind === 'cruiser' ? 60 : 24, 0.35);
+        this.scene.remove(f.mesh);
+        this.friendlies = this.friendlies.filter((x) => x !== f);
+      }
+      for (const e of this.enemies) e.attackFriendly = null;
+    } else {
+      this.streak = 0;
+      const what = obj.type === 'escort' ? 'TRANSPORT DESTROYED' : 'CRUISER LOST';
+      this.hud.showCallout(`MISSION FAILED — ${what}`, 'danger', 4);
+    }
+    if (obj.type === 'survive') {
+      for (const ast of this.env.asteroids) {
+        if (ast.storm) {
+          ast.storm = false;
+          ast.vel.multiplyScalar(0.1);
+        }
+      }
+    }
+  }
+
+  _objectiveHudText() {
+    const obj = this.objective;
+    const f = obj.friendly;
+    if (obj.resolved) return obj.success ? 'OBJECTIVE COMPLETE' : 'OBJECTIVE FAILED';
+    const pct = f ? Math.round((Math.max(0, f.hp) / f.maxHp) * 100) : 0;
+    const left = Math.max(0, Math.ceil((obj.duration || 0) - obj.t));
+    if (obj.type === 'escort') return `TRANSPORT ${pct}% • JUMP IN ${left}s`;
+    if (obj.type === 'defend') return `CRUISER ${pct}% • BOMBERS ${this.enemies.filter((e) => e.runner).length}`;
+    return `SURVIVE ${left}s`;
+  }
+
+  /** Keeps a gunboat's turrets on their mounts (world positions, so every hit test just works). */
+  _placeTurrets(boat) {
+    boat.mesh.updateMatrixWorld(true);
+    for (const t of boat.turrets) {
+      t.mesh.position.copy(t.mount).applyMatrix4(boat.mesh.matrixWorld);
+    }
+  }
+
+  _updateGunboat(boat, dt) {
+    const toPlayer = this._tmpVec.copy(this.playerRoot.position).sub(boat.mesh.position);
+    const dist = toPlayer.length();
+    toPlayer.divideScalar(Math.max(0.001, dist));
+    // Slow orbit at 200-280 m, keeping roughly level with the player
+    const desired = this._tmpVec2.set(-toPlayer.z * boat.orbitSign, 0, toPlayer.x * boat.orbitSign);
+    if (dist > 280) desired.addScaledVector(toPlayer, 0.8);
+    else if (dist < 190) desired.addScaledVector(toPlayer, -0.8);
+    desired.y += THREE.MathUtils.clamp((this.playerRoot.position.y + 20 - boat.mesh.position.y) * 0.01, -0.3, 0.3);
+    desired.normalize();
+    this._eTargetQuat.setFromUnitVectors(this._zNeg, desired);
+    boat.mesh.quaternion.slerp(this._eTargetQuat, Math.min(1, dt * boat.turnRate));
+    const fwd = this._eForward.set(0, 0, -1).applyQuaternion(boat.mesh.quaternion);
+    boat.mesh.position.addScaledVector(fwd, boat.speed * dt);
+    this._placeTurrets(boat);
+
+    // Hangar: launches a TIE fighter now and then (at most 3 of its own alive at once)
+    boat.launched = boat.launched.filter((e) => this.enemies.includes(e));
+    boat.launchTimer -= dt;
+    if (boat.launchTimer <= 0 && !this.jediInvulnerable) {
+      boat.launchTimer = Math.max(7, 16 * this.diff.enemyFireInterval);
+      if (boat.launched.length < 3) {
+        const side = boat.launched.length % 2 === 0 ? 1 : -1;
+        const bay = this._tmpVec3.set(side * 8, -0.4, 4.4).applyMatrix4(boat.mesh.matrixWorld);
+        const tie = this._addEnemy('fighter', bay);
+        tie.mesh.quaternion.copy(boat.mesh.quaternion);
+        boat.launched.push(tie);
+      }
+    }
+
+    // Ramming the hull hurts, and the hull pushes the X-Wing away (it cannot be rammed to death)
+    if (dist < boat.hitRadius + 3.5) {
+      this._damagePlayer(30, boat.mesh.position);
+      this.playerRoot.position.copy(boat.mesh.position).addScaledVector(toPlayer, boat.hitRadius + 5);
+    }
+  }
+
+  _updateTurret(t, dt) {
+    const toPlayer = this._tmpVec.copy(this.playerRoot.position).sub(t.mesh.position);
+    const dist = toPlayer.length();
+    toPlayer.divideScalar(Math.max(0.001, dist));
+    t.mesh.quaternion.setFromUnitVectors(this._zNeg, toPlayer);
+    t.fireTimer -= dt;
+    if (t.burstLeft > 0) {
+      t.burstCooldown -= dt;
+      if (t.burstCooldown <= 0) {
+        this._fireEnemyLaser(t);
+        t.burstLeft--;
+        t.burstCooldown = 0.13;
+      }
+    } else if (t.fireTimer <= 0 && dist < 430 && this._hasClearLineOfSight(t.mesh.position, toPlayer, dist)) {
+      this._fireEnemyLaser(t);
+      t.burstLeft = 2;
+      t.burstCooldown = 0.13;
+      t.fireTimer = t.fireRate + Math.random() * 0.6;
+    }
+  }
+
+  /**
+   * Applies weapon damage to an enemy; returns true if it was destroyed. A shielded gunboat shrugs hits
+   * off (with a shimmer) until its turrets are gone.
+   */
+  _damageEnemy(e, amount, hitPos = null, blueBlast = false) {
+    if (e.shielded) {
+      if (hitPos && e.shieldSparkTimer <= 0) {
+        e.shieldSparkTimer = 0.08;
+        this._spawnImpactSparks(hitPos, 0x7fe8ff, 5, 0.3, 30);
+      }
+      return false;
+    }
+    e.hp -= amount;
+    if (e.hp <= 0) {
+      const idx = this.enemies.indexOf(e);
+      if (idx >= 0) this._destroyEnemy(idx, blueBlast);
+      return true;
+    }
+    return false;
   }
 
   _animate(now) {
@@ -1232,7 +1918,7 @@ export class StarfighterGame {
       ast.mesh.rotation.y += ast.rotSpeed.y * dt;
       if (this.mode === 'playing' && !this.isWarping && ast.vel && ast.vel.lengthSq() > 0.001) {
         ast.mesh.position.addScaledVector(ast.vel, dt);
-        if (ast.mesh.position.length() > 780) {
+        if (!ast.storm && ast.mesh.position.length() > 780) {
           ast.vel.negate();
         }
       }
@@ -1267,8 +1953,10 @@ export class StarfighterGame {
       if (this.mode === 'playing') {
         this._updatePlayer(dt);
         this._updateTargeting(dt);
+        if (this.enemies.length > 0) this._waveClock += dt;
       }
       this._updateEnemies(dt);
+      if (this.objective) this._updateObjective(dt);
       this._updateLasers(dt);
       this._updateTorpedoes(dt);
       this._updateEnemyMissiles(dt);
@@ -1287,7 +1975,12 @@ export class StarfighterGame {
           this.awaitingNextWave = false;
           this._spawnWave(this.wave + 1);
         }
-      } else if (this.enemies.length === 0) {
+      } else if (this.enemies.length === 0 && !(this.objective && this.objective.type === 'survive' && !this.objective.resolved)) {
+        if (this.objective && !this.objective.resolved) this._resolveObjective(true);
+        if (!this._waveBonusGiven) {
+          this._waveBonusGiven = true;
+          this._awardWaveBonus();
+        }
         // Grant +1 Jedi Blast shot on every 5th stage completed (accumulates up to 3)
         if (this.wave > 0 && this.wave % 5 === 0 && this._lastJediGrantWave !== this.wave) {
           this._lastJediGrantWave = this.wave;
@@ -1325,6 +2018,10 @@ export class StarfighterGame {
     // Reuse one state object instead of allocating a 30-property literal every frame
     const hs = this._hudState;
     hs.score = this.score;
+    hs.friendlies = this.friendlies;
+    hs.objectiveText = this.objective ? this._objectiveHudText() : '';
+    hs.streakMult = this._streakMultiplier();
+    hs.manualBonus = !this.autoAim;
     hs.highScore = Math.max(this.highScore, this.score);
     hs.kills = this.kills;
     hs.wave = this.wave;
@@ -1885,7 +2582,7 @@ export class StarfighterGame {
     if (this.shieldRegenDelay > 0) {
       this.shieldRegenDelay -= dt;
     } else if (this.shield < this.maxShield) {
-      this.shield = Math.min(this.maxShield, this.shield + 7.5 * dt);
+      this.shield = Math.min(this.maxShield, this.shield + this.diff.shieldRegenRate * dt);
     }
 
     // Continuous Quad Laser Beam firing & automatic proton torpedo recharge
@@ -1903,8 +2600,8 @@ export class StarfighterGame {
     this.torpedoCooldown = Math.max(0, this.torpedoCooldown - dt);
     if (this.torpedoes < this.maxTorpedoes) {
       this.torpedoRegenTimer += dt;
-      if (this.torpedoRegenTimer >= 3.5) {
-        this.torpedoRegenTimer -= 3.5;
+      if (this.torpedoRegenTimer >= this.diff.torpedoRegen) {
+        this.torpedoRegenTimer -= this.diff.torpedoRegen;
         this.torpedoes++;
       }
     } else {
@@ -2097,10 +2794,7 @@ export class StarfighterGame {
 
       const weaponScale = this._getWeaponDamageScale();
       const dps = (boosted ? 315 : 105) * weaponScale; // Scales gradually with waves; 3x during Laser Boost
-      enemy.hp -= dps * dt;
-      if (enemy.hp <= 0) {
-        this._destroyEnemy(hitEnemyIdx, boosted);
-      }
+      this._damageEnemy(enemy, dps * dt, beamEnd, boosted);
     } else if (hitAsteroid) {
       this._deflectAsteroid(hitAsteroid, rayDir, (boosted ? 88 : 44) * dt, beamEnd);
       this.beamHitFlare.visible = true;
@@ -2156,7 +2850,8 @@ export class StarfighterGame {
         if (dist < 1) continue;
         toEnemy.divideScalar(dist);
         const dot = this._forward.dot(toEnemy);
-        const score = dot * 2.2 - dist * 0.0012;
+        // a shielded gunboat cannot be hurt yet: steer the auto-target to its turrets instead
+        const score = dot * 2.2 - dist * 0.0012 - (enemy.shielded ? 1.5 : 0);
         if (score > bestScore) {
           bestScore = score;
           best = enemy;
@@ -2630,6 +3325,15 @@ export class StarfighterGame {
       for (let j = this.enemies.length - 1; j >= 0; j--) {
         const e = this.enemies[j];
         if (!e.empTriggered && e.mesh.position.distanceTo(w.origin) <= w.radius + e.hitRadius) {
+          if (e.kind === 'gunboat') {
+            // Too big to short out: the wave tears 40% off its hull once, shields or not (never the killing blow)
+            if (e.jediWave !== w) {
+              e.jediWave = w;
+              e.hp = Math.max(1, e.hp - e.maxHp * 0.4);
+              this._spawnImpactSparks(e.mesh.position, 0xa8f4ff, 24, 0.6, 60);
+            }
+            continue;
+          }
           this._triggerEnemyMalfunction(e);
         }
       }
@@ -2669,7 +3373,196 @@ export class StarfighterGame {
     return true;
   }
 
+  /**
+   * Squadron tactics: every few seconds (diff.tacticInterval) the Imperials coordinate one manoeuvre
+   *   pincer   two fighters swing out ahead-left and ahead-right, then turn in and fire together
+   *   tail     an agile TIE closes on your six (its shots there are harmless misses), then overshoots
+   *            into view and turns on you: shake it or be ready
+   *   bombing  a bomber climbs ahead, dives at you, releases a missile pair (or a laser burst) and breaks
+   *   headon   Vader or an elite lines up dead ahead and charges, firing all the way
+   * The fair-fight rule still holds: only ships on your screen can land hits.
+   */
+  _updateSquadTactics(dt) {
+    const T = this._tactics;
+    if (this.mode !== 'playing' || this.isWarping || this.jediInvulnerable || this.wave < 2) return;
+    T.timer -= dt;
+    if (T.timer > 0) return;
+    T.timer = this.diff.tacticInterval * (0.75 + Math.random() * 0.5);
+    const free = this.enemies.filter((e) => !e.kind && !e.empTriggered && !e.tactic && !e.attackFriendly && !e.bombRun && e.aiMode === 'attack');
+    if (free.length === 0) return;
+    const byDist = (a, b) => a.mesh.position.distanceToSquared(this.playerRoot.position) - b.mesh.position.distanceToSquared(this.playerRoot.position);
+    // Manoeuvres that set up ahead of the X-Wing go to ships already in front of it; the tail chase to one behind
+    const fwd = this._tmpVec3.set(0, 0, -1).applyQuaternion(this.playerRoot.quaternion);
+    const ahead = (e) => this._tmpVec.copy(e.mesh.position).sub(this.playerRoot.position).normalize().dot(fwd) > 0.1;
+    const options = [];
+    const gunners = free.filter((e) => e.variant !== 'bomber' && ahead(e)).sort(byDist);
+    const agile = free.filter((e) => (e.variant === 'interceptor' || e.variant === 'vader' || e.elite) && !ahead(e)).sort(byDist);
+    const bombers = free.filter((e) => e.variant === 'bomber' && ahead(e)).sort(byDist);
+    const aces = free.filter((e) => (e.variant === 'vader' || e.elite) && ahead(e)).sort(byDist);
+    if (gunners.length >= 2) options.push('pincer');
+    if (agile.length) options.push('tail');
+    if (bombers.length) options.push('bombing');
+    if (aces.length) options.push('headon');
+    if (!options.length) return;
+    const type = options[Math.floor(Math.random() * options.length)];
+    const group = { type, phase: 'setup', t: 0, members: [] };
+    const assign = (e, side) => {
+      e.tactic = { type, phase: 'setup', t: 0, side, group };
+      group.members.push(e);
+    };
+    if (type === 'pincer') {
+      assign(gunners[0], 1);
+      assign(gunners[1], -1);
+      this.hud.showCallout('PINCER ATTACK — TWO BOGEYS SPLITTING', 'warn');
+    } else if (type === 'tail') {
+      assign(agile[0], Math.random() < 0.5 ? 1 : -1);
+    } else if (type === 'bombing') {
+      assign(bombers[0], 1);
+      this.hud.showCallout('BOMBER ATTACK RUN INBOUND', 'warn');
+    } else {
+      assign(aces[0], 1);
+      this.hud.showCallout(`${aces[0].label}: HEAD-ON PASS`, 'danger');
+    }
+  }
+
+  _endTactic(e) {
+    if (!e.tactic) return;
+    const g = e.tactic.group;
+    g.members = g.members.filter((m) => m !== e);
+    e.tactic = null;
+  }
+
+  /** Steers an enemy flying a squadron tactic (fills `desired`); returns false when the tactic is over. */
+  _tacticSteer(e, toPlayerNorm, dist, desired, dt) {
+    const tc = e.tactic;
+    const g = tc.group;
+    tc.t += dt;
+    if (g.members[0] === e) g.t += dt; // the group clock advances once per frame
+    const P = this.playerRoot.position;
+    const fwd = this._ePlayerFwd; // set at the top of _updateEnemies
+    const right = this._eRight;
+    const up = this._tacticUp.set(0, 1, 0).applyQuaternion(this.playerRoot.quaternion);
+    const target = this._tacticTarget;
+    // Getting into position may need a sprint: TIEs cruise slower than the X-Wing, so a setup point that
+    // moves with the player is only reachable at up to ~1.2x the player's speed (capped at 2.4x the TIE's)
+    const catchUp = Math.min(2.4, (this.speed * 1.2) / Math.max(1, e.speed));
+    const steerTo = (speed) => {
+      desired.copy(target).sub(e.mesh.position);
+      const d = desired.length();
+      desired.divideScalar(Math.max(0.001, d));
+      e.tacticSpeed = Math.max(speed, d > 60 ? catchUp : 1);
+      return d;
+    };
+    const toEnemyDot = -fwd.dot(toPlayerNorm); // > 0 when the enemy is ahead of the X-Wing
+
+    if (tc.type === 'pincer') {
+      if (g.phase === 'setup') {
+        target.copy(P).addScaledVector(fwd, 150).addScaledVector(right, tc.side * 80).addScaledVector(up, 14);
+        if (steerTo(1.4) < 45) tc.ready = true;
+        if (g.members.every((m) => m.tactic && m.tactic.ready) || g.t > 4.5) {
+          g.phase = 'strike';
+          for (const m of g.members) m.fireTimer = Math.min(m.fireTimer, 0.15);
+        }
+        return true;
+      }
+      if (dist < 90 || g.t > 11) {
+        this._endTactic(e);
+        return false;
+      }
+      desired.copy(toPlayerNorm).addScaledVector(right, -tc.side * 0.15);
+      e.tacticSpeed = 1.1;
+      return true;
+    }
+
+    if (tc.type === 'tail') {
+      if (tc.phase === 'setup') {
+        // close on the X-Wing's six
+        target.copy(P).addScaledVector(fwd, -55).addScaledVector(up, 6).addScaledVector(right, tc.side * 8);
+        const d = steerTo(dist > 120 ? 1.75 : 1.12);
+        if (d < 40 && toEnemyDot < -0.5) {
+          if (!tc.warned) {
+            tc.warned = true;
+            this.hud.showCallout('BOGEY ON YOUR SIX — SHAKE HIM!', 'danger');
+          }
+          tc.behind = (tc.behind || 0) + dt;
+        }
+        // pilot shook it off (it fell far behind), or it has sat there long enough: overshoot
+        if (tc.behind > 4.5 || tc.t > 10) tc.phase = 'overshoot';
+        if (tc.t > 4 && dist > 190) {
+          this._endTactic(e);
+          return false;
+        }
+        return true;
+      }
+      // overshoot past the X-Wing into its view, then turn and fight like everyone else
+      target.copy(P).addScaledVector(fwd, 120).addScaledVector(right, tc.side * 28);
+      steerTo(1.9);
+      if ((toEnemyDot > 0.55 && dist > 70) || tc.t > 16) {
+        e.fireTimer = Math.min(e.fireTimer, 0.3);
+        this._endTactic(e);
+      }
+      return true;
+    }
+
+    if (tc.type === 'bombing') {
+      if (tc.phase === 'setup') {
+        target.copy(P).addScaledVector(fwd, 240).addScaledVector(up, 45);
+        if (steerTo(1.35) < 60 || tc.t > 6) tc.phase = 'dive';
+        return true;
+      }
+      if (tc.phase === 'dive') {
+        desired.copy(toPlayerNorm);
+        e.tacticSpeed = Math.max(1.6, catchUp);
+        if (tc.t > 14) {
+          this._endTactic(e);
+          return false;
+        }
+        if (dist < 190) {
+          if (this.wave >= this.diff.missileWave) {
+            this._fireEnemyMissile(e);
+            tc.salvo = 0.45;
+          } else {
+            e.burstLeft = 4;
+            e.burstCooldown = 0;
+          }
+          tc.phase = 'break';
+          tc.t = 0;
+        }
+        return true;
+      }
+      // break away climbing (second missile of the pair on the way out)
+      if (tc.salvo !== undefined) {
+        tc.salvo -= dt;
+        if (tc.salvo <= 0) {
+          this._fireEnemyMissile(e);
+          tc.salvo = undefined;
+        }
+      }
+      desired.copy(toPlayerNorm).negate().addScaledVector(up, 0.9);
+      e.tacticSpeed = 1.4;
+      if (tc.t > 2.6) this._endTactic(e);
+      return true;
+    }
+
+    // headon
+    if (tc.phase === 'setup') {
+      target.copy(P).addScaledVector(fwd, 280);
+      if (steerTo(1.4) < 70 || tc.t > 6) tc.phase = 'charge';
+      return true;
+    }
+    desired.copy(toPlayerNorm);
+    e.tacticSpeed = 1.3;
+    if (e.burstLeft === 0) e.fireTimer = Math.min(e.fireTimer, 0.28);
+    if (dist < 75 || tc.t > 12) {
+      this._endTactic(e);
+      return false;
+    }
+    return true;
+  }
+
   _updateEnemies(dt) {
+    this._updateSquadTactics(dt);
+    const playerFwdNow = this._ePlayerFwd.set(0, 0, -1).applyQuaternion(this.playerRoot.quaternion);
     const playerRight = this._eRight.set(1, 0, 0).applyQuaternion(this.playerRoot.quaternion);
     const enemyForward = this._eForward;
     const toPlayerNorm = this._eToPlayer;
@@ -2725,6 +3618,15 @@ export class StarfighterGame {
         }
         continue;
       }
+      if (e.kind === 'gunboat') {
+        e.shieldSparkTimer -= dt;
+        this._updateGunboat(e, dt);
+        continue;
+      }
+      if (e.kind === 'turret') {
+        this._updateTurret(e, dt);
+        continue;
+      }
 
       const toPlayer = this._tmpVec.copy(this.playerRoot.position).sub(e.mesh.position);
       const dist = toPlayer.length();
@@ -2737,7 +3639,8 @@ export class StarfighterGame {
       e.torpEvadeCooldown = Math.max(0, (e.torpEvadeCooldown || 0) - dt);
 
       // 1. Torpedo & sustained target-lock evasion on agile Interceptors & Vader
-      if (this.wave >= 2 && (e.variant === 'interceptor' || e.variant === 'vader') && e.torpEvadeCooldown <= 0) {
+      const canDodge = e.variant === 'interceptor' || e.variant === 'vader' || (this.diff.dodgers === 'all' && e.variant === 'fighter');
+      if (this.wave >= this.diff.dodgeFromWave && canDodge && e.torpEvadeCooldown <= 0) {
         let threatTorp = null;
         for (const tp of this.torpedoesList) {
           if (tp.target === e || tp.mesh.position.distanceTo(e.mesh.position) < 85) {
@@ -2754,7 +3657,7 @@ export class StarfighterGame {
           e.focusTime = Math.max(0, (e.focusTime || 0) - dt * 0.5);
         }
 
-        if (threatTorp || e.focusTime > 0.78) {
+        if (threatTorp || e.focusTime > this.diff.lockReaction) {
           e.focusTime = 0;
           e.torpEvadeCooldown = 3.1;
           e.aiMode = 'evade';
@@ -2776,8 +3679,8 @@ export class StarfighterGame {
         if (e.evadeDir) e.evadeDir.set(0, 0, 0);
       }
 
-      // Switch between approach, role-based attack, and peel-away
-      if (dist < 82 && e.aiMode === 'attack') {
+      // Switch between approach, role-based attack, and peel-away (a tail chaser sits close on purpose)
+      if (dist < 82 && e.aiMode === 'attack' && !(e.tactic && e.tactic.type === 'tail')) {
         e.aiMode = 'evade';
         e.evadeTimer = 2.6 + Math.random() * 1.1;
         if (e.evadeDir) e.evadeDir.set(0, 0, 0);
@@ -2789,10 +3692,17 @@ export class StarfighterGame {
         }
       }
 
-      // 2. Role-based Pincer Flanking & 3. 3D Vertical Maneuvering
+      if (e.aiMode === 'evade' && e.tactic) this._endTactic(e);
+
+      // 2. Role-based Pincer Flanking & 3. 3D Vertical Maneuvering (or a coordinated squadron tactic)
       const desired = this._tmpVec2;
       const t = performance.now() * 0.00055 + e.weaveSeed;
-      if (e.aiMode === 'attack') {
+      e.tacticSpeed = 1;
+      if ((e.attackFriendly || e.bombRun) && e.aiMode === 'attack' && this._steerAtFriendly(e, desired, dt)) {
+        desired.normalize();
+      } else if (e.tactic && e.aiMode === 'attack' && this._tacticSteer(e, toPlayerNorm, dist, desired, dt)) {
+        desired.normalize();
+      } else if (e.aiMode === 'attack') {
         if (e.variant === 'bomber') {
           // Standoff missile carrier: holds 175-280m orbit
           if (dist > 280) {
@@ -2844,6 +3754,17 @@ export class StarfighterGame {
         desired.normalize();
       }
 
+      // Defensive jink: a TIE that finds itself in the X-Wing's sights now and then snaps out of the line of fire
+      e.jinkTimer = Math.max(0, (e.jinkTimer || 0) - dt);
+      if (e.jinkTimer <= 0 && this.wave >= 2 && dist < 280 && -playerFwdNow.dot(toPlayerNorm) > 0.985) {
+        if (Math.random() < this.diff.jinkRate * (e.elite ? 1.5 : 1) * dt) {
+          e.jinkTimer = 0.45 + Math.random() * 0.3;
+          if (!e.jinkDir) e.jinkDir = new THREE.Vector3();
+          e.jinkDir.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).cross(toPlayerNorm).normalize();
+        }
+      }
+      if (e.jinkTimer > 0 && e.jinkDir) desired.addScaledVector(e.jinkDir, 1.3).normalize();
+
       // 4. Obstacle (asteroid) & Wingman separation steering
       avoidVec.set(0, 0, 0);
       for (const ast of this.env.asteroids) {
@@ -2863,14 +3784,17 @@ export class StarfighterGame {
       }
       for (let j = 0; j < this.enemies.length; j++) {
         if (j === i || this.enemies[j].empTriggered) continue;
-        const other = this.enemies[j].mesh.position;
+        const otherE = this.enemies[j];
+        if (otherE.kind === 'turret') continue;
+        const other = otherE.mesh.position;
+        const sepR = otherE.isLarge ? otherE.hitRadius + 22 : 24;
         const sdx = e.mesh.position.x - other.x;
         const sdy = e.mesh.position.y - other.y;
         const sdz = e.mesh.position.z - other.z;
         const sdSq = sdx * sdx + sdy * sdy + sdz * sdz;
-        if (sdSq > 0.01 && sdSq < 24 * 24) {
+        if (sdSq > 0.01 && sdSq < sepR * sepR) {
           const sd = Math.sqrt(sdSq);
-          const weight = ((24 - sd) / 24) * 1.4;
+          const weight = ((sepR - sd) / sepR) * (otherE.isLarge ? 3 : 1.4);
           avoidVec.x += (sdx / sd) * weight;
           avoidVec.y += (sdy / sd) * weight;
           avoidVec.z += (sdz / sd) * weight;
@@ -2891,7 +3815,7 @@ export class StarfighterGame {
       e.mesh.quaternion.slerp(targetQuat, Math.min(1, dt * e.turnRate));
 
       enemyForward.set(0, 0, -1).applyQuaternion(e.mesh.quaternion);
-      e.mesh.position.addScaledVector(enemyForward, e.speed * dt);
+      e.mesh.position.addScaledVector(enemyForward, e.speed * e.tacticSpeed * dt);
 
       // Fire green TIE lasers (holding fire if an asteroid blocks line of sight)
       e.fireTimer -= dt;
@@ -2904,7 +3828,7 @@ export class StarfighterGame {
           e.burstLeft--;
           e.burstCooldown = 0.14;
         }
-      } else if (e.aiMode === 'attack' && dist < 360 && e.fireTimer <= 0) {
+      } else if (e.aiMode === 'attack' && !e.attackFriendly && !e.bombRun && dist < 360 && e.fireTimer <= 0) {
         const aimDot = enemyForward.dot(toPlayerNorm);
         if (aimDot > 0.86 && this._hasClearLineOfSight(e.mesh.position, toPlayerNorm, dist)) {
           this._fireEnemyLaser(e);
@@ -2917,12 +3841,12 @@ export class StarfighterGame {
       }
 
       // Enemy Homing Missiles (Wave 4+ Bombers & Vader) with clear line-of-sight check
-      if (this.wave >= 4 && (e.variant === 'bomber' || e.variant === 'vader')) {
+      if (this.wave >= this.diff.missileWave && (e.variant === 'bomber' || e.variant === 'vader')) {
         e.missileTimer -= dt;
         if (e.missileTimer <= 0 && e.aiMode === 'attack' && dist > 110 && dist < 390) {
           if (this._hasClearLineOfSight(e.mesh.position, toPlayerNorm, dist)) {
             this._fireEnemyMissile(e);
-            e.missileTimer = Math.max(5.5, 9.5 - (this.wave - 4) * 0.5) + Math.random() * 2.5;
+            e.missileTimer = Math.max(5.5, 9.5 - Math.max(0, this.wave - 4) * 0.5) + Math.random() * 2.5;
           } else {
             e.missileTimer = 0.6;
           }
@@ -2932,10 +3856,7 @@ export class StarfighterGame {
       // Check collision with player ship
       if (dist < e.hitRadius + 3.0) {
         this._damagePlayer(25, e.mesh.position);
-        e.hp -= 50;
-        if (e.hp <= 0) {
-          this._destroyEnemy(i);
-        }
+        this._damageEnemy(e, 50);
       }
     }
   }
@@ -2961,7 +3882,7 @@ export class StarfighterGame {
       .copy(this.playerRoot.position)
       .addScaledVector(playerFwd, this.speed * (dist / lSpeed) * leadScale);
 
-    const spread = (enemy.spread ?? (enemy.variant === 'vader' ? 4.5 : 8.5)) * ENEMY_AIM_SPREAD_SCALE;
+    const spread = (enemy.spread ?? (enemy.variant === 'vader' ? 4.5 : 8.5)) * this.diff.enemyAimSpread;
     leadPos.x += (Math.random() - 0.5) * spread;
     leadPos.y += (Math.random() - 0.5) * spread;
     leadPos.z += (Math.random() - 0.5) * spread;
@@ -2982,7 +3903,7 @@ export class StarfighterGame {
       vel: dir.clone().multiplyScalar(lSpeed),
       isPlayer: false,
       harmless: !onScreen,
-      damage: enemy.damage * ENEMY_LASER_DAMAGE_SCALE,
+      damage: enemy.damage * this.diff.enemyLaserDamage,
       life: 2.2
     });
 
@@ -3000,8 +3921,8 @@ export class StarfighterGame {
 
     this.enemyMissiles.push({
       mesh,
-      vel: dir.clone().multiplyScalar(86 + Math.min(22, (this.wave - 4) * 4)),
-      speed: 86 + Math.min(22, (this.wave - 4) * 4),
+      vel: dir.clone().multiplyScalar(86 + Math.min(22, Math.max(0, this.wave - 4) * 4)),
+      speed: 86 + Math.min(22, Math.max(0, this.wave - 4) * 4),
       life: 4.5,
       trailAcc: 0,
       damage: 20
@@ -3080,14 +4001,17 @@ export class StarfighterGame {
           const e = this.enemies[j];
           const hitR = e.hitRadius + 1.8;
           if (this._distSqPointToSegment(e.mesh.position, prevPos, l.pos) <= hitR * hitR) {
-            e.hp -= l.damage;
-            this._spawnImpactSparks(l.pos, 0xff5533, 6);
+            if (!e.shielded) this._spawnImpactSparks(l.pos, 0xff5533, 6);
             remove = true;
-            if (e.hp <= 0) {
-              this._destroyEnemy(j);
-            }
+            this._damageEnemy(e, l.damage, l.pos);
             break;
           }
+        }
+      } else if (!remove && l.friendlyTarget) {
+        const f = l.friendlyTarget;
+        if (!f.dead && !f.gone && this._distSqPointToSegment(f.mesh.position, prevPos, l.pos) <= f.hitRadius * f.hitRadius) {
+          this._damageFriendly(f, l.damage, l.pos);
+          remove = true;
         }
       } else if (!remove && !l.isPlayer && !l.harmless) {
         // Check hit against player
@@ -3146,13 +4070,10 @@ export class StarfighterGame {
       for (let j = this.enemies.length - 1; j >= 0; j--) {
         const e = this.enemies[j];
         if (t.mesh.position.distanceTo(e.mesh.position) < e.hitRadius + 4.0) {
-          e.hp -= t.damage;
           hit = true;
-          this._spawnExplosion(t.mesh.position, 1.3);
+          this._spawnExplosion(t.mesh.position, e.shielded ? 0.8 : 1.3, e.shielded);
           this._playExplosionAt(t.mesh.position, 1.1);
-          if (e.hp <= 0) {
-            this._destroyEnemy(j);
-          }
+          this._damageEnemy(e, t.damage, t.mesh.position);
           break;
         }
       }
@@ -3195,30 +4116,58 @@ export class StarfighterGame {
     const e = this.enemies[index];
     const pos = e.mesh.position.clone();
 
-    this.score += e.score;
+    this._scoreKill(e.score);
     this.kills += 1;
-    if (this.score > this.highScore) {
-      this.highScore = Math.floor(this.score);
-      localStorage.setItem(HIGHSCORE_KEY, String(this.highScore));
-    }
 
-    const scale = e.variant === 'vader' ? 2.2 : e.variant === 'bomber' ? 1.5 : 1.0;
+    const scale = e.kind === 'gunboat' ? 3.6 : e.variant === 'vader' ? 2.2 : e.variant === 'bomber' ? 1.5 : 1.0;
     this._spawnExplosion(pos, scale, blueBlast);
     this._playExplosionAt(pos, scale);
-    this.cameraShake = Math.max(this.cameraShake, 0.55 * scale);
+    this.cameraShake = Math.max(this.cameraShake, Math.min(1.2, 0.55 * scale));
 
-    // Drop random powerups ('shield', 'torpedo', or 'laser') with lower laser-boost odds
-    if (e.variant === 'bomber' || e.variant === 'vader' || Math.random() < 0.32) {
+    if (e.kind === 'turret' && e.parent) {
+      const boat = e.parent;
+      boat.turrets = boat.turrets.filter((t) => t !== e);
+      if (boat.turrets.length === 0 && this.enemies.includes(boat)) {
+        boat.shielded = false;
+        boat.label = 'IMPERIAL GUNBOAT';
+        this.hud.showWaveBanner('GUNBOAT SHIELDS DOWN', 'ALL TURRETS DESTROYED — HIT THE HULL');
+        this.sound.playLockBeep(true);
+      }
+    }
+    if (e.kind === 'gunboat') {
+      // Secondary detonations along the hull, and the hangar's last fighters lose their carrier
+      const fwd = this._tmpVec2.set(0, 0, -1).applyQuaternion(e.mesh.quaternion);
+      for (const k of [-11, -4, 5, 12]) {
+        this._spawnExplosion(this._tmpVec.copy(pos).addScaledVector(fwd, k).add(this._tmpVec3.set((Math.random() - 0.5) * 5, (Math.random() - 0.5) * 4, 0)), 1.8 + Math.random() * 0.8);
+      }
+      for (const t of e.turrets) {
+        const ti = this.enemies.indexOf(t);
+        if (ti >= 0) {
+          this.scene.remove(t.mesh);
+          this.enemies.splice(ti, 1);
+          if (ti < index) index--;
+        }
+      }
+      e.turrets.length = 0;
+      this.hud.showWaveBanner('GUNBOAT DESTROYED', `+${Math.round(e.score * this._killMultiplier())} POINTS`);
+    }
+
+    // Drop random powerups ('shield', 'torpedo', or 'laser') with lower laser-boost odds; a gunboat drops one of each
+    const drops = e.kind === 'gunboat' ? ['shield', 'torpedo', 'laser'] : [];
+    if (!drops.length && (e.variant === 'bomber' || e.variant === 'vader' || Math.random() < this.diff.dropChance)) {
       const roll = Math.random();
-      const type = roll < 0.45 ? 'shield' : roll < 0.80 ? 'torpedo' : 'laser';
+      drops.push(roll < 0.45 ? 'shield' : roll < 0.80 ? 'torpedo' : 'laser');
+    }
+    drops.forEach((type, k) => {
       const mesh = createPowerupMesh(type);
       mesh.position.copy(pos);
+      if (drops.length > 1) mesh.position.x += (k - 1) * 9;
       this.scene.add(mesh);
       this.powerups.push({ mesh, type, life: 28, age: 0, pulled: false });
       if (type === 'laser') {
         this.sound.playLaserDropChime();
       }
-    }
+    });
 
     if (this.lockedTarget === e) {
       this.lockedTarget = null;
@@ -3228,7 +4177,8 @@ export class StarfighterGame {
     this._disposeEnemyEmp(e);
     // TIE geometry/materials are shared per variant: just detach the ship (nothing to dispose)
     this.scene.remove(e.mesh);
-    this.enemies.splice(index, 1);
+    const at = this.enemies.indexOf(e);
+    if (at >= 0) this.enemies.splice(at, 1);
   }
 
   _disposeEnemyEmp(e) {
@@ -3251,17 +4201,20 @@ export class StarfighterGame {
       this.shieldFx.hit(hitPos, 1.25);
       return;
     }
-    this.shieldRegenDelay = 3.6;
+    this.shieldRegenDelay = this.diff.shieldRegenDelay;
 
     const hadShield = this.shield > 0;
     if (hadShield) this.shieldFx.hit(hitPos, Math.min(1.3, 0.55 + amount / 25));
+    let hullDamage = amount;
     if (this.shield > 0) {
       const absorbed = Math.min(this.shield, amount);
       this.shield -= absorbed;
-      const leftover = amount - absorbed;
-      if (leftover > 0) this.hull -= leftover;
-    } else {
-      this.hull -= amount;
+      hullDamage = amount - absorbed;
+    }
+    if (hullDamage > 0) {
+      this.hull -= hullDamage;
+      this._waveHullHit = true;
+      this._breakStreak();
     }
 
     this.cameraShake = Math.max(this.cameraShake, hadShield ? 0.5 : 0.9);
@@ -3331,7 +4284,7 @@ export class StarfighterGame {
       const d = p.mesh.position.distanceTo(this.playerRoot.position);
       if (d < 22) {
         if (p.type === 'shield') {
-          this.shield = Math.min(this.maxShield, this.shield + 45);
+          this.shield = Math.min(this.maxShield, this.shield + this.diff.shieldPickup);
           this.hull = Math.min(this.maxHull, this.hull + 15);
         } else if (p.type === 'laser') {
           const added = this.laserBoostTimer > 0 ? 3.0 : 5.0;

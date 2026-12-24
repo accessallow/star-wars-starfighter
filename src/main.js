@@ -1,5 +1,6 @@
 import { StarfighterGame } from './game.js';
 import { QUALITY_OPTIONS, getQualityPreference, setQualityPreference } from './quality.js';
+import { DIFFICULTIES, DIFFICULTY_ORDER, readHighScore } from './difficulty.js';
 
 const canvas = document.getElementById('game-canvas');
 const game = new StarfighterGame(canvas);
@@ -93,3 +94,37 @@ if (btnQuality) {
     window.location.replace(url.toString());
   });
 }
+
+// Difficulty selector on the launch screen (one radio button per level, with its own high score)
+const diffOptions = document.getElementById('difficulty-options');
+const diffBlurb = document.getElementById('difficulty-blurb');
+let renderDifficulty = () => {};
+if (diffOptions) {
+  renderDifficulty = () => {
+    diffOptions.innerHTML = '';
+    for (const id of DIFFICULTY_ORDER) {
+      const d = DIFFICULTIES[id];
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `diff-opt diff-${id}`;
+      btn.setAttribute('role', 'radio');
+      const selected = game.difficultyId === id;
+      btn.setAttribute('aria-checked', String(selected));
+      btn.classList.toggle('selected', selected);
+      const best = readHighScore(id);
+      btn.innerHTML = `<span class="diff-name">${d.label}</span><span class="diff-meta">x${d.scoreMult} SCORE${best ? ` &bull; BEST ${best}` : ''}</span>`;
+      btn.addEventListener('click', () => {
+        game.setDifficulty(id);
+        renderDifficulty();
+      });
+      diffOptions.appendChild(btn);
+    }
+    if (diffBlurb) diffBlurb.textContent = DIFFICULTIES[game.difficultyId].blurb;
+  };
+  renderDifficulty();
+}
+
+document.getElementById('btn-menu')?.addEventListener('click', () => {
+  game.returnToMenu();
+  renderDifficulty(); // refresh the per-level best scores
+});

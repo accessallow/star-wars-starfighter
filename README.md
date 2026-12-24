@@ -47,6 +47,11 @@ A browser-playable 3D Star Wars space combat game built with **HTML5**, **Three.
 
 ## Features
 
+- **Four Difficulty Levels**: Pick **Cadet**, **Pilot**, **Ace** or **Jedi Master** on the launch screen. Each level sets TIE aim, damage, hull, fire rate and squadron size, your shield recharge, power-up drops and continues (unlimited on Cadet and Pilot; two on Ace, each costing 25% of your score; none on Jedi Master), and pays a score multiplier from ×0.75 to ×2.2. Every level keeps its own high score; Pilot is the classic balance. All the numbers live in `src/difficulty.js`.
+- **Endless Escalation & Gunboat Bosses**: Squadrons keep getting faster, tougher and sharper-eyed past wave 9 instead of levelling off, grow to 19 ships, and field red-trimmed **elite** TIEs (more hull, better aim, double points). Vader flies every wave from wave 10. Every 5th wave an **Imperial gunboat** circles the fight launching TIE fighters: its hull is shielded until you destroy its four turrets.
+- **Squadron Tactics**: Every few seconds the Imperials coordinate a manoeuvre, announced on the HUD: a **pincer** from both sides, a TIE closing on **your six** before overshooting into view, a **bomber attack run** ending in a missile pair, or a **head-on pass** by Vader or an elite. TIEs also jink out of your crosshairs, more often on harder levels.
+- **Objective Waves**: **Escort** a Rebel transport through the sector (waves 7, 13, 19…), **defend** a Rebel cruiser from a bomber wing (8, 14, 26…), and **hold the line** for 60 seconds against endless reinforcements and, in space, an asteroid storm (11, 17, 23…). Success pays a mission bonus and refills your shields.
+- **Risk & Reward Scoring**: A **kill streak** multiplier grows by ×0.5 every 3 kills up to ×4 and is lost when your hull takes damage; flying with auto-target off adds 25% per kill; clearing a wave quickly and without hull damage earns **speed** and **flawless** bonuses.
 - **T-65 X-Wing Flight, Visuals & Camera Modes**: Sculpted T-65 X-Wing with weathered hull textures, swept S-foils, framed glass canopy, R2 astromech, rear reactor bulkhead, stepped thruster nozzles with additive plasma plumes, and KX9 wingtip cannons. Supports full 360° aiming and steering with **Auto-Stabilization (`B`)**, **Mouse Pointer Lock (`F`)**, **Chase / Cockpit Camera (`C`)**, and **Fullscreen (`G`)**.
 - **Quad Continuous Lasers & Targeting**: Continuous quad wingtip blaster beams with **Auto-Targeting (`T`)**, **Focus Lock (`Z`)**, and target cycling (`Tab`).
 - **Stackable Laser Boost Overcharge**: Drops as a glowing blue-white twin-gyro crystal spire with an audio chime. Overcharges lasers to 3× damage with widened lock/hit tolerance, shatters small meteoroids cleanly without blocking targets behind them, sparks heavier blue-white plasma explosions with snappier overcharged blaster audio, outlines the X-Wing in an electric blue glow, and displays a draining battery timer HUD (persists across hyperspace warps; stacks `+3s` up to `10s` max).
@@ -58,7 +63,7 @@ A browser-playable 3D Star Wars space combat game built with **HTML5**, **Three.
 - **Fair Fights**: Only TIEs on your screen can hit you. Ships out of view still fire now and then, but those bolts are near misses that streak past and can't do damage.
 - **Weapons Fire**: TIE blaster bolts glow with a white-hot core and fade along their tail, with a muzzle flash when fired, and hits throw glowing streak sparks; proton torpedoes burn with a pulsing core, a rotating starburst corona and a ribbon trail.
 - **18 Painted Sectors (13 Deep Space + 5 Atmospheric Skies)**: Preloaded 16:9 vistas spanning **13 orbital worlds** (*Kessel Maelstrom*, *Endor Binary Orbit*, *Geonosis Ringed Sector*, *Exegol Storm Nebula*, *Kuat Orbital Shipyard*, *Tatooine Binary Suns*, *Kamino Tempest Orbit*, *Coruscant Core Orbit*, *Dathomir Blood Nebula*, *Unknown Regions Ice Belt*, *Peridia Shattered World*, *Mon Cala Reef Orbit*, and *Umbara Shadow Sector*) plus **5 atmospheric planetary dogfights** (*Bespin — Cloud City Sunset*, *Coruscant — Upper Skyways Dusk*, *Scarif — Shield Gate Sky*, *Hoth — Polar Aurora Sky*, and *Mustafar — Volcanic Spire Sky* featuring red stars and distant crimson galaxies). Seamless 360° sky gradients and deep-space fills blend around the frame; between waves, your X-Wing aligns toward open stars or climbs through the upper atmosphere (`BREAKING ATMOSPHERE`) before jumping straight into the next sector's dogfight.
-- **Tactical HUD, Graphic Controls & Stage Scaling**: Real-time `X` / `Y` / `Z` coordinate rulers along viewport edges, top heading compass (`HDG`), tactical 3D scanner radar, offscreen target arrows, visual control cards on the launch screen, and stage-scaled weapon power against agile flanking/evasive Imperial squadrons.
+- **Tactical HUD, Graphic Controls & Stage Scaling**: Real-time `X` / `Y` / `Z` coordinate rulers along viewport edges, top heading compass (`HDG`), tactical 3D scanner radar, offscreen target arrows, visual control cards on the launch screen, kill-streak and objective readouts, short tactical callouts above the reticle, and stage-scaled weapon power against agile flanking/evasive Imperial squadrons.
 - **Dynamic Soundtrack & Web Audio SFX**: Synthesized X-wing laser pulses, TIE screeches, torpedo launches, multi-layered explosions, hyperspace boom, and background music playback (`assets/star_wars_theme.mp3` or custom uploaded audio).
 
 ---
@@ -136,8 +141,9 @@ star-wars-starfighter/
 │   └── star_wars_theme.mp3
 └── src/
     ├── main.js         # Bootstrap and menu/button event wiring
-    ├── game.js         # Core loop, flight, weapons, waves, hyperspace, physics
-    ├── models.js       # Procedural 3D X-Wing, TIEs, planets, galaxies, power-ups
+    ├── game.js         # Core loop, flight, weapons, waves, bosses, squadron tactics, objectives, hyperspace
+    ├── difficulty.js   # Difficulty levels (Cadet / Pilot / Ace / Jedi Master) and per-level high scores
+    ├── models.js       # Procedural 3D X-Wing, TIEs, gunboat, Rebel transport & cruiser, galaxies, power-ups
     ├── environment.js  # Space skybox, planetary sectors, asteroid fields
     ├── hud.js          # Tactical radar, target brackets, X/Y/Z coordinate rulers
     ├── cockpit.js      # Cockpit-view canopy frame and instrument panel (SVG)

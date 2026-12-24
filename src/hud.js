@@ -21,8 +21,10 @@ export class HudManager {
     this.scoreEl = document.getElementById('hud-score');
     this.killsEl = document.getElementById('hud-kills');
     this.highscoreEl = document.getElementById('hud-highscore');
+    this.multEl = document.getElementById('hud-mult');
     this.waveEl = document.getElementById('hud-wave');
     this.enemiesEl = document.getElementById('hud-enemies');
+    this.objectiveEl = document.getElementById('hud-objective');
 
     this.barShield = document.getElementById('bar-shield');
     this.barHull = document.getElementById('bar-hull');
@@ -44,6 +46,8 @@ export class HudManager {
     this.laserBatteryFill = document.getElementById('laser-battery-fill');
 
     this.waveBannerEl = document.getElementById('wave-banner');
+    this.calloutEl = document.getElementById('hud-callout');
+    this._calloutTimer = 0;
     this.waveBannerTitle = document.getElementById('wave-banner-title');
 
     this.targetIndicatorsEl = document.getElementById('target-indicators');
@@ -120,11 +124,30 @@ export class HudManager {
   }
 
   showWaveBanner(title, subtitle = 'INCOMING IMPERIAL SQUADRON') {
+    // a callout on screen moves out of the banner's way and comes back after it
+    if (this._calloutTimer > 0 && this.calloutEl) {
+      this._pendingCallout = { text: this.calloutEl.textContent, tone: this.calloutEl.className.replace('hud-callout', '').trim() || 'warn', seconds: Math.min(2.5, this._calloutTimer) };
+      this._calloutTimer = 0;
+      this.calloutEl.classList.add('hidden');
+    }
     const subEl = this.waveBannerEl.querySelector('.wave-banner-sub');
     if (subEl) subEl.textContent = subtitle;
     this.waveBannerTitle.textContent = title;
     this.waveBannerEl.classList.remove('hidden');
     this._bannerTimer = 3.2;
+  }
+
+  /** Short tactical warning under the reticle (enemy manoeuvres, streaks, objectives). tone: warn | danger | good */
+  showCallout(text, tone = 'warn', seconds = 2.4) {
+    if (!this.calloutEl) return;
+    // the wave banner sits where the callout would: hold the newest callout until the banner is gone
+    if (this._bannerTimer > 0) {
+      this._pendingCallout = { text, tone, seconds };
+      return;
+    }
+    this.calloutEl.textContent = text;
+    this.calloutEl.className = `hud-callout ${tone}`;
+    this._calloutTimer = seconds;
   }
 
   flashHit(shielded) {
@@ -189,10 +212,19 @@ export class HudManager {
   }
 
   update(dt, state) {
+    if (this._calloutTimer > 0) {
+      this._calloutTimer -= dt;
+      if (this._calloutTimer <= 0) this.calloutEl.classList.add('hidden');
+    }
     if (this._bannerTimer > 0) {
       this._bannerTimer -= dt;
       if (this._bannerTimer <= 0) {
         this.waveBannerEl.classList.add('hidden');
+        if (this._pendingCallout) {
+          const c = this._pendingCallout;
+          this._pendingCallout = null;
+          this.showCallout(c.text, c.tone, c.seconds);
+        }
       }
     }
 
@@ -200,8 +232,27 @@ export class HudManager {
     this._setTextCached('score', this.scoreEl, String(Math.floor(state.score)).padStart(6, '0'));
     this._setTextCached('kills', this.killsEl, String(state.kills));
     this._setTextCached('high', this.highscoreEl, String(Math.floor(state.highScore)));
+    if (this.multEl) {
+      const m = state.streakMult || 1;
+      const txt = `${m > 1 ? `x${m.toFixed(1)} STREAK` : ''}${state.manualBonus ? `${m > 1 ? ' • ' : ''}MANUAL +25%` : ''}`;
+      if (this._hudCache.mult !== txt) {
+        this._hudCache.mult = txt;
+        this.multEl.textContent = txt;
+        this.multEl.classList.toggle('hidden', txt === '');
+        this.multEl.classList.toggle('hot', m >= 2.5);
+      }
+    }
     this._setTextCached('wave', this.waveEl, `WAVE ${state.wave} — ${state.waveLabel}`);
     this._setTextCached('enemies', this.enemiesEl, String(state.enemies.length));
+    if (this.objectiveEl) {
+      const txt = state.objectiveText || '';
+      if (this._hudCache.objective !== txt) {
+        this._hudCache.objective = txt;
+        this.objectiveEl.textContent = txt;
+        this.objectiveEl.classList.toggle('hidden', txt === '');
+        this.objectiveEl.classList.toggle('failed', txt === 'OBJECTIVE FAILED');
+      }
+    }
 
     // Bars (dirty-checked)
     const shieldPct = Math.max(0, Math.min(100, (state.shield / state.maxShield) * 100));
@@ -282,13 +333,13 @@ export class HudManager {
     }
 
     // Target brackets + offscreen arrows + lead prediction pip
-    this._renderTargetIndicators(state.enemies, state.lockedTarget, state.leadWorldPos, state.camera);
+    this._renderTargetIndicators(state.enemies, state.lockedTarget, state.leadWorldPos, state.camera, state.friendlies || []);
 
     // Tactical Radar (throttled on low-end tiers)
     this._radarAccum += dt;
     if (this._radarAccum >= this._radarInterval) {
       this._radarAccum = 0;
-      this._renderRadar(state.playerMesh, state.enemies, state.powerups, state.jediBlastWaves || []);
+      this._renderRadar(state.playerMesh, state.enemies, state.powerups, state.jediBlastWaves || [], state.friendlies || []);
     }
 
     // Real-time Display-Port Edge Coordinate & Heading Ticks
@@ -377,7 +428,7 @@ export class HudManager {
     return arrow;
   }
 
-  _renderTargetIndicators(enemies, lockedTarget, leadWorldPos, camera) {
+  _renderTargetIndicators(enemies, lockedTarget, leadWorldPos, camera, friendlies = []) {
     const w = window.innerWidth;
     const h = window.innerHeight;
     const pad = 62;
@@ -411,8 +462,11 @@ export class HudManager {
     let bUsed = 0;
     let aUsed = 0;
 
-    for (const enemy of enemies) {
+    // Friendly ships (objective waves) get green brackets and arrows, drawn through the same pools
+    const all = friendlies.length ? enemies.concat(friendlies) : enemies;
+    for (const enemy of all) {
       if (enemy.empTriggered) continue;
+      const friendly = enemy.kind === 'transport' || enemy.kind === 'cruiser';
       this._projVec.copy(enemy.mesh.position);
       this._projVec.project(camera);
 
@@ -437,10 +491,14 @@ export class HudManager {
           item.prevLocked = isLocked;
           item.el.classList.toggle('locked', isLocked);
         }
-        const isBoss = enemy.variant === 'vader';
+        const isBoss = enemy.variant === 'vader' || enemy.kind === 'gunboat';
         if (item.prevBoss !== isBoss) {
           item.prevBoss = isBoss;
           item.el.classList.toggle('boss', isBoss);
+        }
+        if (item.prevFriendly !== friendly) {
+          item.prevFriendly = friendly;
+          item.el.classList.toggle('friendly', friendly);
         }
         const hpPct = Math.round(Math.max(0, (enemy.hp / enemy.maxHp) * 100));
         if (item.prevHp !== hpPct) {
@@ -464,6 +522,10 @@ export class HudManager {
 
         const arrow = this._getArrowNode(aUsed++);
         arrow.style.display = '';
+        if (arrow._friendly !== friendly) {
+          arrow._friendly = friendly;
+          arrow.classList.toggle('friendly', friendly);
+        }
         const ax = Math.max(pad, Math.min(w - pad, edgeX)) - 8;
         const ay = Math.max(pad, Math.min(h - pad, edgeY)) - 7;
         arrow.style.transform = `translate3d(${ax.toFixed(1)}px, ${ay.toFixed(1)}px, 0) rotate(${(angle + Math.PI / 2).toFixed(3)}rad)`;
@@ -478,7 +540,7 @@ export class HudManager {
     }
   }
 
-  _renderRadar(playerMesh, enemies, powerups, jediBlastWaves = []) {
+  _renderRadar(playerMesh, enemies, powerups, jediBlastWaves = [], friendlies = []) {
     const ctx = this.radarCtx;
     const size = this.radarCanvas.width;
     const r = size / 2;
@@ -543,10 +605,25 @@ export class HudManager {
       const ex = r + nx * r;
       const ey = r + nz * r;
 
-      ctx.fillStyle = e.empTriggered ? '#9beeff' : e.variant === 'vader' ? '#ff4dff' : '#ff4747';
+      const big = e.kind === 'gunboat';
+      ctx.fillStyle = e.empTriggered ? '#9beeff' : big || e.variant === 'vader' ? '#ff4dff' : e.kind === 'turret' ? '#ffa040' : e.elite ? '#ff2a5a' : '#ff4747';
       ctx.beginPath();
-      ctx.arc(ex, ey, e.variant === 'vader' ? 4.5 : 3.2, 0, Math.PI * 2);
+      ctx.arc(ex, ey, big ? 6 : e.variant === 'vader' ? 4.5 : e.kind === 'turret' ? 2.4 : 3.2, 0, Math.PI * 2);
       ctx.fill();
+    }
+
+    // Friendly ships (objective waves): green squares
+    for (const f of friendlies) {
+      this._localVec.copy(f.mesh.position).sub(playerMesh.position).applyQuaternion(this._invQuat);
+      let nx = this._localVec.x / range;
+      let nz = this._localVec.z / range;
+      const mag = Math.hypot(nx, nz);
+      if (mag > 0.9) {
+        nx = (nx / mag) * 0.9;
+        nz = (nz / mag) * 0.9;
+      }
+      ctx.fillStyle = '#44ff77';
+      ctx.fillRect(r + nx * r - 4, r + nz * r - 4, 8, 8);
     }
 
     // Expanding Jedi Blast Wave circle on Tactical Scanner
