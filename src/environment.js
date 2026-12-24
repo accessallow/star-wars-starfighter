@@ -1020,6 +1020,8 @@ export function buildSpaceEnvironment(scene, renderer = null, options = {}) {
     getThemes: () => SECTOR_THEMES,
     getCurrentTheme: () => currentTheme,
     getCurrentThemeIndex: () => activeThemeIdx,
+    // the sector the next jump will arrive in (drawn one jump ahead so its backdrop can preload)
+    getQueuedThemeIndex: () => queuedThemeIdx,
     getLoadedBackdropCount: () => resolvedTextures.size,
     getThemeCount: () => SECTOR_THEMES.length,
     getBackdropYaw: () => currentBackdropYaw,

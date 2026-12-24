@@ -11,7 +11,8 @@ import {
   createRebelTransport,
   createTieShip,
   createXWing,
-  GUNBOAT_TURRET_MOUNTS
+  GUNBOAT_TURRET_MOUNTS,
+  GUNBOAT_SCALE
 } from './models.js';
 import {
   CombatVfx,
@@ -27,6 +28,8 @@ import {
 } from './fx.js';
 import { AdaptiveResolution, rememberGpuInfo, resolveQuality } from './quality.js';
 import { DIFFICULTIES, getDifficultyId, setDifficultyId, readHighScore, writeHighScore } from './difficulty.js';
+import { ManeuverSystem, MANEUVER_KEYS, FLARE_KEY } from './maneuvers.js';
+import { GalaxyMap } from './galaxy-map.js';
 
 const ARENA_RADIUS = 1200;
 const POWERUP_PULL_RANGE = 165;
@@ -44,6 +47,11 @@ const CRUISE_WING_ANGLES = [0.04, -0.04, -0.04, 0.04];
 const BOOST_WING_ANGLES = [0.16, -0.16, -0.16, 0.16];
 const ATTACK_WING_ANGLES = [0.27, -0.27, -0.27, 0.27];
 const _ONE = new THREE.Vector3(1, 1, 1);
+// gunboat hull contact (see _gunboatContact)
+const GUNBOAT_HULL_RADIUS = 7.2 * GUNBOAT_SCALE;
+const _gbRel = new THREE.Vector3();
+const _gbFwd = new THREE.Vector3();
+const _gbInvQ = new THREE.Quaternion();
 
 const OBJECTIVE_LABELS = {
   escort: 'ESCORT THE TRANSPORT',
@@ -102,6 +110,12 @@ export class StarfighterGame {
     document.body.classList.toggle('low-fx', this.quality.lowFxCss);
     this.sound = new SoundEngine();
     this.hud = new HudManager({ dpr: this.quality.hudDpr, fps: this.quality.hudFps });
+    // Galaxy map shown during hyperspace jumps (scanner view; hold SPACE for the hologram)
+    this.galaxyMap = new GalaxyMap(document.getElementById('hud'));
+    this.visitedSectors = []; // sector ids in the order this run visited them
+    this.warpExtraHold = 0; // extra seconds of deep-hyperspace cruise still to spend (see _updateHyperspace)
+    this._warpMapHeld = false;
+    this._warpMapExtended = false;
     // Canopy frame & instrument panel shown in cockpit view
     this.cockpit = new CockpitOverlay(this.hud.hudEl);
     this._cockpitValues = { speed: 0, thrust: 0, laser: 0, shield: 0, shake: 0 };
@@ -213,8 +227,11 @@ export class StarfighterGame {
     this.friendlies = [];
     this.objective = null;
     this.lasers = [];
+    this._laserFree = []; // recycled bolt objects (see _newLaser): firing allocates nothing in steady play
+    this._laserStart = new THREE.Vector3();
     this.torpedoesList = [];
     this.enemyMissiles = [];
+    this.maneuvers = new ManeuverSystem(this);
     this.powerups = [];
     this.jediBlastWaves = [];
 
@@ -526,6 +543,9 @@ export class StarfighterGame {
     // Lay out, raster and GPU-compile the HUD under the menu, so the LAUNCH click doesn't pay for it.
     // Started now, it overlaps the start-up shader compiles instead of adding a stall to the menu.
     this.hud.prewarm();
+    // ...including both galaxy-map views: the first jump of a session otherwise paid for decoding, laying
+    // out and uploading the galaxy picture (measured: one 100-500 ms frame on the first jump only)
+    this.galaxyMap.prewarm(this.env.getThemes());
 
     this._bindEvents();
     if (new URLSearchParams(window.location.search).has('perf')) this.togglePerfOverlay();
@@ -622,6 +642,7 @@ export class StarfighterGame {
     // never arrive, so held keys would stay "down" and the ship would keep turning, boosting or firing.
     const releaseAllInput = () => {
       this.keys.clear();
+      this._releaseWarpMap();
       this.mouseDownLeft = false;
       this.mouseDownRight = false;
       this.mouseDelta.x = 0;
@@ -654,6 +675,20 @@ export class StarfighterGame {
       // so one-shot actions (toggles, torpedo, Jedi blast, pause) fire once per press only.
       if (e.repeat) return;
 
+      // During a jump, a fresh SPACE press opens the galaxy hologram until it is released. (A SPACE already
+      // held from firing when the jump began sends no new keydown, so it does not open the map.)
+      if (code === 'Space' && this.mode === 'playing' && this.isWarping && this.galaxyMap.visible) {
+        this._warpMapHeld = true;
+        this.galaxyMap.setExpanded(true);
+        this._extendWarpForMap();
+      }
+
+      if (this.mode === 'playing') {
+        // evasive manoeuvres (1-6, numpad too) and decoy flares (H): see maneuvers.js
+        const maneuver = MANEUVER_KEYS[code];
+        if (maneuver) this.maneuvers.trigger(maneuver);
+        if (code === FLARE_KEY) this.maneuvers.fireFlares();
+      }
       if (code === 'KeyC' && this.mode === 'playing') {
         this.toggleCamera();
       }
@@ -695,6 +730,7 @@ export class StarfighterGame {
 
     window.addEventListener('keyup', (e) => {
       this.keys.delete(e.code);
+      if (e.code === 'Space') this._releaseWarpMap();
     });
 
     document.addEventListener('fullscreenchange', () => {
@@ -921,6 +957,9 @@ export class StarfighterGame {
     this.playerModel.userData.setLaserBoostGlow(false);
     if (this.playerModel.userData.setMuzzleGlow) this.playerModel.userData.setMuzzleGlow(0, false);
     this.currentSectorName = this.env.setSector(1, 0);
+    this.visitedSectors = [this.env.getCurrentTheme().id];
+    this.galaxyMap.hide();
+    this._warpMapHeld = false;
 
     this.mode = 'playing';
     this.hud.setVisible(true);
@@ -951,6 +990,7 @@ export class StarfighterGame {
     this.torpedoes = Math.max(this.torpedoes, 3);
     this.continueGraceTimer = 2.5;
     this.speed = this.cruiseSpeed;
+    this.maneuvers.resetForWave();
 
     // Stabilize ship controls cleanly
     this.roll = 0;
@@ -1002,6 +1042,7 @@ export class StarfighterGame {
   pause() {
     if (this.mode !== 'playing') return;
     this.mode = 'paused';
+    this._releaseWarpMap();
     this.adaptiveRes.applyPending();
     this._staticRendered = false;
     this.playerBeamsGroup.visible = false;
@@ -1226,7 +1267,13 @@ export class StarfighterGame {
     this.enemyMissiles.length = 0;
   }
 
+  /** A bolt object from the free list (or a new one); every field is set by the caller. */
+  _newLaser() {
+    return this._laserFree.pop() || { pos: new THREE.Vector3(), quat: new THREE.Quaternion(), vel: new THREE.Vector3(), isPlayer: false, harmless: false, friendlyTarget: null, damage: 0, life: 0 };
+  }
+
   _clearLasers() {
+    for (const l of this.lasers) this._laserFree.push(l);
     this.lasers.length = 0;
     this.enemyLaserMesh.count = 0;
   }
@@ -1316,6 +1363,7 @@ export class StarfighterGame {
   _spawnWave(waveNum) {
     this.wave = waveNum;
     this.jediInvulnerable = false;
+    this.maneuvers.resetForWave();
     const { plan, label, boss } = this._planWave(waveNum);
     const objectiveType = this._objectiveForWave(waveNum);
     this.waveLabel = objectiveType ? OBJECTIVE_LABELS[objectiveType] : label;
@@ -1420,7 +1468,7 @@ export class StarfighterGame {
     mesh.quaternion.setFromUnitVectors(this._zNeg, this._tmpVec.copy(side).negate());
     if (this.isWarping) mesh.scale.setScalar(0.35);
     this.scene.add(mesh);
-    const hp = Math.round((1700 + (bossNum - 1) * 450) * this.diff.enemyHp);
+    const hp = Math.round((1300 + (bossNum - 1) * 350) * this.diff.enemyHp);
     const boat = {
       variant: 'gunboat',
       kind: 'gunboat',
@@ -1433,7 +1481,7 @@ export class StarfighterGame {
       speed: 9 * this.diff.enemySpeed,
       turnRate: 0.32,
       score: 5000,
-      hitRadius: 13,
+      hitRadius: 13 * GUNBOAT_SCALE,
       turrets: [],
       launchTimer: 6,
       launched: [],
@@ -1697,22 +1745,22 @@ export class StarfighterGame {
   _fireEnemyLaserAt(enemy, f) {
     if (this.jediInvulnerable || this.lasers.length >= ENEMY_LASER_CAPACITY) return;
     const muzzles = enemy.mesh.userData.muzzleOffsets;
-    const startPos = new THREE.Vector3();
+    const startPos = this._laserStart;
     muzzles[Math.floor(Math.random() * muzzles.length)].getWorldPosition(startPos);
     const aim = this._tmpVec.copy(f.mesh.position).add(this._tmpVec2.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar(f.hitRadius * 1.4));
     const dir = aim.sub(startPos).normalize();
     const lSpeed = enemy.laserSpeed || 235;
     this.vfx.spawnFlash(startPos, 0x5cff7a, 4.2, 0.09);
-    this.lasers.push({
-      pos: startPos,
-      quat: new THREE.Quaternion().setFromUnitVectors(this._zNeg, dir),
-      vel: dir.clone().multiplyScalar(lSpeed),
-      isPlayer: false,
-      harmless: true,
-      friendlyTarget: f,
-      damage: enemy.damage * this.diff.enemyLaserDamage,
-      life: 2.2
-    });
+    const l = this._newLaser();
+    l.pos.copy(startPos);
+    l.quat.setFromUnitVectors(this._zNeg, dir);
+    l.vel.copy(dir).multiplyScalar(lSpeed);
+    l.isPlayer = false;
+    l.harmless = true;
+    l.friendlyTarget = f;
+    l.damage = enemy.damage * this.diff.enemyLaserDamage;
+    l.life = 2.2;
+    this.lasers.push(l);
     if (startPos.distanceTo(this.playerRoot.position) < 260) this.sound.playTieLaser();
   }
 
@@ -1824,17 +1872,54 @@ export class StarfighterGame {
       boat.launchTimer = Math.max(7, 16 * this.diff.enemyFireInterval);
       if (boat.launched.length < 3) {
         const side = boat.launched.length % 2 === 0 ? 1 : -1;
-        const bay = this._tmpVec3.set(side * 8, -0.4, 4.4).applyMatrix4(boat.mesh.matrixWorld);
+        const bay = this._tmpVec3.set(side * 8, -0.4, 4.4).multiplyScalar(GUNBOAT_SCALE).applyMatrix4(boat.mesh.matrixWorld);
         const tie = this._addEnemy('fighter', bay);
         tie.mesh.quaternion.copy(boat.mesh.quaternion);
         boat.launched.push(tie);
       }
     }
 
-    // Ramming the hull hurts, and the hull pushes the X-Wing away (it cannot be rammed to death)
-    if (dist < boat.hitRadius + 3.5) {
-      this._damagePlayer(30, boat.mesh.position);
-      this.playerRoot.position.copy(boat.mesh.position).addScaledVector(toPlayer, boat.hitRadius + 5);
+    this._gunboatContact(boat, dt);
+  }
+
+  /**
+   * Hull contact. The hull is a long, slim ship, so contact is tested against a capsule along its
+   * length (not the weapon-hit sphere, which reaches well past the plating). Touching it pushes
+   * the X-Wing back out and turns its heading to glance along the hull, and it does damage at most
+   * once per second. The old test used the sphere and pushed the X-Wing out only 1.5 m past the
+   * contact line: flying at the hull re-triggered it every two or three frames, 30 damage each time,
+   * so one approach killed the player in well under a second.
+   */
+  _gunboatContact(boat, dt) {
+    boat.ramCooldown = Math.max(0, (boat.ramCooldown || 0) - dt);
+    const s = boat.mesh.scale.x;
+    const rel = _gbRel.copy(this.playerRoot.position).sub(boat.mesh.position);
+    rel.applyQuaternion(_gbInvQ.copy(boat.mesh.quaternion).invert()).divideScalar(s);
+    rel.z -= THREE.MathUtils.clamp(rel.z, -12 * GUNBOAT_SCALE, 13 * GUNBOAT_SCALE); // offset from the nearest point on the keel line
+    const reach = GUNBOAT_HULL_RADIUS + 3; // hull half-width (sponsons included) + X-Wing clearance
+    const r = rel.length();
+    if (r >= reach) return;
+    const n = r > 1e-4 ? rel.divideScalar(r) : rel.set(0, 1, 0);
+    n.applyQuaternion(boat.mesh.quaternion);
+    this.playerRoot.position.addScaledVector(n, (reach + 2 - r) * s);
+    // glance off: drop the part of the heading that points into the hull
+    const fwd = _gbFwd.set(0, 0, -1).applyQuaternion(this.playerRoot.quaternion);
+    const into = fwd.dot(n);
+    if (into < 0) {
+      fwd.addScaledVector(n, -into * 1.35).normalize();
+      let dyaw = Math.atan2(-fwd.x, -fwd.z) - this.yaw;
+      dyaw = Math.atan2(Math.sin(dyaw), Math.cos(dyaw));
+      this.yaw += dyaw;
+      this.pitch = THREE.MathUtils.clamp(Math.asin(THREE.MathUtils.clamp(fwd.y, -1, 1)), -1.32, 1.32);
+      this.yawVel = 0;
+      this.pitchVel = 0;
+      this.playerRoot.rotation.set(this.pitch, this.yaw, this.roll, 'YXZ');
+    }
+    if (boat.ramCooldown <= 0) {
+      boat.ramCooldown = 1;
+      const contact = _gbFwd.copy(this.playerRoot.position).addScaledVector(n, -3 * s);
+      this._spawnImpactSparks(contact, 0xffc070, 14, 0.5, 40);
+      this._damagePlayer(20, contact);
     }
   }
 
@@ -2047,6 +2132,8 @@ export class StarfighterGame {
     hs.lockProgress = this.lockProgress;
     hs.leadWorldPos = this.lockedTarget ? this.leadWorldPos : null;
     hs.incomingMissile = this.enemyMissiles.length > 0;
+    hs.maneuvers = this.maneuvers;
+    hs.galaxyMapActive = this.galaxyMap.visible;
     hs.yaw = this.yaw;
     hs.pitch = this.pitch;
     hs.camera = this.camera;
@@ -2140,6 +2227,7 @@ export class StarfighterGame {
   }
 
   _startHyperspaceJump() {
+    this.maneuvers.cancel();
     this.isWarping = true;
     this.warpIgnited = false;
     this.warpAlignElapsed = 0;
@@ -2170,6 +2258,15 @@ export class StarfighterGame {
     this.torpedoesList.length = 0;
     this.enemyMissiles.length = 0;
 
+    // Galaxy map: the real jump, from the sector being left to the one the environment has already queued.
+    // Built now, while the ship turns to open space; shown at ignition.
+    const themes = this.env.getThemes();
+    this._warpRoute = { from: themes[this.env.getCurrentThemeIndex()].id, to: themes[this.env.getQueuedThemeIndex()].id };
+    this.warpExtraHold = 0;
+    this._warpMapExtended = false;
+    this._warpMapHeld = false;
+    this._buildWarpMap();
+
     // Upload the next sector's backdrop now (no combat) so the mid-warp sector swap never stalls
     if (this.env.prepareQueuedBackdrop) this.env.prepareQueuedBackdrop();
     // ...and apply any queued dynamic-resolution change while the player is not in control
@@ -2191,6 +2288,33 @@ export class StarfighterGame {
     this.warpTunnel.visible = true;
     this.sound.playHyperspaceJump(this.warpDuration);
     this.hud.showWaveBanner('ENTERING HYPERSPACE', 'VECTOR LOCKED — JUMPING TO NEXT SYSTEM');
+
+    this.galaxyMap.reveal();
+  }
+
+  _buildWarpMap() {
+    if (this.visitedSectors.length === 0) this.visitedSectors.push(this._warpRoute.from);
+    this.galaxyMap.build(this.env.getThemes(), this._warpRoute.from, this._warpRoute.to, this.visitedSectors);
+  }
+
+  /** SPACE released (or input lost): back from the hologram to the scanner view. */
+  _releaseWarpMap() {
+    if (!this._warpMapHeld) return;
+    this._warpMapHeld = false;
+    this.galaxyMap.setExpanded(false);
+  }
+
+  /**
+   * The first time the hologram opens in a jump, the jump gets one more second of deep-hyperspace cruise so
+   * the player has time to look (and the jump sound is stretched to match). Too late once the cruise is over.
+   */
+  _extendWarpForMap() {
+    if (this._warpMapExtended || !this.warpIgnited) return;
+    this._warpMapExtended = true;
+    if (this.warpElapsed < this.warpDuration * 0.7) {
+      this.warpExtraHold = 1;
+      this.sound.extendHyperspaceJump(1);
+    }
   }
 
   _resetWorldWarpScale() {
@@ -2250,6 +2374,15 @@ export class StarfighterGame {
 
     // Switch scenery to a brand-new planetary system with open forward corridor
     this.currentSectorName = this.env.setSector(this.wave + 1, this.yaw, this.playerRoot.position);
+    const arrivedId = this.env.getCurrentTheme().id;
+    if (this._warpRoute && arrivedId !== this._warpRoute.to) {
+      // Never expected (the destination is drawn a jump ahead), but if the sector changed under us, show where we really went
+      this._warpRoute.to = arrivedId;
+      this._buildWarpMap();
+      this.galaxyMap.reveal();
+      if (this._warpMapHeld) this.galaxyMap.setExpanded(true);
+    }
+    this.visitedSectors.push(arrivedId);
     // Start newly arrived world squeezed tiny so it expands into frame on warp exit
     this._applyWorldWarpScale(0.001);
 
@@ -2313,8 +2446,12 @@ export class StarfighterGame {
 
     // Hold inside deep hyperspace cruise until the arriving sector's backdrop texture is ready
     // (backdrops now stream one sector ahead instead of all 18 being required up-front)
+    // ...and for the extra second a player who opened the galaxy map was given (_extendWarpForMap)
     const holdElapsed = this.warpDuration * 0.70;
     if (this.warpElapsed >= holdElapsed && !this.env.isCurrentBackdropReady()) {
+      this.warpElapsed = holdElapsed;
+    } else if (this.warpElapsed >= holdElapsed && this.warpExtraHold > 0) {
+      this.warpExtraHold -= this.warpElapsed - holdElapsed;
       this.warpElapsed = holdElapsed;
     }
 
@@ -2359,6 +2496,9 @@ export class StarfighterGame {
     }
     if (progress >= 0.86 && !this.warpFlashOutDone) {
       this.warpFlashOutDone = true;
+      // back to realspace: the scanner is needed again for the fight
+      this._warpMapHeld = false;
+      this.galaxyMap.hide();
       this.hud.flashWarpBurst();
       this.cameraShake = Math.max(this.cameraShake, 0.22);
     }
@@ -2438,7 +2578,8 @@ export class StarfighterGame {
     }
     if (this.warpEnemiesSpawned) {
       const enemyEase = 0.35 + 0.65 * Math.min(1, Math.max(0, (progress - 0.86) / 0.14));
-      for (const e of this.enemies) {
+      for (let eIdx = 0; eIdx < this.enemies.length; eIdx++) {
+        const e = this.enemies[eIdx];
         e.mesh.scale.setScalar(enemyEase);
       }
     }
@@ -2457,7 +2598,8 @@ export class StarfighterGame {
         this.warpEnemiesSpawned = true;
         this._spawnWave(this.wave + 1);
       }
-      for (const e of this.enemies) {
+      for (let eIdx = 0; eIdx < this.enemies.length; eIdx++) {
+        const e = this.enemies[eIdx];
         e.mesh.scale.set(1, 1, 1);
       }
     }
@@ -2537,27 +2679,34 @@ export class StarfighterGame {
       this.yaw += diff * dt * 1.5;
     }
 
-    this.playerRoot.rotation.set(this.pitch, this.yaw, this.roll, 'YXZ');
+    // Evasive manoeuvres: a loop or Split-S owns the orientation while it runs; the others nudge yaw/position
+    const mv = this.maneuvers;
+    mv.update(dt);
+    if (mv.attitude) this.playerRoot.quaternion.copy(mv.q);
+    else this.playerRoot.rotation.set(this.pitch, this.yaw, this.roll, 'YXZ');
 
-    // Subtle, smooth banking of the X-Wing model (capped at ~15 deg so it never spins)
+    // Subtle, smooth banking of the X-Wing model (capped at ~15 deg so it never spins), plus a manoeuvre's roll
     const targetBank = THREE.MathUtils.clamp(this.yawVel * 0.16, -0.26, 0.26);
     this.visualBank = THREE.MathUtils.lerp(this.visualBank, targetBank, Math.min(1, dt * 7));
-    this.playerModel.rotation.z = this.visualBank;
+    this.playerModel.rotation.z = this.visualBank + mv.modelRoll;
 
-    // Throttle & Afterburner Boost
-    const isBoosting = (this.keys.has('ShiftLeft') || this.keys.has('ShiftRight')) && this.boostEnergy > 4;
+    // Throttle & Afterburner Boost (a manoeuvre sets its own speed; its boost cost was paid up front)
+    const overridden = mv.speedTarget !== null;
+    const isBoosting = overridden ? mv.boosting : (this.keys.has('ShiftLeft') || this.keys.has('ShiftRight')) && this.boostEnergy > 4;
     let targetSpeed = this.cruiseSpeed;
     if (this.keys.has('KeyW')) targetSpeed = this.maxSpeed;
     if (this.keys.has('KeyS')) targetSpeed = this.minSpeed;
 
-    if (isBoosting) {
+    if (overridden) {
+      targetSpeed = mv.speedTarget;
+    } else if (isBoosting) {
       targetSpeed = this.boostSpeed;
       this.boostEnergy = Math.max(0, this.boostEnergy - 32 * dt);
-    } else {
+    } else if (!mv.active) {
       this.boostEnergy = Math.min(100, this.boostEnergy + 18 * dt);
     }
 
-    this.speed = THREE.MathUtils.lerp(this.speed, targetSpeed, Math.min(1, dt * 4.5));
+    this.speed = THREE.MathUtils.lerp(this.speed, targetSpeed, Math.min(1, dt * (overridden ? 6 : 4.5)));
     this.hud.setBoostFx(isBoosting);
 
     // Move ship forward (-Z)
@@ -2576,7 +2725,7 @@ export class StarfighterGame {
     }
 
     // Sound engine hum
-    this.sound.updateEngine((this.speed - this.minSpeed) / (this.maxSpeed - this.minSpeed), isBoosting, true);
+    this.sound.updateEngine(Math.max(0, (this.speed - this.minSpeed) / (this.maxSpeed - this.minSpeed)), isBoosting, true);
 
     // Shield & Laser energy recharge
     if (this.shieldRegenDelay > 0) {
@@ -2610,7 +2759,8 @@ export class StarfighterGame {
     this._updatePlayerBeams(dt);
 
     // Asteroid collision check
-    for (const ast of this.env.asteroids) {
+    for (let astIdx = 0; astIdx < this.env.asteroids.length; astIdx++) {
+      const ast = this.env.asteroids[astIdx];
       if (ast.destroyed) continue;
       const d = this.playerRoot.position.distanceTo(ast.mesh.position);
       if (d < ast.radius + 3.2) {
@@ -2735,8 +2885,23 @@ export class StarfighterGame {
         hitAsteroid = null;
       }
     }
+    // A gunboat's turrets sit on its hull, inside the hull's (much bigger) hit sphere, so the sphere is always
+    // the nearer hit. If the beam also passes through one of the boat's turrets, the turret takes the hit.
+    const hitBoat = hitEnemyIdx >= 0 ? this.enemies[hitEnemyIdx] : null;
+    if (hitBoat && hitBoat.kind === 'gunboat') {
+      let bestT = Infinity;
+      for (const tur of hitBoat.turrets) {
+        const t = this._raySphereIntersect(rayOrigin, rayDir, tur.mesh.position, tur.hitRadius + enemyHitPad);
+        if (t >= 0 && t < bestT) {
+          bestT = t;
+          hitEnemyIdx = this.enemies.indexOf(tur);
+          closestDist = t;
+        }
+      }
+    }
 
-    for (const ast of this.env.asteroids) {
+    for (let astIdx = 0; astIdx < this.env.asteroids.length; astIdx++) {
+      const ast = this.env.asteroids[astIdx];
       if (ast.destroyed) continue;
       const t = this._raySphereIntersect(rayOrigin, rayDir, ast.mesh.position, ast.radius + (boosted ? 1.2 : 0));
       if (t >= 0 && t < closestDist) {
@@ -2843,7 +3008,8 @@ export class StarfighterGame {
     let best = this.enemies.includes(this.lockedTarget) && !this.lockedTarget.empTriggered ? this.lockedTarget : null;
     if (!best || this.manualTargetTimer <= 0) {
       let bestScore = -Infinity;
-      for (const enemy of this.enemies) {
+      for (let enemyIdx = 0; enemyIdx < this.enemies.length; enemyIdx++) {
+        const enemy = this.enemies[enemyIdx];
         if (enemy.empTriggered) continue;
         const toEnemy = this._tmpVec.copy(enemy.mesh.position).sub(this.playerRoot.position);
         const dist = toEnemy.length();
@@ -3347,7 +3513,8 @@ export class StarfighterGame {
         }
       }
 
-      for (const ast of this.env.asteroids) {
+      for (let astIdx = 0; astIdx < this.env.asteroids.length; astIdx++) {
+        const ast = this.env.asteroids[astIdx];
         if (ast.destroyed || ast.radius > SMALL_ASTEROID_MAX_RADIUS) continue;
         if (ast.mesh.position.distanceTo(w.origin) <= w.radius + ast.radius) {
           ast.destroyed = true;
@@ -3365,7 +3532,8 @@ export class StarfighterGame {
   }
 
   _hasClearLineOfSight(origin, dirToPlayer, maxDist) {
-    for (const ast of this.env.asteroids) {
+    for (let astIdx = 0; astIdx < this.env.asteroids.length; astIdx++) {
+      const ast = this.env.asteroids[astIdx];
       if (ast.destroyed) continue;
       const t = this._raySphereIntersect(origin, dirToPlayer, ast.mesh.position, ast.radius + 1.5);
       if (t >= 0 && t < maxDist) return false;
@@ -3482,7 +3650,8 @@ export class StarfighterGame {
         if (d < 40 && toEnemyDot < -0.5) {
           if (!tc.warned) {
             tc.warned = true;
-            this.hud.showCallout('BOGEY ON YOUR SIX — SHAKE HIM!', 'danger');
+            this.hud.showCallout('BOGEY ON YOUR SIX — LOOP [4] • CUT [5]', 'danger');
+            this.maneuvers.hintCooldown.six = 10;
           }
           tc.behind = (tc.behind || 0) + dt;
         }
@@ -3642,7 +3811,8 @@ export class StarfighterGame {
       const canDodge = e.variant === 'interceptor' || e.variant === 'vader' || (this.diff.dodgers === 'all' && e.variant === 'fighter');
       if (this.wave >= this.diff.dodgeFromWave && canDodge && e.torpEvadeCooldown <= 0) {
         let threatTorp = null;
-        for (const tp of this.torpedoesList) {
+        for (let tpIdx = 0; tpIdx < this.torpedoesList.length; tpIdx++) {
+          const tp = this.torpedoesList[tpIdx];
           if (tp.target === e || tp.mesh.position.distanceTo(e.mesh.position) < 85) {
             if (tp.mesh.position.distanceTo(e.mesh.position) < 95) {
               threatTorp = tp;
@@ -3754,6 +3924,16 @@ export class StarfighterGame {
         desired.normalize();
       }
 
+      // Overshoot: a TIE that was on your tail when you broke, looped or cut throttle flies straight on past you
+      if (e.overshootTimer > 0) {
+        e.overshootTimer -= dt;
+        // straight on along the exit heading it was given (your heading, angled ~12 degrees off to one side so
+        // it clears the vertical plane of a loop instead of flying into you as you come down)
+        desired.copy(e.overshootDir);
+        // it was matching your speed to sit on your tail, so it carries that speed on past you
+        e.tacticSpeed = Math.min(2.4, Math.max(1.25, (this.cruiseSpeed * 1.1) / e.speed));
+      }
+
       // Defensive jink: a TIE that finds itself in the X-Wing's sights now and then snaps out of the line of fire
       e.jinkTimer = Math.max(0, (e.jinkTimer || 0) - dt);
       if (e.jinkTimer <= 0 && this.wave >= 2 && dist < 280 && -playerFwdNow.dot(toPlayerNorm) > 0.985) {
@@ -3767,7 +3947,8 @@ export class StarfighterGame {
 
       // 4. Obstacle (asteroid) & Wingman separation steering
       avoidVec.set(0, 0, 0);
-      for (const ast of this.env.asteroids) {
+      for (let astIdx = 0; astIdx < this.env.asteroids.length; astIdx++) {
+        const ast = this.env.asteroids[astIdx];
         if (ast.destroyed) continue;
         const safeR = ast.radius + 30;
         const adx = e.mesh.position.x - ast.mesh.position.x;
@@ -3870,7 +4051,7 @@ export class StarfighterGame {
     if (!onScreen && Math.random() < 0.5) return;
     const muzzles = enemy.mesh.userData.muzzleOffsets;
     const muzzle = muzzles[Math.floor(Math.random() * muzzles.length)];
-    const startPos = new THREE.Vector3();
+    const startPos = this._laserStart;
     muzzle.getWorldPosition(startPos);
 
     // Lead player velocity slightly on Wave 2+ while keeping bolts dodgeable
@@ -3887,25 +4068,27 @@ export class StarfighterGame {
     leadPos.y += (Math.random() - 0.5) * spread;
     leadPos.z += (Math.random() - 0.5) * spread;
 
-    if (!onScreen) {
+    // ...and while you fly an evasive manoeuvre, many on-screen bolts become near misses too
+    const nearMiss = !onScreen || Math.random() < this.maneuvers.evadeChance;
+    if (nearMiss) {
       // Aim 9-16 units wide of the ship (its hit radius is 3.6)
       leadPos.add(this._tmpVec2.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize().multiplyScalar(9 + Math.random() * 7));
     }
 
     if (this.lasers.length >= ENEMY_LASER_CAPACITY) return;
     const dir = leadPos.sub(startPos).normalize();
-    const quat = new THREE.Quaternion().setFromUnitVectors(this._zNeg, dir);
 
     this.vfx.spawnFlash(startPos, 0x5cff7a, 4.2, 0.09);
-    this.lasers.push({
-      pos: startPos,
-      quat,
-      vel: dir.clone().multiplyScalar(lSpeed),
-      isPlayer: false,
-      harmless: !onScreen,
-      damage: enemy.damage * this.diff.enemyLaserDamage,
-      life: 2.2
-    });
+    const l = this._newLaser();
+    l.pos.copy(startPos);
+    l.quat.setFromUnitVectors(this._zNeg, dir);
+    l.vel.copy(dir).multiplyScalar(lSpeed);
+    l.isPlayer = false;
+    l.harmless = nearMiss;
+    l.friendlyTarget = null;
+    l.damage = enemy.damage * this.diff.enemyLaserDamage;
+    l.life = 2.2;
+    this.lasers.push(l);
 
     this.sound.playTieLaser();
   }
@@ -3925,7 +4108,9 @@ export class StarfighterGame {
       speed: 86 + Math.min(22, Math.max(0, this.wave - 4) * 4),
       life: 4.5,
       trailAcc: 0,
-      damage: 20
+      damage: 20,
+      lost: false, // lock broken by a manoeuvre: flies straight on
+      decoy: this.maneuvers.liveDecoy() // chasing a flare instead of you
     });
     this.sound.playLockBeep(true);
   }
@@ -3935,12 +4120,21 @@ export class StarfighterGame {
       const m = this.enemyMissiles[i];
       m.life -= dt;
 
-      // Gentle homing steering (easily dodgeable with Boost or banking)
-      const desired = this._tmpVec.copy(this.playerRoot.position).sub(m.mesh.position).normalize();
-      const curDir = this._tmpVec2.copy(m.vel).normalize();
-      curDir.lerp(desired, Math.min(1, dt * 1.35)).normalize();
-      m.vel.copy(curDir).multiplyScalar(m.speed);
-      m.mesh.quaternion.setFromUnitVectors(this._zNeg, curDir);
+      // Gentle homing steering (easily dodgeable with Boost or banking). A flare pulls the missile onto
+      // its decoy (harder, so it cannot swing back to you); a broken lock leaves it flying straight.
+      if (m.decoy && m.decoy.life <= 0) {
+        m.decoy = null;
+        m.lost = true;
+        m.life = Math.min(m.life, 1.2);
+      }
+      if (!m.lost) {
+        const target = m.decoy ? m.decoy.pos : this.playerRoot.position;
+        const desired = this._tmpVec.copy(target).sub(m.mesh.position).normalize();
+        const curDir = this._tmpVec2.copy(m.vel).normalize();
+        curDir.lerp(desired, Math.min(1, dt * (m.decoy ? 4 : 1.35))).normalize();
+        m.vel.copy(curDir).multiplyScalar(m.speed);
+        m.mesh.quaternion.setFromUnitVectors(this._zNeg, curDir);
+      }
       m.mesh.position.addScaledVector(m.vel, dt);
 
       // Exhaust trail emitted at a fixed rate (was "70% of frames": 2.4x more particles at 144 Hz)
@@ -3951,14 +4145,19 @@ export class StarfighterGame {
       }
 
       let remove = m.life <= 0;
-      if (!remove && m.mesh.position.distanceTo(this.playerRoot.position) < 4.5) {
+      if (!remove && m.decoy && m.mesh.position.distanceToSquared(m.decoy.pos) < 4 * 4) {
+        this._spawnImpactSparks(m.mesh.position, 0xffb055, 12, 0.45, 34);
+        this.vfx.spawnFlash(m.mesh.position, 0xffc070, 7, 0.16);
+        remove = true;
+      } else if (!remove && !m.decoy && m.mesh.position.distanceTo(this.playerRoot.position) < 4.5) {
         this._damagePlayer(m.damage, m.mesh.position);
         this._spawnImpactSparks(m.mesh.position, 0xff5522, 10, 0.4, 38);
         remove = true;
       }
 
       if (!remove) {
-        for (const ast of this.env.asteroids) {
+        for (let astIdx = 0; astIdx < this.env.asteroids.length; astIdx++) {
+          const ast = this.env.asteroids[astIdx];
           if (ast.destroyed) continue;
           if (m.mesh.position.distanceTo(ast.mesh.position) < ast.radius + 1.2) {
             this._spawnImpactSparks(m.mesh.position, 0xffaa44, 6, 0.3, 25);
@@ -4024,7 +4223,8 @@ export class StarfighterGame {
 
       // Check hit against asteroids
       if (!remove) {
-        for (const ast of this.env.asteroids) {
+        for (let astIdx = 0; astIdx < this.env.asteroids.length; astIdx++) {
+          const ast = this.env.asteroids[astIdx];
           if (ast.destroyed) continue;
           if (this._distSqPointToSegment(ast.mesh.position, prevPos, l.pos) <= ast.radius * ast.radius) {
             this._spawnImpactSparks(l.pos, 0xffaa44, 4);
@@ -4036,6 +4236,7 @@ export class StarfighterGame {
 
       if (remove) {
         this.lasers.splice(i, 1);
+        this._laserFree.push(l);
       }
     }
     this._syncLaserInstances();
@@ -4069,6 +4270,8 @@ export class StarfighterGame {
       let hit = t.life <= 0;
       for (let j = this.enemies.length - 1; j >= 0; j--) {
         const e = this.enemies[j];
+        // a torpedo homing on a turret flies through its own gunboat's hull sphere to reach it
+        if (e.kind === 'gunboat' && t.target && t.target.parent === e && this.enemies.includes(t.target)) continue;
         if (t.mesh.position.distanceTo(e.mesh.position) < e.hitRadius + 4.0) {
           hit = true;
           this._spawnExplosion(t.mesh.position, e.shielded ? 0.8 : 1.3, e.shielded);
@@ -4080,7 +4283,8 @@ export class StarfighterGame {
 
       // Meteoroid collision: destroy small ones, deflect large ones
       if (!hit) {
-        for (const ast of this.env.asteroids) {
+        for (let astIdx = 0; astIdx < this.env.asteroids.length; astIdx++) {
+          const ast = this.env.asteroids[astIdx];
           if (ast.destroyed) continue;
           const hitR = ast.radius + 2.4;
           if (this._distSqPointToSegment(ast.mesh.position, prevPos, t.mesh.position) <= hitR * hitR) {
@@ -4119,7 +4323,7 @@ export class StarfighterGame {
     this._scoreKill(e.score);
     this.kills += 1;
 
-    const scale = e.kind === 'gunboat' ? 3.6 : e.variant === 'vader' ? 2.2 : e.variant === 'bomber' ? 1.5 : 1.0;
+    const scale = e.kind === 'gunboat' ? 3.0 : e.variant === 'vader' ? 2.2 : e.variant === 'bomber' ? 1.5 : 1.0;
     this._spawnExplosion(pos, scale, blueBlast);
     this._playExplosionAt(pos, scale);
     this.cameraShake = Math.max(this.cameraShake, Math.min(1.2, 0.55 * scale));
@@ -4138,7 +4342,7 @@ export class StarfighterGame {
       // Secondary detonations along the hull, and the hangar's last fighters lose their carrier
       const fwd = this._tmpVec2.set(0, 0, -1).applyQuaternion(e.mesh.quaternion);
       for (const k of [-11, -4, 5, 12]) {
-        this._spawnExplosion(this._tmpVec.copy(pos).addScaledVector(fwd, k).add(this._tmpVec3.set((Math.random() - 0.5) * 5, (Math.random() - 0.5) * 4, 0)), 1.8 + Math.random() * 0.8);
+        this._spawnExplosion(this._tmpVec.copy(pos).addScaledVector(fwd, k * GUNBOAT_SCALE).add(this._tmpVec3.set((Math.random() - 0.5) * 4, (Math.random() - 0.5) * 3, 0)), 1.5 + Math.random() * 0.7);
       }
       for (const t of e.turrets) {
         const ti = this.enemies.indexOf(t);
@@ -4235,6 +4439,7 @@ export class StarfighterGame {
   _beginPlayerDeath() {
     if (this.mode !== 'playing') return;
     this.mode = 'dying';
+    this.maneuvers.cancel();
     this._deathTimer = 0.5;
     const pos = this.playerRoot.position;
     this._spawnExplosion(pos, 2.4);

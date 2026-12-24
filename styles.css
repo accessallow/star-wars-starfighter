@@ -621,6 +621,85 @@ body {
   text-shadow: 0 0 8px rgba(124, 232, 255, 0.95);
 }
 
+/* Evasive manoeuvre chips (src/hud.js renders them from MANEUVERS in src/maneuvers.js) */
+.mv-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+.mv-chips {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 3px;
+  flex: 1;
+  max-width: 262px;
+}
+.mv-chip {
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 2px 0 3px;
+  border-radius: 3px;
+  border: 1px solid rgba(68, 255, 119, 0.55);
+  background: rgba(68, 255, 119, 0.1);
+  line-height: 1.05;
+}
+.mv-chip b {
+  font-size: 11px;
+  font-weight: 900;
+  color: #eaffef;
+}
+.mv-chip small {
+  font-size: 7px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: #9fe8b6;
+  white-space: nowrap;
+}
+.mv-chip i {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: 100%;
+  height: 2px;
+  background: var(--sw-green);
+  transform-origin: left center;
+  transform: scaleX(0);
+}
+.mv-chip.cool,
+.mv-chip.empty {
+  border-color: rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.04);
+}
+.mv-chip.cool b,
+.mv-chip.cool small,
+.mv-chip.empty b,
+.mv-chip.empty small {
+  color: rgba(200, 220, 240, 0.4);
+}
+.mv-chip.low {
+  border-color: rgba(255, 140, 50, 0.5);
+  background: rgba(255, 140, 50, 0.08);
+}
+.mv-chip.low small {
+  color: #ffb070;
+}
+.mv-chip.active {
+  border-color: var(--sw-gold);
+  background: rgba(255, 232, 31, 0.22);
+  box-shadow: 0 0 8px rgba(255, 232, 31, 0.6);
+}
+.mv-chip.active small {
+  color: #fff6b0;
+}
+.mv-chip.denied {
+  border-color: #ff5b5b;
+  background: rgba(255, 70, 70, 0.3);
+}
+
 .hud-hint {
   font-size: 10px;
   color: #96b9d8;
@@ -647,6 +726,208 @@ body {
   letter-spacing: 0.16em;
   color: var(--sw-cyan);
   opacity: 0.85;
+}
+
+/* ===========================
+   GALAXY MAP (hyperspace jumps; src/galaxy-map.js)
+   Scanner view over the radar; hold SPACE for the hologram. Only opacity/transform animate.
+   =========================== */
+.hud-radar-wrap { position: relative; }
+.gmap-mini {
+  position: absolute;
+  left: 50%;
+  top: 0;
+  width: 160px;
+  height: 160px;
+  margin-left: -80px;
+  box-sizing: border-box;
+  border-radius: 50%;
+  overflow: hidden;
+  border: 2px solid rgba(62, 230, 255, 0.6);
+  box-shadow: 0 0 14px rgba(62, 230, 255, 0.35);
+  background: #030a16;
+  opacity: 0;
+  transform: scale(0.9);
+  transition: opacity 0.25s ease, transform 0.25s ease;
+}
+.gmap-layer { position: absolute; inset: 0; }
+.gmap-mini-title {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 13px;
+  text-align: center;
+  font-size: 8px;
+  font-weight: 800;
+  letter-spacing: 0.22em;
+  color: #9feaff;
+  text-shadow: 0 0 4px #000;
+}
+.gmap-caption {
+  position: absolute;
+  left: 50%;
+  top: 162px;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 3px 10px;
+  border-radius: 3px;
+  background: rgba(2, 8, 18, 0.9);
+  white-space: nowrap;
+  opacity: 0;
+  transition: opacity 0.25s ease;
+}
+.gmap-route {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: #dff3ff;
+}
+.gmap-route b { color: var(--sw-gold); font-weight: 700; }
+.gmap-hint {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 11px;
+  text-align: center;
+  font-size: 8px;
+  font-weight: 800;
+  letter-spacing: 0.16em;
+  color: #dff3ff;
+  text-shadow: 0 0 4px #000;
+  animation: gmapHint 1.6s ease-in-out infinite;
+}
+.gmap-hint kbd { padding: 0 3px; font-size: 7px; }
+.gmap-pip {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+.gmap-pip.from { background: var(--sw-green); box-shadow: 0 0 6px var(--sw-green); }
+.gmap-pip.to { background: var(--sw-red); box-shadow: 0 0 6px var(--sw-red); }
+#hud.gmap-on .gmap-mini { opacity: 1; transform: none; }
+#hud.gmap-on .gmap-caption { opacity: 1; }
+#hud.gmap-on .hud-radar-wrap #radar-canvas { opacity: 0; }
+#hud.gmap-expanded .gmap-mini { opacity: 0; transform: scale(1.15); }
+#hud.gmap-expanded .gmap-caption { opacity: 0; }
+
+.gmap-dim {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  background: rgba(0, 4, 10, 0.42);
+  opacity: 0;
+  transition: opacity 0.3s ease;
+}
+.gmap-holo {
+  position: absolute;
+  z-index: 21;
+  left: 50%;
+  bottom: 4.5%;
+  width: min(900px, 66vw);
+  transform: translateX(-50%) scale(0.18);
+  transform-origin: 50% 100%;
+  opacity: 0;
+  transition: opacity 0.28s ease, transform 0.38s cubic-bezier(0.2, 0.85, 0.25, 1);
+}
+#hud.gmap-expanded .gmap-dim { opacity: 1; }
+#hud.gmap-expanded .gmap-holo {
+  opacity: 1;
+  transform: translateX(-50%) scale(1);
+}
+.gmap-holo-title {
+  margin-bottom: 10px;
+  text-align: center;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.24em;
+  color: #9feaff;
+  text-shadow: 0 0 6px #000;
+}
+.gmap-holo-frame {
+  position: relative;
+  aspect-ratio: 900 / 430;
+  overflow: hidden;
+  border-radius: 4px;
+  background: radial-gradient(ellipse 60% 62% at 50% 50%, rgba(2, 6, 14, 0.92) 50%, rgba(2, 6, 14, 0.62) 100%);
+}
+.gmap-galaxy {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 50% 49%;
+  opacity: 0.95;
+  user-select: none;
+}
+.gmap-holo .gmap-galaxy {
+  -webkit-mask-image: radial-gradient(ellipse 50% 50% at 50% 50%, #000 62%, transparent 100%);
+  mask-image: radial-gradient(ellipse 50% 50% at 50% 50%, #000 62%, transparent 100%);
+}
+.gmap-corner {
+  position: absolute;
+  width: 22px;
+  height: 22px;
+  border: 0 solid rgba(62, 230, 255, 0.7);
+}
+.gmap-corner.tl { left: 0; top: 0; border-width: 2px 0 0 2px; }
+.gmap-corner.tr { right: 0; top: 0; border-width: 2px 2px 0 0; }
+.gmap-corner.bl { left: 0; bottom: 0; border-width: 0 0 2px 2px; }
+.gmap-corner.br { right: 0; bottom: 0; border-width: 0 2px 2px 0; }
+.gmap-dot {
+  position: absolute;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  background: rgba(176, 204, 232, 0.6);
+}
+.gmap-dot.seen { background: var(--sw-cyan); box-shadow: 0 0 6px rgba(62, 230, 255, 0.8); }
+.gmap-dot.from { background: var(--sw-green); box-shadow: 0 0 10px var(--sw-green); }
+.gmap-dot.to { background: var(--sw-red); box-shadow: 0 0 10px var(--sw-red); animation: gmapPulse 1.2s ease-out infinite; }
+.gmap-trail {
+  position: absolute;
+  height: 0;
+  border-top: 1px dashed rgba(62, 230, 255, 0.55);
+  transform-origin: 0 0;
+}
+.gmap-jump {
+  position: absolute;
+  height: 2px;
+  margin-top: -1px;
+  transform-origin: 0 50%;
+  background: repeating-linear-gradient(90deg, var(--sw-gold) 0 9px, rgba(255, 232, 31, 0) 9px 14px);
+  box-shadow: 0 0 8px rgba(255, 232, 31, 0.8);
+  animation: gmapFlash 0.9s ease-in-out infinite, gmapDash 0.7s linear infinite;
+}
+.gmap-label {
+  position: absolute;
+  transform: translate(9px, -50%);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  white-space: nowrap;
+  color: rgba(196, 218, 238, 0.8);
+  text-shadow: 0 0 3px #000, 0 0 6px #000;
+}
+.gmap-label.left { transform: translate(calc(-100% - 9px), -50%); }
+.gmap-label.above { transform: translate(-50%, calc(-100% - 7px)); }
+.gmap-label.below { transform: translate(-50%, 7px); }
+.gmap-label.seen { color: #a6ecff; }
+.gmap-label.from { color: #7dffa0; font-weight: 800; font-size: 11px; }
+.gmap-label.to { color: #ff9a9a; font-weight: 800; font-size: 11px; }
+@keyframes gmapFlash { 0%, 100% { opacity: 1; } 50% { opacity: 0.2; } }
+@keyframes gmapDash { from { background-position: 0 0; } to { background-position: 28px 0; } }
+@keyframes gmapPulse { 0% { box-shadow: 0 0 0 0 rgba(255, 59, 59, 0.75); } 100% { box-shadow: 0 0 0 14px rgba(255, 59, 59, 0); } }
+@keyframes gmapHint { 0%, 100% { opacity: 1; } 50% { opacity: 0.45; } }
+@media (prefers-reduced-motion: reduce) {
+  .gmap-jump, .gmap-dot.to, .gmap-hint { animation: none; }
+  .gmap-mini, .gmap-caption, .gmap-dim, .gmap-holo { transition: none; }
 }
 
 /* Overlays */
@@ -777,6 +1058,51 @@ body {
 .vc-badge.cyan { background: var(--sw-cyan); }
 .vc-badge.red { background: #ff5b5b; }
 .vc-badge.gold { background: var(--sw-gold); }
+.vc-badge.green { background: var(--sw-green); }
+
+/* Card 4: evasive manoeuvres, a full-width strip under the three cards */
+.vc-card.evasive-card {
+  grid-column: 1 / -1;
+  border-color: rgba(68, 255, 119, 0.28);
+  gap: 9px;
+}
+.vc-header-note {
+  margin-left: auto;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: #8fb3d1;
+}
+.vc-evasive-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 8px;
+}
+.vc-evasive {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  column-gap: 7px;
+  row-gap: 1px;
+  align-items: center;
+  text-align: left;
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid rgba(68, 255, 119, 0.16);
+  border-radius: 6px;
+  padding: 6px 7px;
+}
+.vc-evasive kbd {
+  grid-row: 1 / span 2;
+}
+.vc-evasive strong {
+  font-size: 10px;
+  letter-spacing: 0.1em;
+  color: #eaffef;
+}
+.vc-evasive span {
+  font-size: 10px;
+  line-height: 1.3;
+  color: #a9c4dc;
+}
 
 .vc-diagram-row {
   display: grid;
@@ -967,6 +1293,12 @@ kbd.sky {
   .visual-controls-grid {
     grid-template-columns: 1fr;
   }
+  .vc-evasive-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .vc-header-note {
+    display: none;
+  }
 }
 
 kbd {
@@ -1144,6 +1476,21 @@ kbd {
   text-shadow: 0 0 10px rgba(255, 122, 26, 0.7);
 }
 
+/* Game over: three buttons (CONTINUE (2 LEFT), NEW MISSION, MAIN MENU) on one row, each on one line */
+#gameover-screen .menu-card.compact {
+  width: min(720px, 94vw);
+}
+
+#gameover-screen .menu-actions {
+  flex-wrap: wrap;
+}
+
+#gameover-screen .menu-actions button {
+  white-space: nowrap;
+  padding-left: 24px;
+  padding-right: 24px;
+}
+
 .gameover-note {
   font-size: 12px;
   letter-spacing: 0.1em;
@@ -1171,6 +1518,30 @@ kbd {
 .menu-about:hover {
   opacity: 1;
   text-decoration: underline;
+}
+
+/* Laptop-height screens: tighten the launch board so LAUNCH X-WING shows without scrolling */
+@media (max-height: 900px) and (min-width: 881px) {
+  .menu-card.welcome-board { padding: 14px 22px; }
+  .welcome-board .starwars-title { font-size: 40px; }
+  .welcome-board .starwars-subtitle { margin-bottom: 2px; }
+  .welcome-board .game-subtitle { margin: 2px 0 6px; }
+  .welcome-board .briefing-text.compact-brief { margin-bottom: 10px; }
+  .welcome-board .visual-controls-grid { gap: 10px; margin-bottom: 12px; }
+  .welcome-board .vc-card { padding: 10px 12px; gap: 8px; }
+  .welcome-board .difficulty-select { margin-bottom: 10px; }
+  .welcome-board .difficulty-blurb { margin-top: 5px; }
+  .welcome-board .menu-about { margin-top: 8px; }
+}
+@media (max-height: 800px) and (min-width: 881px) {
+  .welcome-board .starwars-subtitle,
+  .welcome-board .briefing-text.compact-brief { display: none; }
+  .welcome-board .starwars-title { font-size: 34px; }
+  .welcome-board .visual-controls-grid { gap: 8px; margin-bottom: 10px; }
+  .welcome-board .vc-card { padding: 8px 11px; gap: 7px; }
+  .welcome-board .vc-evasive { padding: 4px 6px; }
+  .welcome-board .diff-opt { padding: 6px; }
+  .welcome-board .menu-about { margin-top: 6px; }
 }
 
 .stats-summary {
@@ -1206,6 +1577,9 @@ kbd {
   .hud-vitals,
   .hud-weapons {
     width: 240px;
+  }
+  .mv-chip small {
+    display: none;
   }
   .controls-grid {
     grid-template-columns: 1fr;

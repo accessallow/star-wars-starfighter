@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { MANEUVERS } from './maneuvers.js';
 
 /**
  * Manages the Rebel Alliance HUD:
@@ -39,6 +40,8 @@ export class HudManager {
     this.torpedoPipsEl = document.getElementById('torpedo-pips');
     this.jediPipsEl = document.getElementById('jedi-pips');
     this.jediKeyHintEl = document.getElementById('jedi-key-hint');
+    this.mvChipsEl = document.getElementById('mv-chips');
+    this._mvChips = null; // [{ el, fill, id, def, key }] built on first update
     this.torpedoLockBox = document.getElementById('torpedo-lock-box');
     this.torpedoLockText = document.getElementById('torpedo-lock-text');
     this.missileWarningEl = document.getElementById('missile-warning');
@@ -63,12 +66,24 @@ export class HudManager {
     if (this.coordCanvas) {
       this.coordCanvas.style.display = 'none';
       const parent = this.coordCanvas.parentNode;
+      // Each tape is a small DOM stack (see _renderCoordinateTapes): a clip box holding a long pre-drawn ruler
+      // that slides by CSS transform, a static frame canvas (rail, pointer, readout box) and a text readout.
       this._coordStrips = ['left', 'right', 'bottom', 'top'].map((side) => {
-        const c = document.createElement('canvas');
-        c.className = 'coord-strip';
-        c.style.cssText = 'position:fixed;left:0;top:0;pointer-events:none;z-index:9;';
-        parent.insertBefore(c, this.coordCanvas);
-        return { side, canvas: c, ctx: c.getContext('2d'), x: 0, y: 0, w: 0, h: 0, value: NaN, layoutKey: '' };
+        const root = document.createElement('div');
+        root.className = 'coord-strip';
+        root.style.cssText = 'position:fixed;left:0;top:0;pointer-events:none;z-index:9;contain:layout style size;';
+        const clip = document.createElement('div');
+        clip.style.cssText = 'position:absolute;overflow:hidden;';
+        const ruler = document.createElement('canvas');
+        ruler.style.cssText = 'position:absolute;left:0;top:0;will-change:transform;';
+        clip.appendChild(ruler);
+        const frame = document.createElement('canvas');
+        frame.style.cssText = 'position:absolute;left:0;top:0;';
+        const readout = document.createElement('div');
+        readout.style.cssText = 'position:absolute;text-align:center;white-space:pre;font:700 10px Consolas, monospace;contain:strict;';
+        root.append(clip, frame, readout);
+        parent.insertBefore(root, this.coordCanvas);
+        return { side, root, clip, ruler, rctx: ruler.getContext('2d'), frame, readout, text: '', base: NaN, offset: NaN, layoutKey: '' };
       });
     }
     this.coordCtx = null;
@@ -301,6 +316,7 @@ export class HudManager {
     // Torpedo & Jedi Blast Wave pips (dirty-checked)
     this._renderTorpedoPips(state.torpedoes, state.maxTorpedoes);
     this._renderJediPips(state.jediBlasts || 0, state.maxJediBlasts || 3, Boolean(state.jediBlastTestMode));
+    if (state.maneuvers) this._renderManeuvers(state.maneuvers, state.boostEnergy);
 
     // Torpedo & auto-target lock indicator (hide while target is experiencing electrical malfunction)
     const activeTarget = state.lockedTarget && !state.lockedTarget.empTriggered ? state.lockedTarget : null;
@@ -335,9 +351,9 @@ export class HudManager {
     // Target brackets + offscreen arrows + lead prediction pip
     this._renderTargetIndicators(state.enemies, state.lockedTarget, state.leadWorldPos, state.camera, state.friendlies || []);
 
-    // Tactical Radar (throttled on low-end tiers)
+    // Tactical Radar (throttled on low-end tiers; skipped while the galaxy map covers it during a jump)
     this._radarAccum += dt;
-    if (this._radarAccum >= this._radarInterval) {
+    if (this._radarAccum >= this._radarInterval && !state.galaxyMapActive) {
       this._radarAccum = 0;
       this._renderRadar(state.playerMesh, state.enemies, state.powerups, state.jediBlastWaves || [], state.friendlies || []);
     }
@@ -361,6 +377,58 @@ export class HudManager {
     const children = this.torpedoPipsEl.children;
     for (let i = 0; i < max; i++) {
       children[i].classList.toggle('empty', i >= count);
+    }
+  }
+
+  /**
+   * One chip per evasive manoeuvre plus the flare rack. Each chip is ready (green), cooling down (grey, with
+   * a bar refilling along its bottom edge), short of boost (orange), running (gold) or just refused (red).
+   * Only chips whose state or (16-step) cooldown bar changed are touched, and nothing is allocated otherwise.
+   */
+  _renderManeuvers(mv, boostEnergy) {
+    if (!this.mvChipsEl) return;
+    if (!this._mvChips) {
+      this._mvChips = [];
+      const defs = [...MANEUVERS, { id: 'flare', key: 'H', label: 'FLARE' }];
+      for (const def of defs) {
+        const el = document.createElement('div');
+        el.className = 'mv-chip';
+        el.innerHTML = `<b>${def.key}</b><small>${def.label}</small><i></i>`;
+        el.title = def.id === 'flare' ? 'H: decoy flares' : `${def.key}: ${def.label}${def.hold ? ' (hold)' : ''}`;
+        this.mvChipsEl.appendChild(el);
+        this._mvChips.push({ el, fill: el.querySelector('i'), label: el.querySelector('small'), def, state: '', fillNow: -1, flares: -1 });
+      }
+    }
+    const denied = mv.denied ? mv.denied.id : null;
+    const chips = this._mvChips;
+    for (let k = 0; k < chips.length; k++) {
+      const chip = chips[k];
+      const def = chip.def;
+      let state;
+      let fill = 0;
+      if (def.id === 'flare') {
+        if (chip.flares !== mv.flares) {
+          chip.flares = mv.flares;
+          chip.label.textContent = `FLARE ${mv.flares}`;
+        }
+        state = denied === 'flare' ? 'denied' : mv.flares <= 0 ? 'empty' : mv.flareCooldown > 0 ? 'cool' : 'ready';
+      } else {
+        const cd = mv.cooldown[def.id];
+        if (mv.active && mv.active.def === def) state = 'active';
+        else if (denied === def.id) state = 'denied';
+        else if (cd > 0) {
+          state = 'cool';
+          fill = Math.round((1 - cd / (def.cooldown * mv.game.diff.maneuverCooldown)) * 16) / 16;
+        } else state = boostEnergy < def.boost ? 'low' : 'ready';
+      }
+      if (chip.state !== state) {
+        chip.state = state;
+        chip.el.className = state === 'ready' ? 'mv-chip' : `mv-chip ${state}`;
+      }
+      if (chip.fillNow !== fill) {
+        chip.fillNow = fill;
+        chip.fill.style.transform = `scaleX(${fill})`;
+      }
     }
   }
 
@@ -412,7 +480,7 @@ export class HudManager {
     meta.className = 'target-meta';
     bracket.appendChild(meta);
     this.targetIndicatorsEl.appendChild(bracket);
-    const item = { el: bracket, hpFill, meta, prevLocked: null, prevBoss: null, prevHp: -1, prevText: '' };
+    const item = { el: bracket, hpFill, meta, shown: null, tx: NaN, ty: NaN, prevLocked: null, prevBoss: null, prevFriendly: null, prevHp: -1, prevDist: -1, prevLabel: '' };
     this._bracketPool.push(item);
     return item;
   }
@@ -449,13 +517,17 @@ export class HudManager {
             this._leadPipEl.style.top = '0';
             this.targetIndicatorsEl.appendChild(this._leadPipEl);
           }
-          this._leadPipEl.style.display = '';
+          if (this._leadPipHidden !== false) {
+            this._leadPipHidden = false;
+            this._leadPipEl.style.display = '';
+          }
           this._leadPipEl.style.transform = `translate3d(${lx.toFixed(1)}px, ${ly.toFixed(1)}px, 0) translate(-50%, -50%)`;
           showLead = true;
         }
       }
     }
-    if (!showLead && this._leadPipEl) {
+    if (!showLead && this._leadPipEl && !this._leadPipHidden) {
+      this._leadPipHidden = true;
       this._leadPipEl.style.display = 'none';
     }
 
@@ -463,8 +535,11 @@ export class HudManager {
     let aUsed = 0;
 
     // Friendly ships (objective waves) get green brackets and arrows, drawn through the same pools
+    // (Per-frame work here only touches the DOM for values that changed: positions are compared at the
+    // 0.1 px they are written with, and the label/range text only when the label or whole metres change.)
     const all = friendlies.length ? enemies.concat(friendlies) : enemies;
-    for (const enemy of all) {
+    for (let n = 0; n < all.length; n++) {
+      const enemy = all[n];
       if (enemy.empTriggered) continue;
       const friendly = enemy.kind === 'transport' || enemy.kind === 'cruiser';
       this._projVec.copy(enemy.mesh.position);
@@ -484,8 +559,17 @@ export class HudManager {
 
       if (inScreen) {
         const item = this._getBracketNode(bUsed++);
-        item.el.style.display = '';
-        item.el.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -50%)`;
+        if (!item.shown) {
+          item.shown = true;
+          item.el.style.display = '';
+        }
+        const tx = Math.round(sx * 10);
+        const ty = Math.round(sy * 10);
+        if (item.tx !== tx || item.ty !== ty) {
+          item.tx = tx;
+          item.ty = ty;
+          item.el.style.transform = `translate3d(${tx / 10}px, ${ty / 10}px, 0) translate(-50%, -50%)`;
+        }
         const isLocked = lockedTarget === enemy;
         if (item.prevLocked !== isLocked) {
           item.prevLocked = isLocked;
@@ -505,10 +589,10 @@ export class HudManager {
           item.prevHp = hpPct;
           item.hpFill.style.width = `${hpPct}%`;
         }
-        const txt = `${enemy.label} • ${dist}M`;
-        if (item.prevText !== txt) {
-          item.prevText = txt;
-          item.meta.textContent = txt;
+        if (item.prevDist !== dist || item.prevLabel !== enemy.label) {
+          item.prevDist = dist;
+          item.prevLabel = enemy.label;
+          item.meta.textContent = `${enemy.label} • ${dist}M`;
         }
       } else {
         const cx = w / 2;
@@ -521,22 +605,39 @@ export class HudManager {
         const edgeY = cy + Math.sin(angle) * (cy - pad);
 
         const arrow = this._getArrowNode(aUsed++);
-        arrow.style.display = '';
+        if (!arrow._shown) {
+          arrow._shown = true;
+          arrow.style.display = '';
+        }
         if (arrow._friendly !== friendly) {
           arrow._friendly = friendly;
           arrow.classList.toggle('friendly', friendly);
         }
-        const ax = Math.max(pad, Math.min(w - pad, edgeX)) - 8;
-        const ay = Math.max(pad, Math.min(h - pad, edgeY)) - 7;
-        arrow.style.transform = `translate3d(${ax.toFixed(1)}px, ${ay.toFixed(1)}px, 0) rotate(${(angle + Math.PI / 2).toFixed(3)}rad)`;
+        const ax = Math.round((Math.max(pad, Math.min(w - pad, edgeX)) - 8) * 10);
+        const ay = Math.round((Math.max(pad, Math.min(h - pad, edgeY)) - 7) * 10);
+        const rot = Math.round((angle + Math.PI / 2) * 1000);
+        if (arrow._ax !== ax || arrow._ay !== ay || arrow._rot !== rot) {
+          arrow._ax = ax;
+          arrow._ay = ay;
+          arrow._rot = rot;
+          arrow.style.transform = `translate3d(${ax / 10}px, ${ay / 10}px, 0) rotate(${rot / 1000}rad)`;
+        }
       }
     }
 
     for (let i = bUsed; i < this._bracketPool.length; i++) {
-      this._bracketPool[i].el.style.display = 'none';
+      const item = this._bracketPool[i];
+      if (item.shown !== false) {
+        item.shown = false;
+        item.el.style.display = 'none';
+      }
     }
     for (let i = aUsed; i < this._arrowPool.length; i++) {
-      this._arrowPool[i].style.display = 'none';
+      const arrow = this._arrowPool[i];
+      if (arrow._shown !== false) {
+        arrow._shown = false;
+        arrow.style.display = 'none';
+      }
     }
   }
 
@@ -678,171 +779,222 @@ export class HudManager {
     ctx.fill();
   }
 
+  /**
+   * The X / Y / Z position tapes (left, right, bottom) and the heading tape (top).
+   *
+   * Redrawing four 2D canvases every frame cost ~0.4-0.6 ms of main-thread time in flight (2D canvas calls are
+   * several times slower while the GPU is busy with the 3D scene). Now each tape's ticks and labels are drawn
+   * once onto a long "ruler" canvas covering a window of values around the current one, and each frame only
+   * moves it with a CSS transform (a compositor-only change, no repaint). The rail, pointer and readout box are
+   * drawn once per layout; the live number is a text node updated when its string changes. A ruler is redrawn
+   * only when the value nears the end of its window (or the window is resized).
+   */
   _renderCoordinateTapes(playerMesh, yawRad) {
     if (!this._coordStrips) return;
     const w = window.innerWidth;
     const h = window.innerHeight;
     const dpr = Math.min(window.devicePixelRatio || 1, this._maxDpr);
     const pos = playerMesh.position;
-    const headingDeg = ((-yawRad * 180) / Math.PI % 360 + 360) % 360;
-    const vSpan = Math.min(340, h * 0.44);
-    const hSpan = Math.min(440, w * 0.42);
-    const pxPerUnit = 2.8;
+    // continuous (unwrapped) heading so crossing north does not force a ruler redraw; labels wrap themselves
+    const headingCont = (-yawRad * 180) / Math.PI;
+    const headingDeg = ((headingCont % 360) + 360) % 360;
     const layoutKey = `${w}x${h}@${dpr}`;
 
     for (const strip of this._coordStrips) {
-      let value;
-      if (strip.side === 'left') value = pos.x;
-      else if (strip.side === 'right') value = pos.y;
-      else if (strip.side === 'bottom') value = pos.z;
-      else value = headingDeg;
+      const side = strip.side;
+      const value = side === 'left' ? pos.x : side === 'right' ? pos.y : side === 'bottom' ? pos.z : headingCont;
+      if (strip.layoutKey !== layoutKey) this._layoutCoordStrip(strip, w, h, dpr, layoutKey);
+      const g = strip.geom;
+      if (!(Math.abs(value - strip.base) <= g.rebaseLimit)) this._drawCoordRuler(strip, value, dpr);
 
-      const relayout = strip.layoutKey !== layoutKey;
-      if (!relayout && Math.abs(value - strip.value) < 0.02) continue;
-      strip.value = value;
-
-      if (relayout) {
-        strip.layoutKey = layoutKey;
-        if (strip.side === 'left' || strip.side === 'right') {
-          strip.w = 92;
-          strip.h = vSpan + 28;
-          strip.x = strip.side === 'left' ? 0 : w - 92;
-          strip.y = h * 0.5 - vSpan * 0.5 - 14;
-        } else {
-          strip.w = hSpan + 48;
-          strip.h = strip.side === 'bottom' ? 42 : 40;
-          strip.x = w * 0.5 - hSpan * 0.5 - 24;
-          strip.y = strip.side === 'bottom' ? h - 42 : 0;
-        }
-        strip.canvas.width = Math.ceil(strip.w * dpr);
-        strip.canvas.height = Math.ceil(strip.h * dpr);
-        strip.canvas.style.width = `${strip.w}px`;
-        strip.canvas.style.height = `${strip.h}px`;
-        strip.canvas.style.transform = `translate(${strip.x}px, ${strip.y}px)`;
+      // slide the ruler so `value` sits under the centre pointer (snapped to device pixels to stay crisp)
+      const off = Math.round((value - strip.base) * g.ppu * dpr) / dpr;
+      if (off !== strip.offset) {
+        strip.offset = off;
+        strip.ruler.style.transform = g.vertical ? `translate3d(0,${g.rulerShift + off}px,0)` : `translate3d(${g.rulerShift - off}px,0,0)`;
       }
 
-      // Draw in full-viewport coordinates, offset into this strip
-      const ctx = strip.ctx;
-      ctx.setTransform(dpr, 0, 0, dpr, -strip.x * dpr, -strip.y * dpr);
-      ctx.clearRect(strip.x, strip.y, strip.w, strip.h);
-
-      if (strip.side === 'left') {
-        this._drawVerticalCoordTape(ctx, { side: 'left', xEdge: 0, cy: h * 0.5, span: vSpan, value, pxPerUnit, label: 'X', accent: '#3ee6ff' });
-      } else if (strip.side === 'right') {
-        this._drawVerticalCoordTape(ctx, { side: 'right', xEdge: w, cy: h * 0.5, span: vSpan, value, pxPerUnit, label: 'Y', accent: '#ffaa2b' });
-      } else if (strip.side === 'bottom') {
-        this._drawHorizontalCoordTape(ctx, { side: 'bottom', yEdge: h, cx: w * 0.5, span: hSpan, value, pxPerUnit, label: 'Z', accent: '#44ff77' });
-      } else {
-        this._drawHeadingTape(ctx, { cx: w * 0.5, span: hSpan, headingDeg: value });
+      let text;
+      if (side === 'top') text = `HDG ${headingDeg.toFixed(1).padStart(5, '0')}°`;
+      else {
+        const label = side === 'left' ? 'X' : side === 'right' ? 'Y' : 'Z';
+        text = `${label}${side === 'bottom' ? ' ' : ''}${value >= 0 ? '+' : ''}${value.toFixed(1)}`;
+      }
+      if (text !== strip.text) {
+        strip.text = text;
+        strip.readout.textContent = text;
       }
     }
   }
 
-  _drawVerticalCoordTape(ctx, { side, xEdge, cy, span, value, pxPerUnit, label, accent }) {
-    const half = span * 0.5;
-    const isLeft = side === 'left';
-    const dir = isLeft ? 1 : -1;
+  /** Places one tape for the current window size and draws its static frame (rail, pointer, readout box). */
+  _layoutCoordStrip(strip, w, h, dpr, layoutKey) {
+    strip.layoutKey = layoutKey;
+    strip.base = NaN;
+    strip.offset = NaN;
+    const side = strip.side;
+    const vSpan = Math.min(340, h * 0.44);
+    const hSpan = Math.min(440, w * 0.42);
+    const vertical = side === 'left' || side === 'right';
+    const g = { vertical, side };
+    if (vertical) {
+      Object.assign(g, { w: 92, h: vSpan + 28, x: side === 'left' ? 0 : w - 92, y: h * 0.5 - vSpan * 0.5 - 14, span: vSpan, ppu: 2.8, range: 220 });
+      g.clip = { x: side === 'left' ? 0 : 26, y: 14, w: 66, h: vSpan };
+      g.accent = side === 'left' ? '#3ee6ff' : '#ffaa2b';
+    } else {
+      const top = side === 'top';
+      Object.assign(g, { w: hSpan + 48, h: top ? 40 : 42, x: w * 0.5 - hSpan * 0.5 - 24, y: top ? 0 : h - 42, span: hSpan });
+      g.clip = top ? { x: 24, y: 0, w: hSpan, h: 34 } : { x: 24, y: 6, w: hSpan, h: 36 };
+      g.ppu = top ? 5 : 2.8;
+      g.range = top ? 150 : 220;
+      g.accent = top ? '#ffe81f' : '#44ff77';
+    }
+    // redraw the ruler before the visible span runs off either end of its pre-drawn window
+    g.rebaseLimit = g.range - (g.span * 0.5) / g.ppu - 4;
+    g.rulerLen = g.span + 2 * g.range * g.ppu; // along the tape
+    g.rulerShift = -(g.rulerLen - g.span) * 0.5; // places the ruler's centre (the base value) at the pointer
+    strip.geom = g;
 
-    ctx.save();
-    ctx.beginPath();
-    ctx.rect(isLeft ? 0 : xEdge - 66, cy - half, 66, span);
-    ctx.clip();
+    const root = strip.root;
+    root.style.width = `${g.w}px`;
+    root.style.height = `${g.h}px`;
+    root.style.transform = `translate(${g.x}px, ${g.y}px)`;
+    Object.assign(strip.clip.style, { left: `${g.clip.x}px`, top: `${g.clip.y}px`, width: `${g.clip.w}px`, height: `${g.clip.h}px` });
 
-    // Subtle edge rail line
-    ctx.strokeStyle = 'rgba(62, 230, 255, 0.35)';
+    const rw = vertical ? g.clip.w : g.rulerLen;
+    const rh = vertical ? g.rulerLen : g.clip.h;
+    strip.ruler.width = Math.ceil(rw * dpr);
+    strip.ruler.height = Math.ceil(rh * dpr);
+    strip.ruler.style.width = `${rw}px`;
+    strip.ruler.style.height = `${rh}px`;
+
+    // Static frame, drawn in the strip's own coordinates (same geometry as the old full-viewport drawing)
+    const f = strip.frame;
+    f.width = Math.ceil(g.w * dpr);
+    f.height = Math.ceil(g.h * dpr);
+    f.style.width = `${g.w}px`;
+    f.style.height = `${g.h}px`;
+    const ctx = f.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, g.w, g.h);
+    let box;
+    if (vertical) {
+      const isLeft = side === 'left';
+      const xEdge = isLeft ? 0 : g.w; // the screen edge, in strip coordinates
+      const dir = isLeft ? 1 : -1;
+      const cy = g.h * 0.5;
+      ctx.strokeStyle = 'rgba(62, 230, 255, 0.35)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(xEdge + dir * 2, g.clip.y);
+      ctx.lineTo(xEdge + dir * 2, g.clip.y + g.clip.h);
+      ctx.stroke();
+      ctx.fillStyle = g.accent;
+      ctx.beginPath();
+      ctx.moveTo(xEdge + dir * 13, cy);
+      ctx.lineTo(xEdge + dir * 18, cy - 4);
+      ctx.lineTo(xEdge + dir * 18, cy + 4);
+      ctx.closePath();
+      ctx.fill();
+      box = { x: isLeft ? 19 : xEdge - 58 - 19, y: cy - 9, w: 58, h: 18 };
+    } else if (side === 'bottom') {
+      const yEdge = g.h;
+      ctx.strokeStyle = 'rgba(68, 255, 119, 0.35)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(g.clip.x, yEdge - 2);
+      ctx.lineTo(g.clip.x + g.clip.w, yEdge - 2);
+      ctx.stroke();
+      box = { x: g.w * 0.5 - 37, y: yEdge - 18 - 4, w: 74, h: 18 };
+    } else {
+      ctx.strokeStyle = 'rgba(255, 232, 31, 0.35)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(g.clip.x, 2);
+      ctx.lineTo(g.clip.x + g.clip.w, 2);
+      ctx.stroke();
+      box = { x: g.w * 0.5 - 39, y: 4, w: 78, h: 18 };
+    }
+    ctx.fillStyle = 'rgba(4, 14, 28, 0.92)';
+    ctx.strokeStyle = g.accent;
     ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.moveTo(xEdge + dir * 2, cy - half);
-    ctx.lineTo(xEdge + dir * 2, cy + half);
-    ctx.stroke();
+    ctx.fillRect(box.x, box.y, box.w, box.h);
+    ctx.strokeRect(box.x, box.y, box.w, box.h);
+    Object.assign(strip.readout.style, {
+      left: `${box.x}px`,
+      top: `${box.y}px`,
+      width: `${box.w}px`,
+      height: `${box.h}px`,
+      lineHeight: `${box.h + 1}px`,
+      color: side === 'top' ? '#ffe81f' : '#ffffff'
+    });
+    strip.text = '';
+  }
 
+  /** Draws a tape's ticks and labels for values base +- range onto its ruler canvas. */
+  _drawCoordRuler(strip, value, dpr) {
+    const g = strip.geom;
+    // snap the window's centre to the tick step so redraws never shift the tick pattern
+    const step = g.side === 'top' ? 2.5 : 5;
+    const base = Math.round(value / step) * step;
+    strip.base = base;
+    strip.offset = NaN;
+    const ctx = strip.rctx;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const len = g.rulerLen;
+    const half = len * 0.5;
+    if (g.vertical) {
+      ctx.clearRect(0, 0, g.clip.w, len);
+      const isLeft = g.side === 'left';
+      this._drawVerticalTicks(ctx, isLeft ? 0 : g.clip.w, isLeft ? 1 : -1, half, half, base, g.ppu, g.accent, isLeft);
+    } else if (g.side === 'bottom') {
+      ctx.clearRect(0, 0, len, g.clip.h);
+      this._drawHorizontalTicks(ctx, g.clip.h, half, half, base, g.ppu, g.accent);
+    } else {
+      ctx.clearRect(0, 0, len, g.clip.h);
+      this._drawHeadingTicks(ctx, half, half, base, g.ppu);
+    }
+  }
+
+  _drawVerticalTicks(ctx, xEdge, dir, cy, half, value, pxPerUnit, accent, isLeft) {
     const step = 5;
     const minVal = Math.floor((value - half / pxPerUnit) / step) * step;
     const maxVal = Math.ceil((value + half / pxPerUnit) / step) * step;
-
     ctx.font = '600 10px Consolas, monospace';
     ctx.textBaseline = 'middle';
     ctx.textAlign = isLeft ? 'left' : 'right';
-
-    // Batch all minor ticks into one path and all major ticks into another (2 strokes instead of ~70)
+    // all minor ticks in one path, all major ticks in another
     ctx.strokeStyle = 'rgba(180, 225, 255, 0.45)';
     ctx.lineWidth = 1;
     ctx.beginPath();
     for (let v = minVal; v <= maxVal; v += step) {
       if (Math.abs(v % 50) < 0.01) continue;
-      const y = cy - (v - value) * pxPerUnit;
+      const y = cy - (v - value) * pxPerUnit; // higher values sit above the centre
       const tickLen = Math.abs(v % 25) < 0.01 ? 9 : 5;
       ctx.moveTo(xEdge, y);
       ctx.lineTo(xEdge + dir * tickLen, y);
     }
     ctx.stroke();
-
     ctx.strokeStyle = accent;
     ctx.lineWidth = 1.5;
     ctx.fillStyle = 'rgba(218, 242, 255, 0.9)';
     ctx.beginPath();
     for (let v = Math.ceil(minVal / 50) * 50; v <= maxVal; v += 50) {
-      // Higher coordinate sits above center
       const y = cy - (v - value) * pxPerUnit;
       ctx.moveTo(xEdge, y);
       ctx.lineTo(xEdge + dir * 14, y);
       ctx.fillText(v > 0 ? `+${v}` : `${v}`, xEdge + dir * 17, y);
     }
     ctx.stroke();
-    ctx.restore();
-
-    // Center pointer & live numeric readout (beside ticks so ticks remain visible)
-    ctx.save();
-    ctx.fillStyle = accent;
-    ctx.beginPath();
-    ctx.moveTo(xEdge + dir * 13, cy);
-    ctx.lineTo(xEdge + dir * 18, cy - 4);
-    ctx.lineTo(xEdge + dir * 18, cy + 4);
-    ctx.closePath();
-    ctx.fill();
-
-    const boxW = 58;
-    const boxH = 18;
-    const boxX = isLeft ? 19 : xEdge - boxW - 19;
-    const boxY = cy - boxH * 0.5;
-    ctx.fillStyle = 'rgba(4, 14, 28, 0.92)';
-    ctx.strokeStyle = accent;
-    ctx.lineWidth = 1;
-    ctx.fillRect(boxX, boxY, boxW, boxH);
-    ctx.strokeRect(boxX, boxY, boxW, boxH);
-
-    ctx.fillStyle = '#ffffff';
-    ctx.font = '700 10px Consolas, monospace';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    const sign = value >= 0 ? '+' : '';
-    ctx.fillText(`${label}${sign}${value.toFixed(1)}`, boxX + boxW * 0.5, cy + 0.5);
-    ctx.restore();
   }
 
-  _drawHorizontalCoordTape(ctx, { yEdge, cx, span, value, pxPerUnit, label, accent }) {
-    const half = span * 0.5;
-
-    ctx.save();
-    ctx.beginPath();
-    ctx.rect(cx - half, yEdge - 36, span, 36);
-    ctx.clip();
-
-    ctx.strokeStyle = 'rgba(68, 255, 119, 0.35)';
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.moveTo(cx - half, yEdge - 2);
-    ctx.lineTo(cx + half, yEdge - 2);
-    ctx.stroke();
-
+  _drawHorizontalTicks(ctx, yEdge, cx, half, value, pxPerUnit, accent) {
     const step = 5;
     const minVal = Math.floor((value - half / pxPerUnit) / step) * step;
     const maxVal = Math.ceil((value + half / pxPerUnit) / step) * step;
-
     ctx.font = '600 10px Consolas, monospace';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'bottom';
-
     ctx.strokeStyle = 'rgba(180, 245, 200, 0.45)';
     ctx.lineWidth = 1;
     ctx.beginPath();
@@ -854,7 +1006,6 @@ export class HudManager {
       ctx.lineTo(x, yEdge - tickLen);
     }
     ctx.stroke();
-
     ctx.strokeStyle = accent;
     ctx.lineWidth = 1.5;
     ctx.fillStyle = 'rgba(220, 255, 232, 0.9)';
@@ -866,59 +1017,21 @@ export class HudManager {
       ctx.fillText(v > 0 ? `+${v}` : `${v}`, x, yEdge - 15);
     }
     ctx.stroke();
-    ctx.restore();
-
-    // Center pointer & exact Z readout
-    ctx.save();
-    const boxW = 74;
-    const boxH = 18;
-    const boxX = cx - boxW * 0.5;
-    const boxY = yEdge - boxH - 4;
-    ctx.fillStyle = 'rgba(4, 14, 28, 0.92)';
-    ctx.strokeStyle = accent;
-    ctx.lineWidth = 1;
-    ctx.fillRect(boxX, boxY, boxW, boxH);
-    ctx.strokeRect(boxX, boxY, boxW, boxH);
-
-    ctx.fillStyle = '#ffffff';
-    ctx.font = '700 10px Consolas, monospace';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    const sign = value >= 0 ? '+' : '';
-    ctx.fillText(`${label} ${sign}${value.toFixed(1)}`, cx, boxY + boxH * 0.5 + 0.5);
-    ctx.restore();
   }
 
-  _drawHeadingTape(ctx, { cx, span, headingDeg }) {
-    const half = span * 0.5;
-    const pxPerDeg = 5.0;
+  _drawHeadingTicks(ctx, cx, half, headingDeg, pxPerDeg) {
     const cardinals = { 0: 'N', 90: 'E', 180: 'S', 270: 'W' };
-
-    ctx.save();
-    ctx.beginPath();
-    ctx.rect(cx - half, 0, span, 34);
-    ctx.clip();
-
-    ctx.strokeStyle = 'rgba(255, 232, 31, 0.35)';
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.moveTo(cx - half, 2);
-    ctx.lineTo(cx + half, 2);
-    ctx.stroke();
-
     const step = 2.5;
     const minDeg = Math.floor((headingDeg - half / pxPerDeg) / step) * step;
     const maxDeg = Math.ceil((headingDeg + half / pxPerDeg) / step) * step;
-
     ctx.font = '600 10px Consolas, monospace';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'top';
-
     ctx.strokeStyle = 'rgba(255, 240, 160, 0.42)';
     ctx.lineWidth = 1;
     ctx.beginPath();
     for (let d = minDeg; d <= maxDeg; d += step) {
-      const wrapped = ((Math.round(d * 10) / 10) % 360 + 360) % 360;
+      const wrapped = (((Math.round(d * 10) / 10) % 360) + 360) % 360;
       if (Math.abs(wrapped % 15) < 0.01) continue;
       const x = cx + (d - headingDeg) * pxPerDeg;
       const tickLen = Math.abs(wrapped % 5) < 0.01 ? 8 : 4;
@@ -926,40 +1039,18 @@ export class HudManager {
       ctx.lineTo(x, tickLen);
     }
     ctx.stroke();
-
     ctx.strokeStyle = '#ffe81f';
     ctx.lineWidth = 1.5;
     ctx.beginPath();
     for (let d = Math.ceil(minDeg / 15) * 15; d <= maxDeg; d += 15) {
       const x = cx + (d - headingDeg) * pxPerDeg;
-      const wrapped = ((Math.round(d * 10) / 10) % 360 + 360) % 360;
+      const wrapped = (((Math.round(d * 10) / 10) % 360) + 360) % 360;
       ctx.moveTo(x, 0);
       ctx.lineTo(x, 12);
       const degInt = Math.round(wrapped) % 360;
-      const lbl = cardinals[degInt] || String(degInt).padStart(3, '0');
       ctx.fillStyle = cardinals[degInt] ? '#ffe81f' : 'rgba(240, 246, 255, 0.9)';
-      ctx.fillText(lbl, x, 14);
+      ctx.fillText(cardinals[degInt] || String(degInt).padStart(3, '0'), x, 14);
     }
     ctx.stroke();
-    ctx.restore();
-
-    // Center lubber & live heading readout
-    ctx.save();
-    const boxW = 78;
-    const boxH = 18;
-    const boxX = cx - boxW * 0.5;
-    const boxY = 4;
-    ctx.fillStyle = 'rgba(4, 14, 28, 0.92)';
-    ctx.strokeStyle = '#ffe81f';
-    ctx.lineWidth = 1;
-    ctx.fillRect(boxX, boxY, boxW, boxH);
-    ctx.strokeRect(boxX, boxY, boxW, boxH);
-
-    ctx.fillStyle = '#ffe81f';
-    ctx.font = '700 10px Consolas, monospace';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(`HDG ${headingDeg.toFixed(1).padStart(5, '0')}°`, cx, boxY + boxH * 0.5 + 0.5);
-    ctx.restore();
   }
 }

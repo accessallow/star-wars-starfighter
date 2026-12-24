@@ -13,6 +13,19 @@ document.getElementById('btn-start').addEventListener('click', () => {
   game.startNewGame();
 });
 
+// The pause screen shows the same controls guide as the launch screen. It is copied from there at start-up
+// (one source of truth in play.html); ids inside the copy, such as the SVG arrow marker, get a suffix so
+// the copy's url(#…) references point at its own definitions and not at the hidden launch screen's.
+const launchGuide = document.querySelector('#start-screen .visual-controls-grid');
+const pauseActions = document.querySelector('#pause-screen .menu-actions');
+if (launchGuide && pauseActions) {
+  let html = launchGuide.outerHTML;
+  for (const el of launchGuide.querySelectorAll('[id]')) {
+    html = html.split(`id="${el.id}"`).join(`id="${el.id}-pause"`).split(`#${el.id})`).join(`#${el.id}-pause)`);
+  }
+  pauseActions.insertAdjacentHTML('beforebegin', html);
+}
+
 document.getElementById('btn-resume').addEventListener('click', () => {
   game.resume();
 });

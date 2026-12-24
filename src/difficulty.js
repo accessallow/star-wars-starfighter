@@ -14,6 +14,9 @@
 // jinkRate       chance per second that a TIE in your crosshairs jinks out of the line of fire
 // friendlyHp     hull of the Rebel ships you protect in objective waves
 // eliteStart     first wave that can field elite (red-trimmed) TIEs
+// maneuverCooldown  multiplier on the evasive manoeuvres' cooldowns (see maneuvers.js)
+// evadeMult      multiplier on how many enemy bolts a manoeuvre turns into near misses
+// flares         decoy flares carried into every wave
 export const DIFFICULTIES = {
   cadet: {
     id: 'cadet',
@@ -42,7 +45,10 @@ export const DIFFICULTIES = {
     tacticInterval: 16,
     jinkRate: 0.12,
     friendlyHp: 1.4,
-    eliteStart: 10
+    eliteStart: 10,
+    maneuverCooldown: 0.8,
+    evadeMult: 1.1,
+    flares: 4
   },
   pilot: {
     id: 'pilot',
@@ -71,7 +77,10 @@ export const DIFFICULTIES = {
     tacticInterval: 12,
     jinkRate: 0.3,
     friendlyHp: 1.15,
-    eliteStart: 8
+    eliteStart: 8,
+    maneuverCooldown: 1,
+    evadeMult: 1,
+    flares: 3
   },
   ace: {
     id: 'ace',
@@ -100,7 +109,10 @@ export const DIFFICULTIES = {
     tacticInterval: 9,
     jinkRate: 0.55,
     friendlyHp: 1.0,
-    eliteStart: 6
+    eliteStart: 6,
+    maneuverCooldown: 1.15,
+    evadeMult: 0.85,
+    flares: 2
   },
   master: {
     id: 'master',
@@ -129,7 +141,10 @@ export const DIFFICULTIES = {
     tacticInterval: 7,
     jinkRate: 0.8,
     friendlyHp: 0.85,
-    eliteStart: 5
+    eliteStart: 5,
+    maneuverCooldown: 1.3,
+    evadeMult: 0.7,
+    flares: 2
   }
 };
 

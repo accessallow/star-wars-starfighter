@@ -768,9 +768,24 @@ function bakeTemplate(src) {
 }
 
 /**
- * Imperial gunboat, the boss of every 5th wave: an armoured wedge about 34 m long with a command tower,
- * two hangar sponsons and a bank of ion engines. Nose toward -Z like the TIEs. Its turrets are separate
- * ships (createGunboatTurret) that the game keeps on GUNBOAT_TURRET_MOUNTS.
+ * Overall size of the gunboat. The parts below are laid out at full size (a 34 m wedge) and the baked
+ * geometry is scaled by this, so the ship is about 24 m long in game. The game scales the hull's hit
+ * radius, contact capsule, hangar bays and turret mounts by the same factor.
+ */
+export const GUNBOAT_SCALE = 0.72;
+const GUNBOAT_TURRET_SCALE = 0.85;
+
+/** Scales a baked template's geometry and muzzle points in place. */
+function scaleTemplate(tpl, s) {
+  for (const part of tpl.parts) part.geometry.scale(s, s, s);
+  for (const m of tpl.muzzles) m.multiplyScalar(s);
+  return tpl;
+}
+
+/**
+ * Imperial gunboat, the boss of every 5th wave: an armoured wedge with a command tower, two hangar
+ * sponsons and a bank of ion engines (see GUNBOAT_SCALE for its size). Nose toward -Z like the TIEs.
+ * Its turrets are separate ships (createGunboatTurret) that the game keeps on GUNBOAT_TURRET_MOUNTS.
  */
 export function createGunboat() {
   if (!_gunboatTemplate) {
@@ -822,7 +837,7 @@ export function createGunboat() {
       glow.position.set(x, y, 16.25);
       root.add(glow);
     }
-    _gunboatTemplate = bakeTemplate(root);
+    _gunboatTemplate = scaleTemplate(bakeTemplate(root), GUNBOAT_SCALE);
   }
   return instantiateTemplate(_gunboatTemplate, { variant: 'gunboat' });
 }
@@ -831,7 +846,10 @@ const REBEL_MAT = {
   hull: new THREE.MeshStandardMaterial({ color: 0xd9d3c7, roughness: 0.55, metalness: 0.25, emissive: 0x23211d, emissiveIntensity: 0.35 }),
   dark: new THREE.MeshStandardMaterial({ color: 0x7c7a74, roughness: 0.6, metalness: 0.35, emissive: 0x14130f, emissiveIntensity: 0.3 }),
   window: new THREE.MeshBasicMaterial({ color: 0xbfe6ff }),
-  engine: new THREE.MeshBasicMaterial({ color: 0x8fd0ff })
+  engine: new THREE.MeshBasicMaterial({ color: 0x8fd0ff }),
+  // the cruiser's faceted hull plating (flat shading keeps the facets crisp) and a darker panel tone
+  plate: new THREE.MeshStandardMaterial({ color: 0xd4cfc4, roughness: 0.5, metalness: 0.3, emissive: 0x23211d, emissiveIntensity: 0.35, flatShading: true }),
+  panel: new THREE.MeshStandardMaterial({ color: 0xa7a296, roughness: 0.6, metalness: 0.3, emissive: 0x1a1915, emissiveIntensity: 0.3, flatShading: true })
 };
 let _transportTemplate = null;
 let _cruiserTemplate = null;
@@ -879,43 +897,87 @@ export function createRebelTransport() {
 }
 
 /**
- * Rebel cruiser for defence missions: a long rounded hull (about 110 m) with a forward command section,
- * a dorsal bridge and a bank of six engines. Nose toward -Z.
+ * Rebel cruiser for defence missions: an angular capital ship about 105 m long. A faceted, flattened
+ * hexagonal hull tapers to the prow; a stepped superstructure carries a T-shaped bridge, two engine
+ * nacelles hang off the flanks, and an engine bank with five thrusters closes the stern. Red Alliance
+ * bands mark the prow flanks and nacelles; lit window rows run along the decks. Nose toward -Z.
+ * (The first version was a stretched sphere, which read as a balloon rather than a warship.)
  */
 export function createRebelCruiser() {
   if (!_cruiserTemplate) {
     const root = new THREE.Group();
-    const body = new THREE.Mesh(new THREE.SphereGeometry(10, 24, 16), REBEL_MAT.hull);
-    body.scale.set(1.25, 0.95, 4.6);
-    root.add(body);
-    const prow = new THREE.Mesh(new THREE.SphereGeometry(8, 20, 14), REBEL_MAT.hull);
-    prow.scale.set(1.6, 0.7, 1.1);
-    prow.position.z = -40;
-    root.add(prow);
-    const bridge = new THREE.Mesh(new THREE.BoxGeometry(5, 4, 8), REBEL_MAT.dark);
-    bridge.position.set(0, 10.5, -8);
-    root.add(bridge);
-    const bridgeWin = new THREE.Mesh(new THREE.BoxGeometry(5.1, 0.8, 0.3), REBEL_MAT.window);
-    bridgeWin.position.set(0, 11.4, -12.1);
-    root.add(bridgeWin);
-    const stripe = new THREE.Mesh(new THREE.BoxGeometry(25.2, 1.4, 30), MAT.rebelRed);
-    stripe.position.set(0, 0, -6);
-    stripe.scale.set(1, 1, 1);
-    root.add(stripe);
-    for (let k = 0; k < 14; k++) {
-      for (const side of [-1, 1]) {
-        const win = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.45, 1.2), REBEL_MAT.window);
-        win.position.set(side * 12.2, 2.5, -30 + k * 4.2);
-        root.add(win);
+    const add = (geo, mat, x, y, z, setup) => {
+      const m = new THREE.Mesh(geo, mat);
+      m.position.set(x, y, z);
+      if (setup) setup(m);
+      root.add(m);
+      return m;
+    };
+    // Main hull: six-sided prism, narrow at the prow, flattened so its dorsal and ventral ridges show.
+    // HULL_R(z) is the prism's radius along its length; the flank (the vertical side face) sits at
+    // x = 0.866 * r * 1.25 and spans y = +-0.3 * r.
+    const Z0 = -50, LEN = 88, R0 = 3.2, R1 = 14;
+    const hullR = (z) => R0 + ((z - Z0) / LEN) * (R1 - R0);
+    const flankX = (z) => 0.866 * hullR(z) * 1.25;
+    const flankYaw = Math.atan((0.866 * 1.25 * (R1 - R0)) / LEN);
+    add(new THREE.CylinderGeometry(R0, R1, LEN, 6), REBEL_MAT.plate, 0, 0, Z0 + LEN / 2, (m) => {
+      m.rotateX(-Math.PI / 2);
+      m.scale.set(1.25, 1, 0.6);
+    });
+    // ventral keel hull, darker
+    add(new THREE.CylinderGeometry(2.4, 9.5, 70, 6), REBEL_MAT.dark, 0, -4.2, 0, (m) => {
+      m.rotateX(-Math.PI / 2);
+      m.scale.set(1.05, 1, 0.5);
+    });
+    // stepped dorsal superstructure
+    add(new THREE.BoxGeometry(17, 4, 36), REBEL_MAT.panel, 0, 5.4, 16);
+    add(new THREE.BoxGeometry(11.5, 3, 24), REBEL_MAT.hull, 0, 8.6, 19);
+    add(new THREE.BoxGeometry(7, 2.6, 13), REBEL_MAT.panel, 0, 11.3, 22);
+    // T-shaped bridge on a short neck
+    add(new THREE.BoxGeometry(3.2, 4.4, 4.5), REBEL_MAT.dark, 0, 14.6, 24);
+    add(new THREE.BoxGeometry(15, 3.4, 7.5), REBEL_MAT.hull, 0, 17.8, 24);
+    add(new THREE.BoxGeometry(15.1, 0.7, 0.25), REBEL_MAT.window, 0, 18.2, 20.2);
+    add(new THREE.BoxGeometry(15.2, 0.5, 7.6), MAT.rebelRed, 0, 19.65, 24);
+    // sensor mast and dish
+    add(new THREE.CylinderGeometry(0.16, 0.22, 7, 6), REBEL_MAT.dark, 4.5, 22.8, 25.5);
+    add(new THREE.CylinderGeometry(2.1, 0.5, 0.7, 14), REBEL_MAT.hull, -4, 20.3, 26, (m) => m.rotation.set(0.5, 0, 0.3));
+    // window rows on the superstructure tiers
+    for (const side of [-1, 1]) {
+      for (let z = 0; z <= 32; z += 2.4) add(new THREE.BoxGeometry(0.15, 0.4, 1.1), REBEL_MAT.window, side * 8.55, 5.9, z);
+      for (let z = 9; z <= 29; z += 2.4) add(new THREE.BoxGeometry(0.15, 0.35, 1.0), REBEL_MAT.window, side * 5.8, 8.9, z);
+    }
+    // hull flanks: two window decks and a red band near the prow, all following the hull's taper
+    for (const side of [-1, 1]) {
+      for (let z = -16; z <= 35; z += 3) {
+        const r = hullR(z);
+        for (const y of [0.12 * r, -0.12 * r]) {
+          add(new THREE.BoxGeometry(0.15, 0.32, 1.3), REBEL_MAT.window, side * (flankX(z) + 0.05), y, z, (m) => (m.rotation.y = side * flankYaw));
+        }
+      }
+      for (const [z, len] of [[-36, 12], [-22, 6]]) {
+        add(new THREE.BoxGeometry(0.2, 0.42 * hullR(z), len), MAT.rebelRed, side * (flankX(z) + 0.06), 0, z, (m) => (m.rotation.y = side * flankYaw));
       }
     }
-    const engineBank = new THREE.Mesh(new THREE.BoxGeometry(22, 12, 8), REBEL_MAT.dark);
-    engineBank.position.z = 46;
-    root.add(engineBank);
-    for (const [x, y] of [[-7, 3], [0, 3], [7, 3], [-7, -3], [0, -3], [7, -3]]) {
-      const glow = new THREE.Mesh(new THREE.CircleGeometry(2.4, 18), REBEL_MAT.engine);
-      glow.position.set(x, y, 50.1);
-      root.add(glow);
+    // dorsal point-defence domes along the forward ridge
+    for (const z of [-32, -20, -8]) {
+      add(new THREE.SphereGeometry(1.1, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2), REBEL_MAT.dark, 0, hullR(z) * 0.6 - 0.2, z);
+    }
+    // engine nacelles on pylons
+    for (const side of [-1, 1]) {
+      const x = side * 18;
+      add(new THREE.BoxGeometry(6, 1.3, 14), REBEL_MAT.dark, side * 13.8, -1, 30);
+      add(new THREE.CylinderGeometry(3, 3.4, 28, 8), REBEL_MAT.plate, x, -1, 28, (m) => m.rotateX(Math.PI / 2));
+      add(new THREE.CylinderGeometry(1.3, 3, 5, 8), REBEL_MAT.hull, x, -1, 11.5, (m) => m.rotateX(-Math.PI / 2));
+      add(new THREE.CylinderGeometry(3.08, 3.12, 2.2, 8), MAT.rebelRed, x, -1, 16.5, (m) => m.rotateX(Math.PI / 2));
+      add(new THREE.CylinderGeometry(3.6, 3.3, 2.4, 12), REBEL_MAT.dark, x, -1, 43, (m) => m.rotateX(Math.PI / 2));
+      add(new THREE.CircleGeometry(2.7, 18), REBEL_MAT.engine, x, -1, 44.25);
+    }
+    // stern engine bank: three main thrusters over two smaller ones
+    add(new THREE.BoxGeometry(25, 12, 9), REBEL_MAT.dark, 0, 0, 42);
+    add(new THREE.BoxGeometry(25.2, 1, 9.2), MAT.rebelRed, 0, 4.6, 42);
+    for (const [x, y, r] of [[-7.6, 1.6, 3.3], [0, 1.6, 3.3], [7.6, 1.6, 3.3], [-4, -3.6, 2.2], [4, -3.6, 2.2]]) {
+      add(new THREE.CylinderGeometry(r + 0.3, r, 2.4, 16), REBEL_MAT.dark, x, y, 47.6, (m) => m.rotateX(Math.PI / 2));
+      add(new THREE.CircleGeometry(r * 0.86, 18), REBEL_MAT.engine, x, y, 48.85);
     }
     _cruiserTemplate = bakeTemplate(root);
   }
@@ -928,7 +990,7 @@ export const GUNBOAT_TURRET_MOUNTS = [
   [0, 5.4, 9.2],
   [-5.6, 1.1, 1.2],
   [5.6, 1.1, 1.2]
-];
+].map((p) => p.map((v) => +(v * GUNBOAT_SCALE).toFixed(3)));
 
 /** Twin-barrelled point-defence turret: a dome with two cannons along -Z (it is aimed as a whole). */
 export function createGunboatTurret() {
@@ -954,7 +1016,7 @@ export function createGunboatTurret() {
       muzzleOffsets.push(muzzle);
     }
     root.userData.muzzleOffsets = muzzleOffsets;
-    _turretTemplate = bakeTemplate(root);
+    _turretTemplate = scaleTemplate(bakeTemplate(root), GUNBOAT_TURRET_SCALE);
   }
   return instantiateTemplate(_turretTemplate, { variant: 'turret' });
 }

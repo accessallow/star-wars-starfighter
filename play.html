@@ -138,8 +138,12 @@
               <span id="jedi-key-hint" class="jedi-key ready">[J]</span>
             </div>
           </div>
+          <div class="mv-row">
+            <span class="bar-label green">EVASIVE</span>
+            <div id="mv-chips" class="mv-chips"></div>
+          </div>
           <div class="hud-hint">
-            MOUSE / ARROWS: Aim &amp; Turn &bull; A/D: Turn Left/Right &bull; W/S: Throttle &bull; SHIFT: Boost &bull; Z: Focus Target &bull; TAB: Next Target &bull; LMB/SPACE: Lasers &bull; RMB/X: Torpedo &bull; J: Jedi Blast Wave
+            MOUSE / ARROWS: Aim &amp; Turn &bull; A/D: Turn Left/Right &bull; W/S: Throttle &bull; SHIFT: Boost &bull; Z: Focus Target &bull; TAB: Next Target &bull; LMB/SPACE: Lasers &bull; RMB/X: Torpedo &bull; J: Jedi Blast Wave &bull; 1-6: Evasive Manoeuvres &bull; H: Flares
           </div>
         </div>
       </div>
@@ -319,6 +323,24 @@
               </div>
             </div>
           </div>
+
+          <!-- Card 4: Evasive manoeuvres (src/maneuvers.js) -->
+          <div class="vc-card evasive-card">
+            <div class="vc-header">
+              <span class="vc-badge green">04</span>
+              <span>EVASIVE MANOEUVRES</span>
+              <span class="vc-header-note">Moves cool down after use; most cost boost. The HUD shows which are ready.</span>
+            </div>
+            <div class="vc-evasive-grid">
+              <div class="vc-evasive"><kbd>1</kbd><strong>BARREL ROLL</strong><span>Corkscrew sideways: bolts miss</span></div>
+              <div class="vc-evasive"><kbd>2</kbd><strong>BREAK TURN</strong><span>Hard 90° burn: breaks missile locks</span></div>
+              <div class="vc-evasive"><kbd>3</kbd><strong>SPLIT-S</strong><span>Roll and dive: reverses your heading</span></div>
+              <div class="vc-evasive"><kbd>4</kbd><strong>LOOP</strong><span>Your chaser overshoots into your sights</span></div>
+              <div class="vc-evasive"><kbd>5</kbd><strong>THROTTLE CUT</strong><span>Brake, then burn: chasers fly past</span></div>
+              <div class="vc-evasive"><kbd>6</kbd><strong>WEAVE</strong><span>Hold to jink: drains boost</span></div>
+              <div class="vc-evasive"><kbd>H</kbd><strong>FLARES</strong><span>Decoys pull missiles away (a rack per wave)</span></div>
+            </div>
+          </div>
         </div>
 
         <div class="difficulty-select">
@@ -339,9 +361,10 @@
 
     <!-- Pause Screen -->
     <div id="pause-screen" class="overlay hidden">
-      <div class="menu-card compact">
+      <div class="menu-card welcome-board pause-board">
         <h2 class="game-subtitle">MISSION PAUSED</h2>
-        <p class="briefing-text">Standing by, Red Leader. Systems are on hold.</p>
+        <p class="briefing-text compact-brief">Standing by, Red Leader. Systems are on hold.</p>
+        <!-- the launch screen's controls guide is copied in here by src/main.js -->
         <div class="menu-actions">
           <button id="btn-resume" class="btn-primary">RESUME FLIGHT</button>
           <button id="btn-restart-pause" class="btn-secondary">RESTART MISSION</button>

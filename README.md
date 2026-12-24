@@ -50,6 +50,8 @@ A browser-playable 3D Star Wars space combat game built with **HTML5**, **Three.
 - **Four Difficulty Levels**: Pick **Cadet**, **Pilot**, **Ace** or **Jedi Master** on the launch screen. Each level sets TIE aim, damage, hull, fire rate and squadron size, your shield recharge, power-up drops and continues (unlimited on Cadet and Pilot; two on Ace, each costing 25% of your score; none on Jedi Master), and pays a score multiplier from ×0.75 to ×2.2. Every level keeps its own high score; Pilot is the classic balance. All the numbers live in `src/difficulty.js`.
 - **Endless Escalation & Gunboat Bosses**: Squadrons keep getting faster, tougher and sharper-eyed past wave 9 instead of levelling off, grow to 19 ships, and field red-trimmed **elite** TIEs (more hull, better aim, double points). Vader flies every wave from wave 10. Every 5th wave an **Imperial gunboat** circles the fight launching TIE fighters: its hull is shielded until you destroy its four turrets.
 - **Squadron Tactics**: Every few seconds the Imperials coordinate a manoeuvre, announced on the HUD: a **pincer** from both sides, a TIE closing on **your six** before overshooting into view, a **bomber attack run** ending in a missile pair, or a **head-on pass** by Vader or an elite. TIEs also jink out of your crosshairs, more often on harder levels.
+- **Evasive Manoeuvres & Flares**: Six flight patterns on the number keys: **barrel roll** (`1`), **break turn** (`2`), **Split-S** (`3`), **loop** (`4`), **throttle cut** (`5`) and **weave** (hold `6`), plus **decoy flares** (`H`, a rack per wave). While a manoeuvre runs many TIE bolts become near misses; breaks, Split-S and loops shake every missile lock (a roll shakes close ones); breaks, Split-S, loops and throttle cuts make a TIE on your tail overshoot into your sights; flares pull incoming missiles onto decoys. Each move cools down after use and most cost boost energy; the HUD shows which are ready and suggests one when a missile locks on or a bandit sits on your six. Cooldowns, dodge strength and flare count scale with difficulty.
+- **Galaxy Map in Hyperspace**: During every jump the tactical scanner becomes a galaxy map of all 18 sectors: the one you're leaving in green, the destination in red with a flashing jump line, and the sectors already visited this run in cyan along your route ("sectors charted" count). Hold `Space` during the jump to expand it into a full hologram with every sector named; the first time you do, the jump lasts one extra second so you can take it in.
 - **Objective Waves**: **Escort** a Rebel transport through the sector (waves 7, 13, 19…), **defend** a Rebel cruiser from a bomber wing (8, 14, 26…), and **hold the line** for 60 seconds against endless reinforcements and, in space, an asteroid storm (11, 17, 23…). Success pays a mission bonus and refills your shields.
 - **Risk & Reward Scoring**: A **kill streak** multiplier grows by ×0.5 every 3 kills up to ×4 and is lost when your hull takes damage; flying with auto-target off adds 25% per kill; clearing a wave quickly and without hull damage earns **speed** and **flawless** bonuses.
 - **T-65 X-Wing Flight, Visuals & Camera Modes**: Sculpted T-65 X-Wing with weathered hull textures, swept S-foils, framed glass canopy, R2 astromech, rear reactor bulkhead, stepped thruster nozzles with additive plasma plumes, and KX9 wingtip cannons. Supports full 360° aiming and steering with **Auto-Stabilization (`B`)**, **Mouse Pointer Lock (`F`)**, **Chase / Cockpit Camera (`C`)**, and **Fullscreen (`G`)**.
@@ -63,7 +65,7 @@ A browser-playable 3D Star Wars space combat game built with **HTML5**, **Three.
 - **Fair Fights**: Only TIEs on your screen can hit you. Ships out of view still fire now and then, but those bolts are near misses that streak past and can't do damage.
 - **Weapons Fire**: TIE blaster bolts glow with a white-hot core and fade along their tail, with a muzzle flash when fired, and hits throw glowing streak sparks; proton torpedoes burn with a pulsing core, a rotating starburst corona and a ribbon trail.
 - **18 Painted Sectors (13 Deep Space + 5 Atmospheric Skies)**: Preloaded 16:9 vistas spanning **13 orbital worlds** (*Kessel Maelstrom*, *Endor Binary Orbit*, *Geonosis Ringed Sector*, *Exegol Storm Nebula*, *Kuat Orbital Shipyard*, *Tatooine Binary Suns*, *Kamino Tempest Orbit*, *Coruscant Core Orbit*, *Dathomir Blood Nebula*, *Unknown Regions Ice Belt*, *Peridia Shattered World*, *Mon Cala Reef Orbit*, and *Umbara Shadow Sector*) plus **5 atmospheric planetary dogfights** (*Bespin — Cloud City Sunset*, *Coruscant — Upper Skyways Dusk*, *Scarif — Shield Gate Sky*, *Hoth — Polar Aurora Sky*, and *Mustafar — Volcanic Spire Sky* featuring red stars and distant crimson galaxies). Seamless 360° sky gradients and deep-space fills blend around the frame; between waves, your X-Wing aligns toward open stars or climbs through the upper atmosphere (`BREAKING ATMOSPHERE`) before jumping straight into the next sector's dogfight.
-- **Tactical HUD, Graphic Controls & Stage Scaling**: Real-time `X` / `Y` / `Z` coordinate rulers along viewport edges, top heading compass (`HDG`), tactical 3D scanner radar, offscreen target arrows, visual control cards on the launch screen, kill-streak and objective readouts, short tactical callouts above the reticle, and stage-scaled weapon power against agile flanking/evasive Imperial squadrons.
+- **Tactical HUD, Graphic Controls & Stage Scaling**: Real-time `X` / `Y` / `Z` coordinate rulers along viewport edges, top heading compass (`HDG`), tactical 3D scanner radar, offscreen target arrows, evasive-manoeuvre readiness chips, visual control cards on the launch and pause screens, kill-streak and objective readouts, short tactical callouts above the reticle, and stage-scaled weapon power against agile flanking/evasive Imperial squadrons.
 - **Dynamic Soundtrack & Web Audio SFX**: Synthesized X-wing laser pulses, TIE screeches, torpedo launches, multi-layered explosions, hyperspace boom, and background music playback (`assets/star_wars_theme.mp3` or custom uploaded audio).
 
 ---
@@ -79,6 +81,14 @@ A browser-playable 3D Star Wars space combat game built with **HTML5**, **Three.
 | **LMB / Space** | Fire quad lasers |
 | **RMB / X / R** | Fire proton torpedo |
 | **J** | Launch Jedi Blast Wave (earned every 5 stages, max 3) |
+| **1** | Barrel roll (sideways corkscrew; bolts miss) |
+| **2** | Break turn (hard 90° afterburner turn; breaks missile locks) |
+| **3** | Split-S (roll and dive; reverses your heading) |
+| **4** | Loop (your chaser overshoots into your sights) |
+| **5** | Throttle cut (brake, then burn; chasers fly past) |
+| **6** (hold) | Weave (jink while held; drains boost) |
+| **H** | Decoy flares (pull incoming missiles away) |
+| **Space** (hold, during a hyperspace jump) | Expand the galaxy map into a hologram |
 | **Z** | Hold to focus locked target |
 | **Tab** | Cycle enemy target |
 | **T** | Toggle Auto-Target |
@@ -107,6 +117,7 @@ Under the hood:
 - Only the current and next sector backdrops are kept on the GPU, and at most four stay decoded in memory.
 - Backdrops are decoded and flipped off the main thread (`createImageBitmap`), so uploading one is a straight copy.
 - The HUD, music and first sector backdrop are prepared while the menu is idle, so pressing LAUNCH doesn't stall.
+- The coordinate and heading tapes are drawn once onto long ruler canvases and slid with CSS transforms, so flying redraws nothing; HUD brackets, arrows and chips touch the page only when a value changes; enemy bolts are recycled from a free list.
 - The GPU name is remembered between visits, so the quality tier is picked without opening a second WebGL context.
 - The sky's procedural noise (nebula clouds, atmospheric cloud wisps and aurora rays) only depends on direction, so it is pre-baked into two small textures in `assets/sky/` instead of being compiled and evaluated on the player's GPU, and the nebula is drawn in the same full-screen pass as the backdrop. To regenerate the textures, open `tools/bake-sky-noise.html` through the dev server, then run `node tools/optimize-png.mjs assets/sky/*.png`.
 - The HUD status bars animate with compositor transforms, not widths, so they no longer re-run page layout every frame.
@@ -129,6 +140,7 @@ star-wars-starfighter/
 ├── package.json        # Three.js dependency metadata
 ├── tools/
 │   ├── build-three.mjs # Builds the minified single-file three.js bundle
+│   ├── galaxy-map.html # Renders the spiral-galaxy picture behind the galaxy map (assets/galaxy-map.webp)
 │   └── publish/        # Gameplay capture + GIF/WebP encoding for the showcase and READMEs
 ├── vendor/
 │   └── three/          # Self-contained ES module build for static hosting (+ minified bundle)
@@ -143,6 +155,8 @@ star-wars-starfighter/
     ├── main.js         # Bootstrap and menu/button event wiring
     ├── game.js         # Core loop, flight, weapons, waves, bosses, squadron tactics, objectives, hyperspace
     ├── difficulty.js   # Difficulty levels (Cadet / Pilot / Ace / Jedi Master) and per-level high scores
+    ├── maneuvers.js    # Evasive manoeuvres (roll, break, Split-S, loop, throttle cut, weave) and decoy flares
+    ├── galaxy-map.js   # Galaxy map shown during hyperspace jumps (scanner view; hold Space for the hologram)
     ├── models.js       # Procedural 3D X-Wing, TIEs, gunboat, Rebel transport & cruiser, galaxies, power-ups
     ├── environment.js  # Space skybox, planetary sectors, asteroid fields
     ├── hud.js          # Tactical radar, target brackets, X/Y/Z coordinate rulers

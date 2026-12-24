@@ -459,6 +459,94 @@ export class SoundEngine {
     }
   }
 
+  /**
+   * Evasive manoeuvre cue: a filtered-noise air rush whose sweep and length depend on the move
+   * (short for a roll, long for a loop, a low thud then a surge for a throttle cut). 'deny' is a short
+   * low buzz for a move that is still cooling down or short of boost.
+   */
+  playManeuver(kind) {
+    if (!this._ensureReady()) return;
+    const now = this.ctx.currentTime;
+    if (kind === 'deny') {
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = 'square';
+      osc.frequency.setValueAtTime(180, now);
+      osc.frequency.setValueAtTime(140, now + 0.06);
+      gain.gain.setValueAtTime(0.06, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+      osc.connect(gain);
+      gain.connect(this.masterGain);
+      osc.start(now);
+      osc.stop(now + 0.15);
+      return;
+    }
+    if (!this.noiseBuffer) return;
+    const shape = {
+      roll: [900, 2600, 0.7, 0.22],
+      break: [600, 1900, 0.9, 0.26],
+      splits: [1800, 420, 1.3, 0.24],
+      loop: [500, 1500, 2.0, 0.2],
+      cut: [260, 1400, 1.6, 0.24],
+      weave: [700, 1300, 0.6, 0.12]
+    }[kind] || [800, 1800, 0.8, 0.2];
+    const [f0, f1, len, vol] = shape;
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+    src.loop = true;
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.Q.value = 1.4;
+    filter.frequency.setValueAtTime(f0, now);
+    filter.frequency.exponentialRampToValueAtTime(f1, now + len * 0.55);
+    filter.frequency.exponentialRampToValueAtTime(f0, now + len);
+    const gain = this.ctx.createGain();
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.exponentialRampToValueAtTime(vol, now + len * 0.3);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + len);
+    src.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.masterGain);
+    src.start(now);
+    src.stop(now + len + 0.02);
+  }
+
+  /** Flare launch: three quick pops, then a fizzing hiss. */
+  playFlare() {
+    if (!this._ensureReady()) return;
+    const now = this.ctx.currentTime;
+    for (let k = 0; k < 3; k++) {
+      const t = now + k * 0.07;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(520 - k * 60, t);
+      osc.frequency.exponentialRampToValueAtTime(90, t + 0.09);
+      gain.gain.setValueAtTime(0.22, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.1);
+      osc.connect(gain);
+      gain.connect(this.masterGain);
+      osc.start(t);
+      osc.stop(t + 0.11);
+    }
+    if (this.noiseBuffer) {
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.noiseBuffer;
+      src.loop = true;
+      const filter = this.ctx.createBiquadFilter();
+      filter.type = 'highpass';
+      filter.frequency.value = 3200;
+      const gain = this.ctx.createGain();
+      gain.gain.setValueAtTime(0.1, now + 0.05);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 1.1);
+      src.connect(filter);
+      filter.connect(gain);
+      gain.connect(this.masterGain);
+      src.start(now + 0.05);
+      src.stop(now + 1.12);
+    }
+  }
+
   playLockBeep(locked = false) {
     if (!this._ensureReady()) return;
     const now = this.ctx.currentTime;
@@ -779,96 +867,127 @@ export class SoundEngine {
     });
   }
 
+  /**
+   * The hyperspace jump: a turbine spool, a sub-bass rumble and a star-rush wind, shaped over the whole jump.
+   * Each parameter's automation is a list of events timed either from the start ('s') or back from the end
+   * ('e'), so the jump can be lengthened while it plays (extendHyperspaceJump) without the exit wind-down
+   * arriving early.
+   */
   playHyperspaceJump(duration = 4.2) {
     if (!this._ensureReady()) return;
     const now = this.ctx.currentTime;
+    const voice = { start: now, end: now + duration, lanes: [], sources: [] };
+    const lane = (param, events) => {
+      voice.lanes.push({ param, events });
+      this._scheduleLane(param, events, voice.start, voice.end, -Infinity);
+    };
 
     // 1. Hyperdrive turbine spool-up (dual detuned oscillators through sweeping filter)
     const spool1 = this.ctx.createOscillator();
     const spool2 = this.ctx.createOscillator();
     const spoolFilter = this.ctx.createBiquadFilter();
     const spoolGain = this.ctx.createGain();
-
     spool1.type = 'sawtooth';
     spool2.type = 'triangle';
-    spool1.frequency.setValueAtTime(75, now);
-    spool1.frequency.exponentialRampToValueAtTime(520, now + 0.85);
-    spool1.frequency.linearRampToValueAtTime(480, now + duration - 0.8);
-    spool1.frequency.exponentialRampToValueAtTime(62, now + duration);
-
-    spool2.frequency.setValueAtTime(112, now);
-    spool2.frequency.exponentialRampToValueAtTime(784, now + 0.85);
-    spool2.frequency.linearRampToValueAtTime(720, now + duration - 0.8);
-    spool2.frequency.exponentialRampToValueAtTime(92, now + duration);
-
     spoolFilter.type = 'lowpass';
     spoolFilter.Q.value = 3.2;
-    spoolFilter.frequency.setValueAtTime(180, now);
-    spoolFilter.frequency.exponentialRampToValueAtTime(1900, now + 0.85);
-    spoolFilter.frequency.exponentialRampToValueAtTime(420, now + 1.4);
-    spoolFilter.frequency.setValueAtTime(420, now + duration - 0.85);
-    spoolFilter.frequency.exponentialRampToValueAtTime(120, now + duration);
-
-    spoolGain.gain.setValueAtTime(0.001, now);
-    spoolGain.gain.linearRampToValueAtTime(0.16, now + 0.7);
-    spoolGain.gain.exponentialRampToValueAtTime(0.06, now + 1.3);
-    spoolGain.gain.setValueAtTime(0.06, now + duration - 0.85);
-    spoolGain.gain.exponentialRampToValueAtTime(0.001, now + duration);
-
+    lane(spool1.frequency, [['set', 75, 's', 0], ['exp', 520, 's', 0.85], ['lin', 480, 'e', 0.8], ['exp', 62, 'e', 0]]);
+    lane(spool2.frequency, [['set', 112, 's', 0], ['exp', 784, 's', 0.85], ['lin', 720, 'e', 0.8], ['exp', 92, 'e', 0]]);
+    lane(spoolFilter.frequency, [['set', 180, 's', 0], ['exp', 1900, 's', 0.85], ['exp', 420, 's', 1.4], ['set', 420, 'e', 0.85], ['exp', 120, 'e', 0]]);
+    lane(spoolGain.gain, [['set', 0.001, 's', 0], ['lin', 0.16, 's', 0.7], ['exp', 0.06, 's', 1.3], ['set', 0.06, 'e', 0.85], ['exp', 0.001, 'e', 0]]);
     spool1.connect(spoolFilter);
     spool2.connect(spoolFilter);
     spoolFilter.connect(spoolGain);
     spoolGain.connect(this.masterGain);
-    spool1.start(now);
-    spool2.start(now);
-    spool1.stop(now + duration + 0.05);
-    spool2.stop(now + duration + 0.05);
+    voice.sources.push(spool1, spool2);
 
     // 2. Deep lightspeed sub-bass rumble during warp transit
     const sub = this.ctx.createOscillator();
     const subGain = this.ctx.createGain();
     sub.type = 'sine';
-    sub.frequency.setValueAtTime(58, now + 0.4);
-    sub.frequency.linearRampToValueAtTime(44, now + duration - 0.5);
-    sub.frequency.exponentialRampToValueAtTime(28, now + duration);
-
-    subGain.gain.setValueAtTime(0.001, now);
-    subGain.gain.linearRampToValueAtTime(0.24, now + 0.9);
-    subGain.gain.setValueAtTime(0.2, now + duration - 0.7);
-    subGain.gain.exponentialRampToValueAtTime(0.001, now + duration);
-
+    lane(sub.frequency, [['set', 58, 's', 0], ['lin', 44, 'e', 0.5], ['exp', 28, 'e', 0]]);
+    lane(subGain.gain, [['set', 0.001, 's', 0], ['lin', 0.24, 's', 0.9], ['set', 0.2, 'e', 0.7], ['exp', 0.001, 'e', 0]]);
     sub.connect(subGain);
     subGain.connect(this.masterGain);
-    sub.start(now);
-    sub.stop(now + duration + 0.05);
+    voice.sources.push(sub);
 
     // 3. Shimmering star-rush wind (filtered white noise) + exit deceleration thump
     if (this.noiseBuffer) {
       const wind = this.ctx.createBufferSource();
       wind.buffer = this.noiseBuffer;
       wind.loop = true;
-
       const windFilter = this.ctx.createBiquadFilter();
       windFilter.type = 'bandpass';
       windFilter.Q.value = 1.4;
-      windFilter.frequency.setValueAtTime(260, now);
-      windFilter.frequency.exponentialRampToValueAtTime(1600, now + 0.85);
-      windFilter.frequency.linearRampToValueAtTime(750, now + 1.5);
-      windFilter.frequency.setValueAtTime(750, now + duration - 0.8);
-      windFilter.frequency.exponentialRampToValueAtTime(160, now + duration);
-
+      lane(windFilter.frequency, [['set', 260, 's', 0], ['exp', 1600, 's', 0.85], ['lin', 750, 's', 1.5], ['set', 750, 'e', 0.8], ['exp', 160, 'e', 0]]);
       const windGain = this.ctx.createGain();
-      windGain.gain.setValueAtTime(0.001, now);
-      windGain.gain.linearRampToValueAtTime(0.18, now + 0.85);
-      windGain.gain.setValueAtTime(0.11, now + 1.4);
-      windGain.gain.exponentialRampToValueAtTime(0.001, now + duration);
-
+      lane(windGain.gain, [['set', 0.001, 's', 0], ['lin', 0.18, 's', 0.85], ['set', 0.11, 's', 1.4], ['exp', 0.001, 'e', 0]]);
       wind.connect(windFilter);
       windFilter.connect(windGain);
       windGain.connect(this.masterGain);
-      wind.start(now);
-      wind.stop(now + duration + 0.05);
+      voice.sources.push(wind);
     }
+
+    for (const src of voice.sources) {
+      src.start(now);
+      src.stop(voice.end + 0.05);
+    }
+    this._hyperVoice = voice;
+  }
+
+  /**
+   * Lengthens the jump sound that is playing by `seconds` (once the exit wind-down has begun it is too late,
+   * and nothing changes). Every parameter continues from the exact value it has now, so there is no click.
+   * @returns {boolean} whether it was extended
+   */
+  extendHyperspaceJump(seconds) {
+    const v = this._hyperVoice;
+    if (!v || !this.ctx) return false;
+    const t = this.ctx.currentTime + 0.02;
+    if (t >= v.end - 0.9) return false;
+    for (const { param, events } of v.lanes) {
+      const value = this._laneValueAt(events, v.start, v.end, t);
+      param.cancelScheduledValues(t);
+      param.setValueAtTime(value, t);
+    }
+    v.end += seconds;
+    for (const { param, events } of v.lanes) this._scheduleLane(param, events, v.start, v.end, t);
+    for (const src of v.sources) {
+      try {
+        src.stop(v.end + 0.05); // a later stop() replaces an earlier one
+      } catch (e) {
+        /* already stopped */
+      }
+    }
+    return true;
+  }
+
+  /** Applies a lane's events that fall after `after` (absolute times from start/end). */
+  _scheduleLane(param, events, start, end, after) {
+    for (const [kind, value, from, offset] of events) {
+      const at = from === 's' ? start + offset : end - offset;
+      if (at <= after) continue;
+      if (kind === 'set') param.setValueAtTime(value, at);
+      else if (kind === 'lin') param.linearRampToValueAtTime(value, at);
+      else param.exponentialRampToValueAtTime(value, at);
+    }
+  }
+
+  /** The value a lane's automation has at time t (set = step, lin/exp = ramp from the previous event). */
+  _laneValueAt(events, start, end, t) {
+    let prevT = -Infinity;
+    let prevV = events[0][1];
+    for (const [kind, value, from, offset] of events) {
+      const at = from === 's' ? start + offset : end - offset;
+      if (at > t) {
+        if (kind === 'set' || !Number.isFinite(prevT)) return prevV;
+        const f = (t - prevT) / (at - prevT);
+        return kind === 'lin' ? prevV + (value - prevV) * f : prevV * Math.pow(value / prevV, f);
+      }
+      prevT = at;
+      prevV = value;
+    }
+    return prevV;
   }
 
   /**
