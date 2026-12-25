@@ -230,6 +230,7 @@ export class StarfighterGame {
     this.lockProgress = 0;
     this.lockBeepTimer = 0;
     this.manualTargetTimer = 0;
+    this._focusExtend = false; // focus assist is flying out after a pass on a gunboat (see _updatePlayer)
     this.leadWorldPos = new THREE.Vector3();
 
     // Dynamic entity pools
@@ -1445,6 +1446,8 @@ export class StarfighterGame {
     this.sound.setMusicIntensity(1.0);
     const elites = this.enemies.filter((e) => e.elite).length;
     this.hud.showWaveBanner(`WAVE ${waveNum}: ${this.waveLabel}`, elites > 0 ? `${this.currentSectorName} — ${elites} ELITE PILOT${elites > 1 ? 'S' : ''}` : this.currentSectorName);
+    // shown once the banner clears: the shield is the first thing a new pilot misses
+    if (boss) this.hud.showCallout('GUNBOAT SHIELDED — DESTROY ITS 4 TURRETS FIRST', 'warn', 4);
   }
 
   /** Creates one TIE (fighter / interceptor / bomber / vader) at a world position, scaled for this wave. */
@@ -2667,6 +2670,35 @@ export class StarfighterGame {
     // Target Focus Assist: hold Z or Control to smoothly track the auto-targeted enemy
     if ((this.keys.has('KeyZ') || this.keys.has('ControlLeft') || this.keys.has('ControlRight')) && this.lockedTarget) {
       const aimDir = this._tmpVec.copy(this.leadWorldPos).sub(this.playerRoot.position).normalize();
+      // Against a gunboat (the target itself or one of its turrets) the assist flies attack runs. Aiming
+      // straight at the hull flew the X-Wing into it (the contact then shoved the nose away and cost hull),
+      // and turning back at point-blank range only circled the hull with the guns never on target.
+      //  - on a course that would hit the hull within ~1.3 s, it bends just enough to skim the edge;
+      //  - once it has overshot (close, target well off the nose) it extends away, then turns in again.
+      const hull = this.lockedTarget.kind === 'gunboat' ? this.lockedTarget : this.lockedTarget.kind === 'turret' ? this.lockedTarget.parent : null;
+      if (hull) {
+        const fwd = this._tmpVec2.set(0, 0, -1).applyQuaternion(this.playerRoot.quaternion);
+        const rel = this._tmpVec3.copy(hull.mesh.position).sub(this.playerRoot.position);
+        const clear = rel.length() - hull.hitRadius;
+        if (this._focusExtend ? clear > 110 : clear < 45 && fwd.dot(aimDir) < 0.6) this._focusExtend = !this._focusExtend;
+        if (this._focusExtend) {
+          aimDir.copy(rel).normalize().negate().addScaledVector(fwd, 0.6).normalize();
+        } else {
+          const along = rel.dot(fwd); // distance ahead to the point of closest approach
+          if (along > 0 && along < Math.max(40, this.speed * 1.3)) {
+            const miss = rel.addScaledVector(fwd, -along).negate(); // hull centre -> closest point of the path
+            const missDist = miss.length();
+            const safe = hull.hitRadius + 10;
+            if (missDist < safe) {
+              // the smallest turn that clears it: aim at the hull's edge on the side the path already leans to
+              if (missDist < 1e-3) miss.set(0, 1, 0);
+              aimDir.copy(hull.mesh.position).addScaledVector(miss.normalize(), safe).sub(this.playerRoot.position).normalize();
+            }
+          }
+        }
+      } else {
+        this._focusExtend = false;
+      }
       const desiredYaw = Math.atan2(-aimDir.x, -aimDir.z);
       const desiredPitch = Math.asin(THREE.MathUtils.clamp(aimDir.y, -0.96, 0.96));
 
@@ -2702,7 +2734,8 @@ export class StarfighterGame {
     }
 
     // Auto-stabilize extreme pitch gently when idle
-    if (this.autoStab && Math.abs(targetPitchRate) < 0.05) {
+    // (mouse pitch counts as input too: it used to be ignored, so a nose held up with the mouse sank back level)
+    if (this.autoStab && Math.abs(targetPitchRate) < 0.05 && pitchFromMouse === 0) {
       this.noPitchTimer += dt;
       if (this.noPitchTimer > 1.5) {
         this.pitch = THREE.MathUtils.lerp(this.pitch, this.pitch * 0.85, Math.min(1, dt * 0.6));
@@ -3048,9 +3081,14 @@ export class StarfighterGame {
     this._forward.set(0, 0, -1).applyQuaternion(this.playerRoot.quaternion);
     if (this.manualTargetTimer > 0) this.manualTargetTimer -= dt;
 
-    let best = this.enemies.includes(this.lockedTarget) && !this.lockedTarget.empTriggered ? this.lockedTarget : null;
-    if (!best || this.manualTargetTimer <= 0) {
+    const current = this.enemies.includes(this.lockedTarget) && !this.lockedTarget.empTriggered ? this.lockedTarget : null;
+    let best = current;
+    // While focus (Z) is held the lock stays on the ship being tracked: re-picking every frame let any TIE
+    // that crossed the nose steal the lock and swing the X-Wing away from what the pilot was chasing.
+    const focusing = this.keys.has('KeyZ') || this.keys.has('ControlLeft') || this.keys.has('ControlRight');
+    if (!current || (this.manualTargetTimer <= 0 && !focusing)) {
       let bestScore = -Infinity;
+      let currentScore = -Infinity;
       for (let enemyIdx = 0; enemyIdx < this.enemies.length; enemyIdx++) {
         const enemy = this.enemies[enemyIdx];
         if (enemy.empTriggered) continue;
@@ -3059,13 +3097,17 @@ export class StarfighterGame {
         if (dist < 1) continue;
         toEnemy.divideScalar(dist);
         const dot = this._forward.dot(toEnemy);
-        // a shielded gunboat cannot be hurt yet: steer the auto-target to its turrets instead
-        const score = dot * 2.2 - dist * 0.0012 - (enemy.shielded ? 1.5 : 0);
+        // a shielded gunboat cannot be hurt yet: steer the auto-target to its turrets instead; once its
+        // shield is down the boss is the target worth having
+        const score = dot * 2.2 - dist * 0.0012 + (enemy.kind === 'gunboat' ? (enemy.shielded ? -1.5 : 0.35) : 0);
+        if (enemy === current) currentScore = score;
         if (score > bestScore) {
           bestScore = score;
           best = enemy;
         }
       }
+      // a little stickiness, so two ships at similar angles don't flip the lock back and forth
+      if (current && best !== current && bestScore < currentScore + 0.25) best = current;
     }
 
     // Update target lock & predictive lead world position
