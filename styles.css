@@ -927,7 +927,17 @@ body {
 }
 .gmap-dot.seen { background: var(--sw-cyan); box-shadow: 0 0 6px rgba(62, 230, 255, 0.8); }
 .gmap-dot.from { background: var(--sw-green); box-shadow: 0 0 10px var(--sw-green); }
-.gmap-dot.to { background: var(--sw-red); box-shadow: 0 0 10px var(--sw-red); animation: gmapPulse 1.2s ease-out infinite; }
+.gmap-dot.to { background: var(--sw-red); box-shadow: 0 0 10px var(--sw-red); }
+/* The destination's expanding ring: a scaled, fading copy of the dot (transform + opacity run on the compositor;
+   the old animated box-shadow repainted the whole full-screen HUD layer every frame of the jump). */
+.gmap-dot.to::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: rgba(255, 59, 59, 0.75);
+  animation: gmapPulse 1.2s ease-out infinite;
+}
 .gmap-trail {
   position: absolute;
   height: 0;
@@ -938,10 +948,22 @@ body {
   position: absolute;
   height: 2px;
   margin-top: -1px;
+  overflow: hidden;
   transform-origin: 0 50%;
-  background: repeating-linear-gradient(90deg, var(--sw-gold) 0 9px, rgba(255, 232, 31, 0) 9px 14px);
   box-shadow: 0 0 8px rgba(255, 232, 31, 0.8);
-  animation: gmapFlash 0.9s ease-in-out infinite, gmapDash 0.7s linear infinite;
+  animation: gmapFlash 0.9s ease-in-out infinite;
+}
+/* Marching dashes: a strip two dash periods longer than the line, slid along it with transform (compositor only;
+   animating background-position repainted the whole HUD layer every frame). */
+.gmap-jump::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -28px;
+  right: 0;
+  background: repeating-linear-gradient(90deg, var(--sw-gold) 0 9px, rgba(255, 232, 31, 0) 9px 14px);
+  animation: gmapDash 0.7s linear infinite;
 }
 .gmap-label {
   position: absolute;
@@ -962,16 +984,18 @@ body {
 /* The map stays in the DOM between jumps (see GalaxyMap.prewarm); these looping paint animations would
    otherwise keep repainting it, invisible, through every fight. */
 #hud:not(.gmap-on) .gmap-jump,
-#hud:not(.gmap-on) .gmap-dot.to,
+#hud:not(.gmap-on) .gmap-jump::before,
+#hud:not(.gmap-on) .gmap-dot.to::after,
 #hud:not(.gmap-on) .gmap-hint {
   animation-play-state: paused;
 }
 @keyframes gmapFlash { 0%, 100% { opacity: 1; } 50% { opacity: 0.2; } }
-@keyframes gmapDash { from { background-position: 0 0; } to { background-position: 28px 0; } }
-@keyframes gmapPulse { 0% { box-shadow: 0 0 0 0 rgba(255, 59, 59, 0.75); } 100% { box-shadow: 0 0 0 14px rgba(255, 59, 59, 0); } }
+@keyframes gmapDash { from { transform: translateX(0); } to { transform: translateX(28px); } }
+@keyframes gmapPulse { from { transform: scale(1); opacity: 1; } to { transform: scale(3.4); opacity: 0; } }
 @keyframes gmapHint { 0%, 100% { opacity: 1; } 50% { opacity: 0.45; } }
 @media (prefers-reduced-motion: reduce) {
-  .gmap-jump, .gmap-dot.to, .gmap-hint { animation: none; }
+  .gmap-jump, .gmap-jump::before, .gmap-dot.to::after, .gmap-hint { animation: none; }
+  .gmap-dot.to::after { display: none; }
   .gmap-mini, .gmap-caption, .gmap-dim, .gmap-holo { transition: none; }
 }
 

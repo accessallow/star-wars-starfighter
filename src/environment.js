@@ -355,8 +355,13 @@ const SECTOR_VISITS_KEY = 'sw_sector_visits';
  * deep-space galaxies, 360-degree nebulae, distant stars, and asteroids.
  */
 export function buildSpaceEnvironment(scene, renderer = null, options = {}) {
-  // The sectors this environment can show: the game's, plus any extra ones the caller registers for testing
-  const THEMES = options.extraThemes && options.extraThemes.length ? GAME_SECTORS.concat(options.extraThemes) : GAME_SECTORS;
+  // The sectors this environment can show: the game's, plus any extra ones the caller registers for testing.
+  // options.halfPanoramas (the low quality tier) swaps each 360° painting for its half-size copy (<name>_2k.jpg,
+  // 1946×512): a quarter of the memory and upload time, the same as a 16:9 backdrop.
+  const allThemes = options.extraThemes && options.extraThemes.length ? GAME_SECTORS.concat(options.extraThemes) : GAME_SECTORS;
+  const THEMES = options.halfPanoramas
+    ? allThemes.map((t) => (t.panorama && /\.jpg$/.test(t.image) ? { ...t, image: t.image.replace(/\.jpg$/, '_2k.jpg') } : t))
+    : allThemes;
   const starCount = options.starCount ?? 4200;
   const preloadAllInBackground = options.preloadAllBackdrops ?? true;
   scene.background = new THREE.Color(0x02040a);
@@ -572,6 +577,7 @@ export function buildSpaceEnvironment(scene, renderer = null, options = {}) {
   const prevSceneBeforeRender = scene.onBeforeRender;
   scene.onBeforeRender = function (...args) {
     syncAsteroids();
+    stepStagedUploads();
     return prevSceneBeforeRender.apply(this, args);
   };
 
@@ -680,6 +686,7 @@ export function buildSpaceEnvironment(scene, renderer = null, options = {}) {
     const promise = viaBitmap.then(
       (tex) => {
         if (panoramaPaths.has(imagePath)) preparePanoramaTexture(tex);
+        tex.userData.sectorBackdrop = true; // uploaded in strips (see startStagedUpload)
         resolvedTextures.set(imagePath, tex);
         return tex;
       },
@@ -743,13 +750,150 @@ export function buildSpaceEnvironment(scene, renderer = null, options = {}) {
   queuedThemeIdx = pickNextThemeIdx();
   loadBackdropTexture(THEMES[queuedThemeIdx].image);
 
+  // ---- Staged GPU upload of sector backdrops ----
+  // A 4096-wide panorama is 16 MB to copy to the GPU. Done by three.js in one call it measured ~35 ms on an Iris Xe
+  // (a 16:9 backdrop: 10-15 ms): a visible hitch as the ship turns to jump. So the queued backdrop is copied STAGE_ROWS
+  // rows per rendered frame (3-10 ms each) into a WebGL texture the environment owns, and its mipmaps are built after
+  // the last strip. The dome samples it through a THREE.ExternalTexture; three.js's state cache is kept in step by
+  // binding through renderer.state.
+  // Each strip is a sub-rectangle of the decoded bitmap picked with UNPACK_SKIP_ROWS, which WebGL 2 requires browsers
+  // to honour for image sources. A browser that didn't would upload the first rows over and over, so that is checked
+  // once at start-up (skipRowsWorks); until it passes, a backdrop is copied whole, in one call, when it is needed.
+  // (Cropping strips with createImageBitmap instead cost ~45 ms on the main thread: worse than the single copy.)
+  const gl = renderer && typeof renderer.getContext === 'function' ? renderer.getContext() : null;
+  const canStage = Boolean(
+    gl && renderer.state && THREE.ExternalTexture &&
+      typeof WebGL2RenderingContext !== 'undefined' && gl instanceof WebGL2RenderingContext
+  );
+  const STAGE_ROWS = 128;
+  const staged = new Map(); // decoded three.js Texture -> { glTex, w, h, row, ext }
+  let skipRowsWorks = false;
+  /** The decoded texture behind whatever the dome shows (its staged ExternalTexture or itself). */
+  const srcOf = (t) => (t && t.userData && t.userData.stagedSource) || t;
+  // Every sector backdrop is staged (16:9 ones too: ~10-15 ms in one call on an Iris Xe, 30-100 ms on a slow CPU).
+  // Staging needs a pre-flipped ImageBitmap (the createImageBitmap path); the <img> fallback goes through three.js.
+  const canStageTexture = (tex) =>
+    canStage && tex.userData.sectorBackdrop === true && typeof ImageBitmap !== 'undefined' && tex.image instanceof ImageBitmap;
+
+  function setUnpack(skipRows) {
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); // the bitmap was flipped when it was decoded
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+    gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.BROWSER_DEFAULT_WEBGL);
+    gl.pixelStorei(gl.UNPACK_SKIP_ROWS, skipRows);
+  }
+
+  // The start-up check: upload row 1 of a 1x2 bitmap (red over green) with UNPACK_SKIP_ROWS = 1, read it back.
+  if (canStage && typeof createImageBitmap === 'function' && typeof ImageData !== 'undefined') {
+    createImageBitmap(new ImageData(new Uint8ClampedArray([255, 0, 0, 255, 0, 255, 0, 255]), 1, 2))
+      .then((bmp) => {
+        const t = gl.createTexture();
+        const fb = gl.createFramebuffer();
+        try {
+          renderer.state.bindTexture(gl.TEXTURE_2D, t);
+          gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, 1, 1);
+          setUnpack(1);
+          gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, bmp);
+          gl.pixelStorei(gl.UNPACK_SKIP_ROWS, 0);
+          renderer.state.bindFramebuffer(gl.FRAMEBUFFER, fb);
+          gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0);
+          const px = new Uint8Array(4);
+          gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+          skipRowsWorks = px[1] > 200 && px[0] < 50;
+        } catch {
+          skipRowsWorks = false;
+        } finally {
+          gl.pixelStorei(gl.UNPACK_SKIP_ROWS, 0);
+          renderer.state.bindFramebuffer(gl.FRAMEBUFFER, null);
+          gl.deleteFramebuffer(fb);
+          gl.deleteTexture(t);
+          bmp.close();
+        }
+      })
+      .catch(() => {});
+  }
+
+  function startStagedUpload(tex) {
+    let job = staged.get(tex);
+    if (job) return job;
+    const { width: w, height: h } = tex.image;
+    job = { glTex: gl.createTexture(), w, h, row: 0, ext: null };
+    renderer.state.bindTexture(gl.TEXTURE_2D, job.glTex);
+    // the same format three.js picks for an sRGB 8-bit texture, so the dome's colours are identical
+    gl.texStorage2D(gl.TEXTURE_2D, Math.floor(Math.log2(Math.max(w, h))) + 1, gl.SRGB8_ALPHA8, w, h);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, tex.wrapS === THREE.RepeatWrapping ? gl.REPEAT : gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    staged.set(tex, job);
+    return job;
+  }
+
+  /** Copies `rows` more rows (all of them when rows >= the rest); true once complete, mipmaps included. */
+  function stepStagedUpload(tex, job, rows) {
+    if (job.ext) return true;
+    renderer.state.bindTexture(gl.TEXTURE_2D, job.glTex);
+    const n = Math.min(rows, job.h - job.row);
+    setUnpack(job.row);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, job.row, job.w, n, gl.RGBA, gl.UNSIGNED_BYTE, tex.image);
+    gl.pixelStorei(gl.UNPACK_SKIP_ROWS, 0);
+    job.row += n;
+    if (job.row < job.h) return false;
+    gl.generateMipmap(gl.TEXTURE_2D);
+    job.ext = new THREE.ExternalTexture(job.glTex);
+    job.ext.userData.stagedSource = tex;
+    return true;
+  }
+
+  /** Completes a staged texture now: the remaining rows in one copy (the whole bitmap when none went yet). */
+  function finishStagedNow(tex, job) {
+    if (!job.ext) stepStagedUpload(tex, job, job.h);
+  }
+
+  /** One strip per rendered frame for the first unfinished staged upload. */
+  function stepStagedUploads() {
+    if (!skipRowsWorks) return; // then the panorama is copied whole when the sector switches (gpuTextureFor)
+    for (const [tex, job] of staged) {
+      if (!job.ext) {
+        stepStagedUpload(tex, job, STAGE_ROWS);
+        return;
+      }
+    }
+  }
+
+  /** What the dome should sample for a decoded backdrop: a staged panorama is finished now if it isn't yet. */
+  function gpuTextureFor(tex) {
+    if (!tex || !canStageTexture(tex)) return tex;
+    const job = startStagedUpload(tex);
+    finishStagedNow(tex, job);
+    return job.ext;
+  }
+
+  function releaseStaged(tex) {
+    const job = staged.get(tex);
+    if (!job) return;
+    gl.deleteTexture(job.glTex);
+    if (job.ext) job.ext.dispose();
+    staged.delete(tex);
+  }
+
+  // After a lost and restored WebGL context three.js re-uploads its own textures; the staged ones are gone with
+  // the old context, so they are forgotten and the one on screen is staged again (its bitmap is still decoded).
+  if (canStage && renderer.domElement) {
+    renderer.domElement.addEventListener('webglcontextrestored', () => {
+      const shown = srcOf(backdropDome.material.uniforms.uMap.value);
+      staged.clear();
+      if (shown && canStageTexture(shown)) backdropDome.material.uniforms.uMap.value = gpuTextureFor(shown);
+    });
+  }
+
   /**
    * Release GPU copies of backdrops that are neither displayed nor queued next, and forget the
    * least recently used decoded images beyond MAX_DECODED_BACKDROPS (they are re-fetched from the
    * HTTP cache and re-decoded off-thread if that sector comes up again).
    */
   function trimBackdropGpu() {
-    const current = backdropDome.material.uniforms.uMap.value;
+    const current = srcOf(backdropDome.material.uniforms.uMap.value);
     const queuedPath = queuedThemeIdx >= 0 ? THEMES[queuedThemeIdx].image : null;
     for (const [path, tex] of resolvedTextures) {
       if (tex === current || path === queuedPath) continue;
@@ -757,6 +901,7 @@ export function buildSpaceEnvironment(scene, renderer = null, options = {}) {
         tex.dispose(); // GPU memory only; the decoded image stays cached for a later re-upload
         gpuResident.delete(tex);
       }
+      releaseStaged(tex);
     }
     if (current) gpuResident.add(current);
 
@@ -765,6 +910,7 @@ export function buildSpaceEnvironment(scene, renderer = null, options = {}) {
       if (excess <= 0) break;
       if (tex === current || path === queuedPath) continue;
       tex.dispose();
+      releaseStaged(tex);
       if (tex.image && typeof tex.image.close === 'function') tex.image.close();
       resolvedTextures.delete(path);
       texCache.delete(path);
@@ -790,6 +936,10 @@ export function buildSpaceEnvironment(scene, renderer = null, options = {}) {
     if (queuedThemeIdx < 0) return;
     const path = THEMES[queuedThemeIdx].image;
     const tex = resolvedTextures.get(path);
+    if (tex && canStageTexture(tex)) {
+      startStagedUpload(tex); // copied a strip per frame from here on (stepStagedUploads)
+      return;
+    }
     if (tex && renderer && typeof renderer.initTexture === 'function' && !gpuResident.has(tex)) {
       renderer.initTexture(tex);
       gpuResident.add(tex);
@@ -805,11 +955,19 @@ export function buildSpaceEnvironment(scene, renderer = null, options = {}) {
     const bdUniforms = backdropDome.material.uniforms;
     const mode = forcedRenderMode ?? themeRenderMode(currentTheme);
     bdUniforms.uRenderMode.value = mode;
-    const tex = bdUniforms.uMap.value;
+    const tex = srcOf(bdUniforms.uMap.value);
     if (tex) {
       const wrap = mode > 0.5 && mode < 1.5 ? THREE.RepeatWrapping : THREE.ClampToEdgeWrapping;
-      // only re-upload (5+ MB + mipmaps) when the wrap mode actually changes
-      if (tex.wrapS !== wrap) {
+      const job = staged.get(tex);
+      if (job) {
+        // a staged panorama's GL texture is the environment's own: set its wrap mode directly (no re-upload)
+        if (tex.wrapS !== wrap) {
+          tex.wrapS = wrap;
+          renderer.state.bindTexture(gl.TEXTURE_2D, job.glTex);
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, wrap === THREE.RepeatWrapping ? gl.REPEAT : gl.CLAMP_TO_EDGE);
+        }
+      } else if (tex.wrapS !== wrap) {
+        // only re-upload (5+ MB + mipmaps) when the wrap mode actually changes
         tex.wrapS = wrap;
         tex.needsUpdate = true;
       }
@@ -904,7 +1062,7 @@ export function buildSpaceEnvironment(scene, renderer = null, options = {}) {
 
     const token = ++activeLoadToken;
     if (resolvedTextures.has(theme.image)) {
-      bdUniforms.uMap.value = touchBackdrop(theme.image);
+      bdUniforms.uMap.value = gpuTextureFor(touchBackdrop(theme.image));
       bdUniforms.uHasMap.value = 1.0;
       syncRenderMode();
       trimBackdropGpu();
@@ -913,7 +1071,7 @@ export function buildSpaceEnvironment(scene, renderer = null, options = {}) {
       syncRenderMode();
       loadBackdropTexture(theme.image).then((tex) => {
         if (token !== activeLoadToken || !tex) return;
-        bdUniforms.uMap.value = tex;
+        bdUniforms.uMap.value = gpuTextureFor(tex);
         bdUniforms.uHasMap.value = 1.0;
         syncRenderMode();
         trimBackdropGpu();
@@ -1106,7 +1264,11 @@ export function buildSpaceEnvironment(scene, renderer = null, options = {}) {
     }
     return preloadAllPromise;
   };
-  if (preloadAllInBackground) {
+  // Not on a metered or slow connection (data saver, 2G/3G): ~8 MB of sector images the player may never reach.
+  // The next sector is always fetched one jump ahead anyway.
+  const conn = typeof navigator !== 'undefined' ? navigator.connection : null;
+  const frugalNetwork = Boolean(conn && (conn.saveData || /(^|-)2g$|^3g$/.test(conn.effectiveType || '')));
+  if (preloadAllInBackground && !frugalNetwork) {
     const idle = window.requestIdleCallback || ((cb) => setTimeout(cb, 1));
     setTimeout(() => idle(() => preloadAll()), 5000);
   }

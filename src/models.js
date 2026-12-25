@@ -1624,7 +1624,9 @@ export function createBackdropDome(radius = 9000, nebulaDome = null) {
         float mask = 0.0;
         vec3 texCol = vec3(0.0);
 
-        if (uRenderMode > 1.5) {
+        // uFade is 0 in the hyperspace tunnel: the painting isn't shown, so it isn't sampled either (every output below
+        // reduces to the void / background colour then; uFade is a uniform, so derivatives stay well defined).
+        if (uRenderMode > 1.5 || uFade <= 0.001) {
           mask = 0.0;
         } else if (uRenderMode > 0.5) {
           // 360-degree cylindrical wrap: covers the whole sphere (see panoSample)

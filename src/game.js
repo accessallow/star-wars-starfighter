@@ -151,7 +151,8 @@ export class StarfighterGame {
     // Environment
     this.env = buildSpaceEnvironment(this.scene, this.renderer, {
       starCount: this.quality.starCount,
-      preloadAllBackdrops: this.quality.tier !== 'low'
+      preloadAllBackdrops: this.quality.tier !== 'low',
+      halfPanoramas: this.quality.halfPanoramas
     });
 
     // Player X-Wing container (physics transform) + visual model (banks during turns)

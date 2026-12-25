@@ -32,7 +32,8 @@ const TIERS = {
     hudDpr: 2,
     hudFps: 60,
     menuFps: 60,
-    lowFxCss: false
+    lowFxCss: false,
+    halfPanoramas: false
   },
   medium: {
     tier: 'medium',
@@ -54,7 +55,8 @@ const TIERS = {
     hudDpr: 1.5,
     hudFps: 60,
     menuFps: 60,
-    lowFxCss: false
+    lowFxCss: false,
+    halfPanoramas: false
   },
   low: {
     tier: 'low',
@@ -76,7 +78,9 @@ const TIERS = {
     hudDpr: 1,
     hudFps: 30,
     menuFps: 30,
-    lowFxCss: true
+    lowFxCss: true,
+    // 360° sectors use their 1946×512 copies: 5 MB of graphics memory each instead of 21 MB
+    halfPanoramas: true
   }
 };
 
