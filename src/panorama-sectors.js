@@ -154,10 +154,10 @@ export const PANORAMA_SECTORS = [
     image: `${PANO}jedha_orbital_cataclysm.jpg`,
     bg: 0x030303,
     sunColor: 0xffe2c4,
-    rimColor: 0xc07a40,
+    rimColor: 0xe0703a,
     asteroidColor: 0x6b5544,
-    nebulaA: 0x171411, nebulaB: 0xa88b72, nebulaC: 0x0b0a09,
-    heroAz: -55, sunAz: -40, sunEl: 35,
+    nebulaA: 0x171411, nebulaB: 0xa38d76, nebulaC: 0x0b0a09,
+    heroAz: -55, sunAz: -20, sunEl: 30,
     brightness: 0.92
   },
   {
