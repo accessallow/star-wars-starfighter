@@ -163,7 +163,8 @@ of boost is refused with a buzz and a red flash on its HUD chip, rather than sil
 than frames. The handler <em>adds</em> each one into <code>mouseDelta</code> (<code>+=</code>, not <code>=</code>); the frame takes the total and zeroes it.
 If the handler used <code>=</code>, every event but the last in each frame would be lost and the mouse would feel sluggish and inconsistent.</p></aside>
 <aside class="callout warn"><p><b>Without pointer lock you hit the wall.</b> Unlocked steering is based on cursor movement, so when the cursor reaches the edge
-of the screen you simply cannot turn any further that way. That is why the HUD has a <b>MOUSE LOCK</b> button and the <kbd>F</kbd> key.</p></aside>
+of the screen you simply cannot turn any further that way. For a long time the lock was opt-in (the <b>MOUSE LOCK</b> button or <kbd>F</kbd>), and a
+player who never found it felt the ship "struggle" to point where they wanted. Now LAUNCH, RESUME and CONTINUE lock the mouse automatically (below).</p></aside>
 
 <h3>Pointer lock</h3>
 <p><a class="term" href="glossary.html#pointer-lock">Pointer lock</a> is the browser feature first-person games rely on: the cursor disappears and
@@ -172,10 +173,14 @@ stays put, and you receive unlimited relative movement.</p>
 {{code:src/game.js|find=document.addEventListener('pointerlockchange', () => {|after=7|title=_bindEvents: keep the button label in sync}}
 <ul>
   <li><code>requestPointerLock()</code> only works in response to a user action (a click or key press). The F key and the HUD button both qualify.</li>
+  <li><b>Locking on launch.</b> {{ref:src/game.js|symbol=autoLockMouse}} is called from the LAUNCH, RESUME and CONTINUE handlers in <code>main.js</code>,
+    unless the pilot turned the lock off with <kbd>F</kbd> (remembered in <code>localStorage</code>) or the device has no fine pointer (a touch screen).
+    Order matters: <code>requestFullscreen()</code> <em>uses up</em> the click's "user activation", so a lock requested after it is refused with
+    <code>NotAllowedError</code>. LAUNCH therefore asks for the lock first ({{ref:src/main.js|find=requestFullscreen uses up the click's user activation}}).</li>
   <li>The game never assumes the lock is active: it asks <code>document.pointerLockElement</code> each time. The browser can end the lock
     at any moment (the player presses Esc, switches tab…), so the <code>pointerlockchange</code> event is the single source of truth for the button label.</li>
-  <li><code>pause()</code> and <code>_gameOver()</code> release the lock so you get your cursor back for the menus. <code>resume()</code> does not re-lock:
-    after a pause you must press F or the button again.</li>
+  <li><code>pause()</code> and <code>_gameOver()</code> release the lock so you get your cursor back for the menus. <code>resume()</code> itself does not re-lock
+    (a harness or script can call it without a click); the RESUME button and the <kbd>P</kbd> key call <code>autoLockMouse()</code> right after it.</li>
 </ul>
 
 <h3>Mouse buttons</h3>

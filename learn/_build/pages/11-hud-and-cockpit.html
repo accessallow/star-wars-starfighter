@@ -155,6 +155,9 @@ flowchart LR
   <li>{{ln:src/hud.js|find=item.el.style.transform = `translate3d(}} <b>Move with transform.</b> Same idea as the bars: <code>translate3d(x, y, 0)</code> moves the bracket on the compositor; <code>translate(-50%, -50%)</code> centres it on the point. Setting <code>left</code>/<code>top</code> instead would trigger layout every frame for every bracket.</li>
   <li>{{ln:src/hud.js|find=if (item.prevHp !== hpPct) {}} <b>Per-node dirty checks.</b> Each pooled bracket remembers its last locked/boss/HP/text state and only touches the DOM when one changes.</li>
   <li>{{ln:src/hud.js|find=if (item.prevLabel !== enemy.label || (metaTick}} <b>Dirty checks aren't always enough.</b> The range readout ("TIE FIGHTER • 312M") changes by a metre or more on almost every frame while ships close in, so the check above passed for every bracket every frame: up to 18 text layouts and repaints per frame. Now the range is rewritten at most 10 times a second (<code>metaTick</code>), which reads exactly the same to a pilot.</li>
+  <li>{{ln:src/hud.js|find=const turret = enemy.kind === 'turret';}} <b>Turrets are markers, not brackets.</b> A gunboat's four turrets are separate
+    targets, and four full brackets with four labels made one ship look like a swarm. A <code>turret</code> class shrinks them to small markers on the hull;
+    only the locked turret shows its label and HP bar, and the gunboat's own label counts the turrets down.</li>
   <li>{{ln:src/hud.js|find=const all = friendlies.length ? enemies.concat(friendlies) : enemies;}} <b>Friendly ships share the pools.</b> In objective waves the Rebel transport or cruiser is appended to the list and gets a green bracket and green arrows (a <code>friendly</code> CSS class), with its hull in the same HP bar. One loop, one pool, one more class: no second rendering path.</li>
 </ol>
 <p>Off-screen and behind-you enemies get an arrow on an ellipse around the screen centre:</p>
