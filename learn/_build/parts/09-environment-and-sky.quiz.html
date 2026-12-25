@@ -35,11 +35,11 @@
   <p class="prompt">A 1344 × 756 backdrop with mipmaps takes about 5.4 MB of GPU memory. What does the game do to keep this in check?</p>
   <ul class="choices">
     <li>It compresses textures to JPEG on the GPU</li>
-    <li>It loads all 18 backdrops at start-up so it never has to load again</li>
+    <li>It loads all 29 backdrops at start-up so it never has to load again</li>
     <li>It keeps only the current and the queued-next backdrop on the GPU, calls <code>dispose()</code> on the others, and keeps at most 4 decoded images in an LRU cache in RAM</li>
     <li>It halves the resolution of every backdrop</li>
   </ul>
-  <div class="explain"><code>trimBackdropGpu</code> frees GPU copies of everything but the current and queued textures (instead of ~97 MB for all 18), and evicts the least recently used decoded images beyond <code>MAX_DECODED_BACKDROPS = 4</code>.</div>
+  <div class="explain"><code>trimBackdropGpu</code> frees GPU copies of everything but the current and queued textures (instead of ~330 MB for all 29), and evicts the least recently used decoded images beyond <code>MAX_DECODED_BACKDROPS = 4</code>.</div>
 </div>
 
 <div class="quiz-q" data-correct="1">
@@ -69,8 +69,30 @@
   <ul class="choices">
     <li>To download the image for the first time</li>
     <li>To pick which sector comes next</li>
-    <li>To upload the already-decoded next backdrop to the GPU (<code>renderer.initTexture</code>) at a calm moment, so the actual sector swap mid-warp doesn't stall a frame</li>
+    <li>To start copying the already-decoded next backdrop to the GPU, a strip of rows per frame, while there's no combat, so neither the copy nor the sector swap mid-warp stalls a frame</li>
     <li>To fade the sky to black</li>
   </ul>
-  <div class="explain">The next sector was chosen and downloaded one sector ahead. What remains is the GPU upload, which can cause a hitch, so it's done when there's no combat. Fading is <code>setWarpFade</code>'s job.</div>
+  <div class="explain">The next sector was chosen and downloaded one sector ahead. What remains is the GPU upload, which took 10–35 ms in one go, so it's spread over several frames (<code>stepStagedUploads</code>) while there's no combat. Fading is <code>setWarpFade</code>'s job.</div>
+</div>
+
+<div class="quiz-q" data-correct="1">
+  <p class="prompt">A 360° sector's painting covers the whole horizon. Why is it a 4:1 image?</p>
+  <ul class="choices">
+    <li>Because GPUs can only load images whose width is a power of two</li>
+    <li>It spans 360° across and 90° up and down (±45°), and 360 ÷ 90 = 4, so every pixel covers the same angle in both directions and nothing is stretched</li>
+    <li>Because the screen is 16:9 and four screens fit around you</li>
+    <li>To leave room for the procedural stars inside the image</li>
+  </ul>
+  <div class="explain"><code>panoSample</code> maps azimuth with <code>u = 0.5 + az / 2π</code> and elevation with <code>v = 0.5 + el / (π/2)</code>: a full turn across and a quarter turn up and down. At 4:1 those scales match. Past ±45° the shader fades into haze (and stars, if that sky is dark).</div>
+</div>
+
+<div class="quiz-q" data-correct="3">
+  <p class="prompt">You've flown 20 of the 29 sectors once each and the other 9 never. You clear a wave. Where can the jump take you?</p>
+  <ul class="choices">
+    <li>Anywhere: the next sector is picked with <code>Math.random()</code></li>
+    <li>Only back to the sector you started this run in</li>
+    <li>Any sector except the one on screen</li>
+    <li>One of the 9 you've never flown, picked at random among them</li>
+  </ul>
+  <div class="explain"><code>pickNextThemeIdx</code> keeps only the sectors with the lowest visit count (here 0), minus the one on screen, and picks randomly among those. The counts are kept in <code>localStorage</code>, so this holds across runs and reloads in the same browser.</div>
 </div>

@@ -5,7 +5,7 @@ minutes: 30
 -->
 <h2>What you built</h2>
 <p><em>Star Wars: Rogue Starfighter</em> is a 3D space-combat game that runs in a web browser. You fly a T-65 X-Wing against waves of
-TIE fighters across 18 painted "sectors" (deep-space vistas and planetary skies), jump to hyperspace between waves, and can unleash a
+TIE fighters across 29 painted "sectors" (deep-space vistas, planetary skies and full 360° worlds), jump to hyperspace between waves, and can unleash a
 Jedi shockwave. Everything you see is drawn with <a class="term" href="glossary.html#threejs">Three.js</a>, a JavaScript library that
 talks to the graphics card through <a class="term" href="glossary.html#webgl">WebGL</a>.</p>
 <figure class="shot pair"><img src="img/launch-screen.webp" alt="The launch screen: controls guide, evasive manoeuvres, pilot name, difficulty and the LAUNCH button" loading="lazy" width="1280" height="720"><img src="img/hud-overview.webp" alt="In flight: the X-Wing in chase view over Kuat with target brackets, radar, coordinate tapes and HUD panels" loading="lazy" width="1280" height="720"><figcaption><b>Left:</b> the launch screen, all built from HTML in <code>play.html</code>. <b>Right:</b> a few seconds later in Kuat orbit: the 3D world is one WebGL canvas (Three.js), and everything written on top of it (score, bars, brackets, radar, rulers) is the HUD. By the end of this course you will know which file draws every pixel in these two pictures.</figcaption></figure>
@@ -14,7 +14,7 @@ talks to the graphics card through <a class="term" href="glossary.html#webgl">We
 <p>Three facts shape the whole codebase:</p>
 <ul>
   <li><b>No framework, no bundler for game code.</b> The browser loads plain JavaScript <a class="term" href="glossary.html#es-module">ES modules</a> straight from <code>src/</code>. The only build step in the repo is an optional one that minifies Three.js.</li>
-  <li><b>No 3D model or sound-effect files (almost).</b> Ships are assembled from boxes and cylinders in code, and most sounds are synthesised live. The exceptions: 18 background paintings, two small noise textures, a music MP3, and one explosion recording.</li>
+  <li><b>No 3D model or sound-effect files (almost).</b> Ships are assembled from boxes and cylinders in code, and most sounds are synthesised live. The exceptions: 29 background paintings (18 in 16:9 and 11 wrap-around panoramas), two small noise textures, a music MP3, and one explosion recording.</li>
   <li><b>One big class runs the game.</b> <code>StarfighterGame</code> in <code>src/game.js</code> (about 3,400 lines) owns almost everything. It's a classic <a class="term" href="glossary.html#god-class">god class</a>: easy to start with, harder to grow. We'll be honest about that throughout the course.</li>
 </ul>
 <aside class="callout analogy"><p>Think of the game as a theatre production. <code>play.html</code> is the building, <code>main.js</code> is the front door,
@@ -36,7 +36,8 @@ the camera is the audience's seat, and the renderer is the lighting crew that tu
     <tr><td><code>src/leaderboard.js</code>, <code>src/leaderboard-ui.js</code></td><td>Shared leaderboards in the game: pilot name, the board on L, game-over results, live pilots and rivalry</td><td><a href="16-leaderboards.html">16</a></td></tr>
     <tr><td><code>leaderboard/</code></td><td>The only server-side code: a Cloudflare Worker with a D1 database and a Durable Object for live presence</td><td><a href="16-leaderboards.html">16</a></td></tr>
     <tr><td><code>src/models.js</code></td><td>Builds the X-Wing, TIEs, power-ups, sky domes from code</td><td><a href="08-procedural-models.html">08</a></td></tr>
-    <tr><td><code>src/environment.js</code></td><td>18 sector themes, sky, stars, galaxies, asteroids, background loading</td><td><a href="09-environment-and-sky.html">09</a></td></tr>
+    <tr><td><code>src/environment.js</code></td><td>The 18 16:9 sector themes, sky, stars, galaxies, asteroids, background loading, which sector comes next</td><td><a href="09-environment-and-sky.html">09</a></td></tr>
+    <tr><td><code>src/panorama-sectors.js</code></td><td>The 11 full-360° sectors (painting, colours, best view, sun direction)</td><td><a href="09-environment-and-sky.html">09</a></td></tr>
     <tr><td><code>src/fx.js</code></td><td>Particles, explosions, debris, light pool, shield bubble, bolts, trails</td><td><a href="10-visual-effects.html">10</a></td></tr>
     <tr><td><code>src/hud.js</code>, <code>src/cockpit.js</code></td><td>Heads-up display and cockpit instruments</td><td><a href="11-hud-and-cockpit.html">11</a></td></tr>
     <tr><td><code>src/audio.js</code></td><td><code>SoundEngine</code>: synthesised effects, music, explosion sample</td><td><a href="12-audio.html">12</a></td></tr>

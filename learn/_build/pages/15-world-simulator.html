@@ -106,10 +106,11 @@ switch sector, so the controls always show the truth. And {{ref:src/simulator.js
 controls into one object, which is used for three things: "Save As Custom Preset", the World Builder's sky snapshot, and the "Copy Theme
 JS" button ({{ref:src/simulator.js|symbol=_exportThemeJS}}) that puts a theme definition on the clipboard for pasting into
 <code>SECTOR_THEMES</code> in <code>environment.js</code>.</p>
-<aside class="callout warn"><p>Two honest caveats. <b>Custom presets live only in memory</b> (<code>this.customPresets</code>): reload the page
-and they're gone. And <b>"Copy Theme JS" produces JSON in which colours are strings</b> like <code>"sunColor": "0xffcf94"</code>,
-while the real themes use numbers (<code>sunColor: 0xffcf94</code>). When you paste, remove those quotes; some code paths
-(<code>setHex</code>) happen to tolerate the string, others (<code>new THREE.Color(…)</code>) would treat it as an unknown CSS colour.</p></aside>
+<aside class="callout warn"><p>An honest caveat: <b>custom presets live only in memory</b> (<code>this.customPresets</code>): reload the page
+and they're gone. "Copy Theme JS" used to have a second problem. It emitted only the tuned fields, as JSON with colours as strings
+(<code>"sunColor": "0xffcf94"</code>), so a pasted entry lacked <code>bg</code>, the nebula and asteroid colours and broke
+<code>applyTheme</code>. It now writes the <em>complete</em> entry, every field of the base stage with the panel's values on top and colours
+as <code>0x…</code> numbers, ready to paste into <code>SECTOR_THEMES</code> or <code>PANORAMA_SECTORS</code>.</p></aside>
 
 <h3>Drag and drop a backdrop</h3>
 {{code:src/simulator.js|find=const loadFile = (file) => {|after=8|title=Turning a dropped image into a sky}}
@@ -118,6 +119,24 @@ while the real themes use numbers (<code>sunColor: 0xffcf94</code>). When you pa
 The window-level <code>dragover</code>/<code>drop</code> listeners call <code>preventDefault()</code>, which is required: without it,
 the browser's default action for a dropped image is to navigate away and open it. Object URLs here are never revoked
 (<code>URL.revokeObjectURL</code>), so each dropped image stays in memory until the page closes; fine for a tool, worth knowing.</p>
+
+<h3>Trying out a 360° stage before it goes into the game</h3>
+<p>The simulator is where new sectors are vetted. The 11 panoramas lived here alone, on a separate branch, until they looked right; only then
+were they added to the game. The tools for that:</p>
+<ul>
+  <li><b>Render modes</b> on the keys <kbd>0</kbd>–<kbd>3</kbd>: <b>0. Auto</b> uses each sector's own mode (16:9 for the original 18, 360° for
+    panoramas), and <kbd>1</kbd>/<kbd>2</kbd>/<kbd>3</kbd> force 16:9, 360° or the purely procedural sky for every sector
+    ({{ref:src/simulator.js|find=if (e.code === 'Digit0') this._setRenderMode(null);}}). <code>null</code> means "no override", so switching
+    sector with Auto selected always shows that sector as the game would.</li>
+  <li><b>Dropping a wide image</b> (at least 3:1) switches to 360° on its own ({{ref:src/simulator.js|find=const wide = (tex.userData.aspect || 0) >= 3;}}):
+    a panorama shown as a 16:9 window would just look squashed.</li>
+  <li><b>The 360° Sky Stars slider</b> scales the procedural stars above a panorama (<code>panoStars</code>), and is part of the exported theme.</li>
+  <li><b>Registering stages for the simulator only.</b> <code>buildSpaceEnvironment</code> accepts <code>extraThemes</code>
+    ({{ref:src/environment.js|find=const allThemes = options.extraThemes}}): pass a list there from <code>simulator.js</code> and those stages
+    appear in the simulator's world list, while the game, which passes none, never sees them.</li>
+</ul>
+<aside class="callout try"><p>Pick <b>Corellia — Hidden Base</b>, press <kbd>1</kbd> and then <kbd>2</kbd> to compare the same painting as a 16:9 window
+and as a full wrap, then look behind you in 360° mode: the two ends of the painting meet there, with no visible join.</p></aside>
 
 <h2>The warp lab: scrubbing time</h2>
 <p>The game plays the hyperspace jump as a 4.4-second sequence keyed to one <code>progress</code> value (see
@@ -406,6 +425,13 @@ reorder, clear, import, "center on view" and the start of a drag. It is <b>not</
 to whatever the previous recorded action was. Also, a plain click that merely <em>selects</em> a layer pushes a snapshot (the push happens
 on mouse-down, before we know whether you'll drag), creating "empty" undo steps. And the sky settings aren't part of the snapshot, so undo
 never reverts sky changes.</p></aside>
+<p><b>Fixed since, except the last point.</b> A drag now remembers the "before" state on mouse-down but only records it on the first real
+movement ({{ref:src/world-builder.js|find=this._pushUndoSnapshot(this._dragState.before);}}), so selecting no longer makes empty steps. Wheel
+resizing and inspector edits now record one step <em>per gesture</em>:</p>
+{{code:src/world-builder.js|symbol=_pushUndoForGesture}}
+<p>Every wheel tick calls it, but only the first one of a burst (a different kind of edit, or more than 600 ms since the last) actually takes a
+snapshot. Twenty ticks of the wheel are one Ctrl+Z, which is what a person means by "undo that resize". Sky settings still aren't in the
+snapshot.</p>
 
 <h3>Autosave with a debounce</h3>
 <p>Your work survives a reload because the builder autosaves to <a class="term" href="glossary.html#localstorage">localStorage</a>. But
@@ -425,6 +451,12 @@ dragging a layer generates dozens of changes per second, and serialising and wri
 <code>blob:</code> URLs that die with the page). After a reload, a layer that used your uploaded <code>custom_1</code> image can't find its
 asset, and the fallback in <code>_createLayerFromData</code> silently turns it into a <b>Nebula Ribbon</b>. Built-in tray assets survive
 fine. Storing small uploads as data URLs, or in IndexedDB, would fix it.</p></aside>
+<aside class="callout note"><p><b>Fixed since.</b> Uploads are now saved as files in <a class="term" href="glossary.html#indexeddb">IndexedDB</a>
+(database <code>{{ref:src/world-builder.js|find=const UPLOAD_DB = 'sw_world_builder_uploads';}}</code>), which, unlike <code>localStorage</code>,
+can hold real binary files of many megabytes. At start-up {{ref:src/world-builder.js|symbol=_restoreUploads}} brings them back
+<em>before</em> the autosave is read (<code>this.ready</code> chains the two), so the layers find their images again, and
+{{ref:src/world-builder.js|symbol=_syncStoredUploads}} drops stored files that no layer uses any more. The callout above is kept because
+the reasoning is the useful part: the autosave saved <em>references</em> to things that only existed in memory.</p></aside>
 
 <h3>Export and import: serialisation</h3>
 <p><a class="term" href="glossary.html#serialization">Serialisation</a> means turning live objects into a format that can be saved or
@@ -438,10 +470,13 @@ clipboard. Import ({{ref:src/world-builder.js|symbol=importWorldPayload}}) pushe
 injected callback, rebuilds the layers, and remaps old asset ids (<code>LEGACY_ASSET_REMAP</code>) from an earlier version of the tool.</p>
 <aside class="callout bug"><p>Two gaps. First, nothing in the game reads <code>.world.json</code> files: <code>game.js</code> and
 <code>environment.js</code> have no loader for this schema, so an exported world is (for now) a hand-off document, not something you can
-play. Second, the import fallback tries to match a missing asset by <code>l.fileName</code>, but exported layers don't contain a
+play. Second, the import fallback tried to match a missing asset by <code>l.fileName</code>, but exported layers don't contain a
 <code>fileName</code> field (only the <code>assets</code> list does), and layer names like "Gas Giant 2" rarely equal asset names, so
-uploaded images again fall back to the Nebula Ribbon. A malformed file is silently ignored (<code>catch {}</code>) with no message to the
+uploaded images again fell back to the Nebula Ribbon. A malformed file is silently ignored (<code>catch {}</code>) with no message to the
 user.</p></aside>
+<p>The second gap is fixed: the import now looks each layer's asset up in the export's own <code>assets</code> list, matches it to an
+uploaded image by file name, and when an image really is missing it still uses the Nebula Ribbon but <em>lists</em> the missing files on
+the import button ({{ref:src/world-builder.js|find=this.lastImportMissing = [...missing];}}), so you know which images to upload again.</p>
 
 <h3>Animated GIFs</h3>
 <p>Drop a GIF and the builder uses the browser's <code>ImageDecoder</code> API (Chromium) to decode it frame by frame into a canvas

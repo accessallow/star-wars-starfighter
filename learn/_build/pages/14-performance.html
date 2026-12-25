@@ -268,12 +268,14 @@ intermediate numbers, which only a rewrite of the giant update functions would r
 collections long enough to miss a frame. Check pause times (a performance trace) before you start pooling everything.</p></aside>
 
 <h2>GPU memory: textures</h2>
-<p>A JPEG is compressed on disk, but on the GPU a texture is stored uncompressed: width × height × 4 bytes, plus about a third more for mipmaps. The 18 painted sector backdrops were all kept on the GPU at once (about 97 MB). Now only the active one and the next queued one stay resident:</p>
+<p>A JPEG is compressed on disk, but on the GPU a texture is stored uncompressed: width × height × 4 bytes, plus about a third more for mipmaps. The 18 original painted backdrops were all kept on the GPU at once (about 97 MB). With the 11 wrap-around 360° sectors (about 21 MB each) that approach would now need about 330 MB. Only the active backdrop and the next queued one stay resident:</p>
 {{code:src/environment.js|symbol=trimBackdropGpu|hl=tex.dispose(); // GPU memory only}}
 <ul>
   <li><code>tex.dispose()</code> frees the GPU copy only; the decoded image stays in RAM, so if that sector returns, re-uploading it is quick.</li>
   <li>Beyond 4 decoded images, the least recently used ones are dropped entirely (a <code>Map</code> keeps insertion order, used as an LRU list) and would be re-fetched from the browser cache.</li>
-  <li>The next backdrop is uploaded deliberately at a calm moment, the start of a hyperspace jump, with <code>renderer.initTexture</code> ({{ref:src/environment.js|symbol=prepareQueuedBackdrop}}), so the mid-warp sector swap doesn't stall.</li>
+  <li>The next backdrop is uploaded deliberately at a calm moment, the start of a hyperspace jump ({{ref:src/environment.js|symbol=prepareQueuedBackdrop}}), and not in one go: a strip of 128 rows per frame into a texture the environment owns (details in <a href="09-environment-and-sky.html">Environment &amp; Sky</a>). In one call a 360° panorama took about 35 ms on the Iris Xe, and an old 16:9 backdrop 30–100 ms with the processor slowed 4× to imitate a weak device; as strips it's 1–9 ms per frame.</li>
+  <li>The low quality tier uses half-size copies of the 360° paintings (1946 × 512, about 5 MB on the GPU like a 16:9 backdrop): <code>halfPanoramas</code> in {{ref:src/quality.js|find=halfPanoramas: true}}.</li>
+  <li>On a data-saver or 2G/3G connection the game skips its idle-time download of every sector image (about 8 MB); the next sector is always fetched one jump ahead anyway ({{ref:src/environment.js|find=const frugalNetwork}}).</li>
   <li>Images are decoded <em>and flipped</em> off the main thread with <code>createImageBitmap(blob, { imageOrientation: 'flipY' })</code> ({{ref:src/environment.js|symbol=loadBackdropBitmap}}). Uploading an <code>&lt;img&gt;</code> with Three.js's default <code>flipY</code> made Chrome flip it synchronously: about 30 ms on the Iris Xe at every jump.</li>
 </ul>
 <p>The JPEG files themselves were re-encoded, from 10 MB to 2.1 MB in total, which mostly speeds up the first load.</p>
@@ -306,7 +308,7 @@ collections long enough to miss a frame. Check pause times (a performance trace)
   <tr><td>Hit, boost, warp and Jedi screen-edge glows</td><td>Transitioning a large blurred inset <code>box-shadow</code> repaints the full viewport on every frame of the transition</td><td>One pre-painted layer per glow; a hit only fades its <code>opacity</code> (compositor-only)</td></tr>
   <tr><td>Off-screen arrows</td><td><code>filter: drop-shadow</code> on each moving arrow = one blur pass per arrow per frame</td><td>Triangle and glow baked into one SVG background image</td></tr>
   <tr><td>Bracket range text</td><td>Changed every frame for every bracket: text layout + repaint ×18</td><td>Rewritten at most 10× a second</td></tr>
-  <tr><td>Galaxy-map route animations</td><td>Infinite <code>background-position</code>/<code>box-shadow</code> animations kept repainting the <em>hidden</em> map through every fight</td><td><code>animation-play-state: paused</code> unless the map is on screen</td></tr>
+  <tr><td>Galaxy-map route animations</td><td>Infinite <code>background-position</code>/<code>box-shadow</code> animations kept repainting the <em>hidden</em> map through every fight</td><td><code>animation-play-state: paused</code> unless the map is on screen (and later, see below, no repaint while it is)</td></tr>
   <tr><td>Status bars, HP bars, battery</td><td>A new CSS transition per change; <code>width</code> changes; a filter on the battery</td><td><code>scaleX</code> everywhere, no transitions, static <code>box-shadow</code> glow</td></tr>
 </table>
 <p>Here is the glow rebuilt as layers. The state classes on <code>#screen-fx</code> are unchanged, so <code>flashHit</code> didn't change at all; only what the classes do changed:</p>
@@ -319,6 +321,11 @@ collections long enough to miss a frame. Check pause times (a performance trace)
   <tr><td>Laptop at 150% display scaling</td><td>83 → 22</td><td>23 ms → 17 ms</td></tr>
 </table>
 <aside class="callout key"><p>Lessons worth keeping: <strong>an overlay is part of the frame too</strong>, since the browser must repaint and composite it over the game every frame; <strong>animate only <code>transform</code> and <code>opacity</code></strong> (shadows, filters, <code>width</code> and backgrounds all repaint); <strong>dirty checks only help if the value really stays put</strong>; and <strong>hidden is not free</strong>, because an element at <code>opacity: 0</code> still runs its animations.</p></aside>
+<h3>The same lesson, one more time: the jump</h3>
+<p>Pausing the map's animations while it was hidden fixed the fights, but they still ran while the map was <em>visible</em>, during every hyperspace jump. A trace of one jump counted 128 repaints of the full-screen <code>#hud</code> layer and 160 layouts: the jump line's marching dashes animated <code>background-position</code> and the destination's ring animated a growing <code>box-shadow</code>, and either one repaints the layer it sits in, which here is the size of the screen. Both were rebuilt from the compositor's two cheap properties:</p>
+{{code:styles.css|find=.gmap-jump::before {|after=10|hl=animation: gmapDash 0.7s linear infinite;}}
+{{code:styles.css|find=@keyframes gmapDash|after=1}}
+<p>The dashes are now a strip a little longer than the line, slid along it with <code>transform: translateX</code> inside an <code>overflow: hidden</code> box. The ring is a copy of the dot that grows with <code>transform: scale</code> while fading out. Same look; the trace dropped to 34 HUD repaints and 68 layouts per jump (the rest are the throttled text readouts).</p>
 <aside class="callout try"><p>Open DevTools → <em>Rendering</em> → tick <em>Paint flashing</em>, then fly into a fight. Green rectangles show what the browser repaints. With these fixes the screen edges stay dark when you're hit; the remaining green boxes are the small number readouts.</p></aside>
 
 <h2>Interactive: a frame-budget model</h2>

@@ -547,6 +547,7 @@ in one function. It also makes the warp <em>scrubbable</em>: the World Simulator
 green, the destination red and pulsing, with a flashing line between them, and the sectors you visited earlier this run are cyan, joined by
 a dotted trail. Holding <kbd>SPACE</kbd> grows it into a large hologram with every sector named ({{ref:src/galaxy-map.js|symbol=GalaxyMap}}).</p>
 <figure class="shot pair"><img src="img/galaxy-scanner.webp" alt="Hyperspace with the scanner turned into a small round galaxy map and MON CALA to KESSEL underneath" loading="lazy" width="1280" height="720"><img src="img/galaxy-hologram.webp" alt="The galaxy hologram over the dimmed HUD: every sector named, FROM MON CALA REEF ORBIT to KESSEL MAELSTROM" loading="lazy" width="1280" height="720"><figcaption><b>Left:</b> every jump, the scanner becomes the map (here Mon Cala → Kessel). <b>Right:</b> holding <kbd>SPACE</kbd> grows it into the hologram; the flashing line runs from the green dot you left to the red one you are heading for.</figcaption></figure>
+<figure class="shot small"><img src="img/galaxy-map-29.webp" alt="The hologram with all 29 sectors: a dashed gold jump line from Corellia near the core to Crait in the outer rim" loading="lazy" width="910" height="400"><figcaption>With the 360° sectors added the map has 29 stars (their positions are in <code>SECTOR_POSITIONS</code>, {{ref:src/galaxy-map.js|find=export const SECTOR_POSITIONS = {}}). Here a jump from Corellia to Crait. The marching dashes and the destination's pulse are animated with <code>transform</code> and <code>opacity</code> only; see <a href="14-performance.html">Performance</a> for why.</figcaption></figure>
 
 <p>The map never guesses the jump. The environment always draws the <em>next</em> sector one jump ahead, so its backdrop can preload; the
 game reads both ends while the ship aligns, and checks again when the sector really changes:</p>
@@ -557,7 +558,9 @@ game reads both ends while the ship aligns, and checks again when the sector rea
   <li>{{ln:src/game.js|find=this._buildWarpMap();|nth=1}} <b>Built early, shown at ignition.</b> The dots and labels are built during the alignment turn and only faded in
     at ignition, so the jump's busiest moment has nothing extra to do.</li>
   <li>{{ln:src/game.js|find=const arrivedId = this.env.getCurrentTheme().id;}} <b>Trust, but verify</b>: at the sector swap the game compares where it arrived with
-    the map's destination (and would redraw the map if they ever differed), then records the visit in <code>visitedSectors</code>, which
+    the map's destination (and would redraw the map if they ever differed), then records the visit twice: <code>env.recordVisit()</code>
+    adds to this browser's lasting count, which decides which sectors come next (least visited first, see
+    <a href="09-environment-and-sky.html">Environment &amp; Sky</a>), and <code>visitedSectors</code> holds this run's route, which
     drives the cyan dots and the "SECTORS CHARTED" count.</li>
 </ol>
 {{code:src/game.js|symbol=_extendWarpForMap}}

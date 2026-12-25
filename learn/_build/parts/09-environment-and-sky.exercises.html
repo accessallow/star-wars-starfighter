@@ -1,19 +1,12 @@
 <article class="exercise" data-level="easy">
   <h3>A stronger nebula (and a lesson about duplicated numbers)</h3>
-  <p>Make the nebula clouds in space sectors about twice as visible. Where: {{ref:src/environment.js|find=const nebInt = isAtmo ? 0.0 : 0.16;}}.</p>
-  <details class="hint"><summary>Hint 1</summary><p>The intensity <code>0.16</code> is written in <b>three</b> places in <code>environment.js</code>. Search the file for <code>0.16</code>.</p></details>
-  <details class="hint"><summary>Hint 2</summary><p>If you only change <code>applyTheme</code>, the first sector looks right. But after the first hyperspace jump <code>setWarpFade(1.0)</code> writes its own <code>0.16 * clamped</code> and the nebula goes back to faint.</p></details>
+  <p>Make the nebula clouds in space sectors about twice as visible. Where: {{ref:src/environment.js|find=const nebulaBase = (theme) =>}}.</p>
+  <details class="hint"><summary>Hint 1</summary><p>The space default is the <code>0.16</code> at the end of <code>nebulaBase</code>. A sector can also set its own <code>nebulaIntensity</code>, which wins over the default (the 360° sectors set 0).</p></details>
+  <details class="hint"><summary>Hint 2</summary><p>This number used to be written in three places: <code>applyTheme</code>, <code>setWarpFade</code> and the start-up value. Changing only one made the nebula jump back to faint after the first hyperspace jump. Now both functions call <code>nebulaBase</code>; search the file for <code>0.16</code> to find the one copy that's left.</p></details>
   <details class="solution"><summary>Show solution</summary>
-    <p>Better than changing three numbers: add one named constant near the top of <code>environment.js</code> and use it everywhere.</p>
-    <pre class="code" data-lang="js">const SPACE_NEBULA_INTENSITY = 0.32; // was 0.16 in three places
-
-// buildSpaceEnvironment:
-nebulaDome.material.uniforms.uIntensity.value = SPACE_NEBULA_INTENSITY;
-// applyTheme:
-const nebInt = isAtmo ? 0.0 : SPACE_NEBULA_INTENSITY;
-// setWarpFade:
-const nebInt = (isAtmo ? 0.0 : SPACE_NEBULA_INTENSITY) * clamped;</pre>
-    <p>Play through one jump and check that the nebula strength stays the same before and after. The shader squares the alpha (<code>nebCol * (a * a)</code>), so doubling the intensity makes the nebula about 4× brighter. Try 0.24 if 0.32 is too much.</p>
+    <pre class="code" data-lang="js">const nebulaBase = (theme) =&gt; theme.nebulaIntensity ?? (theme.atmosphere ? 0.0 : 0.32);</pre>
+    <p>The remaining <code>uIntensity.value = 0.16</code> in <code>buildSpaceEnvironment</code> is overwritten by the first <code>applyTheme</code>, so it doesn't matter in practice, but it's still a trap for the next reader: make it <code>nebulaBase(SECTOR_THEMES[0])</code> or delete it. Play through one jump and check that the strength stays the same before and after. The shader squares the alpha (<code>nebCol * (a * a)</code>), so doubling the intensity makes the nebula about 4× brighter. Try 0.24 if 0.32 is too much.</p>
+    <p>The general lesson stands: when the same magic number appears in more than one place, give it one home (a named constant or a small function like <code>nebulaBase</code>) before you change it.</p>
   </details>
 </article>
 
@@ -21,7 +14,7 @@ const nebInt = (isAtmo ? 0.0 : SPACE_NEBULA_INTENSITY) * clamped;</pre>
   <h3>Add your own sector</h3>
   <p>Create a 19th sector, e.g. a toxic green "Felucia Spore Cloud" in space, reusing an existing painting with new colours. Where: {{ref:src/environment.js|find=export const SECTOR_THEMES = [}}.</p>
   <details class="hint"><summary>Hint 1</summary><p>Copy a complete space entry (e.g. <code>kessel_maelstrom</code>), give it a new unique <code>id</code> and <code>name</code>, and change <code>bg</code>, <code>sunColor</code>, <code>rimColor</code>, <code>asteroidColor</code> and the three <code>nebula</code> colours. You can point <code>image</code> at any existing file in <code>assets/backgrounds/</code>.</p></details>
-  <details class="hint"><summary>Hint 2</summary><p>You don't have to play until the shuffle bag deals it to you: open <code>simulator.html</code>. Its world dropdown is built from <code>env.getThemes()</code>, so your sector appears there automatically.</p></details>
+  <details class="hint"><summary>Hint 2</summary><p>You don't have to play until the game sends you there (although, never flown, it <em>would</em> come up next): open <code>simulator.html</code>. Its world dropdown is built from <code>env.getThemes()</code>, so your sector appears there automatically.</p></details>
   <details class="solution"><summary>Show solution</summary>
     <pre class="code" data-lang="js">{
   id: 'felucia_spore_cloud',
