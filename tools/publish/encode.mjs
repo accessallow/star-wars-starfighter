@@ -19,8 +19,9 @@ const MEDIA = path.join(ROOT, 'site/media');
 fs.mkdirSync(MEDIA, { recursive: true });
 
 const FPS = 15;
-// Hyperspace streaks compress badly, so that GIF is a little smaller (keeps each GIF near 5 MB)
-const GIF_SIZE = { default: [640, 360], hyperspace_jump: [480, 270], cockpit_assault: [608, 342] };
+// Hyperspace streaks and the detailed 360° backdrops compress badly, so those GIFs are a little smaller
+// (keeps each GIF near 5 MB)
+const GIF_SIZE = { default: [640, 360], gameplay: [576, 324], hyperspace_jump: [480, 270], cockpit_assault: [544, 306] };
 const WEBP_W = 960, WEBP_H = 540;
 const kb = (f) => (fs.statSync(f).size / 1024).toFixed(0) + ' KB';
 

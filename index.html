@@ -4,12 +4,12 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Rogue Starfighter — a 3D space-combat game for the browser</title>
-  <meta name="description" content="Fly a T-65 X-Wing through 18 painted sectors, dogfight TIE squadrons and gunboat bosses, roll and loop out of trouble, climb the shared leaderboards and jump to hyperspace. A free 3D space-combat game built with Three.js and WebGL that runs in your browser." />
+  <meta name="description" content="Fly a T-65 X-Wing through 29 painted sectors, 11 of them full 360° worlds, dogfight TIE squadrons and gunboat bosses, roll and loop out of trouble, climb the shared leaderboards and jump to hyperspace. A free 3D space-combat game built with Three.js and WebGL that runs in your browser." />
   <meta name="theme-color" content="#03050b" />
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M16 3 19 14 30 16 19 18 16 29 13 18 2 16 13 14Z' fill='%23ffe81f'/%3E%3C/svg%3E" />
   <meta property="og:type" content="website" />
   <meta property="og:title" content="Rogue Starfighter — fly an X-Wing in your browser" />
-  <meta property="og:description" content="Dogfight TIE squadrons and gunboat bosses across 18 painted sectors, shake missiles with evasive manoeuvres, unleash the Jedi Blast Wave, chart your jumps on the galaxy map and climb the live leaderboards. Free, no install." />
+  <meta property="og:description" content="Dogfight TIE squadrons and gunboat bosses across 29 painted sectors (11 in full 360°), shake missiles with evasive manoeuvres, unleash the Jedi Blast Wave, chart your jumps on the galaxy map and climb the live leaderboards. Free, no install." />
   <meta property="og:url" content="https://accessallow.github.io/star-wars-starfighter/" />
   <meta property="og:image" content="https://accessallow.github.io/star-wars-starfighter/site/media/og-card.jpg" />
   <meta name="twitter:card" content="summary_large_image" />
@@ -49,6 +49,8 @@
         <img src="site/media/still-kuat.webp" alt="" loading="lazy" />
         <img src="site/media/still-scarif.webp" alt="" loading="lazy" />
         <img src="site/media/still-exegol.webp" alt="" loading="lazy" />
+        <img src="site/media/still-naboo.webp" alt="" loading="lazy" />
+        <img src="site/media/still-jedha.webp" alt="" loading="lazy" />
       </div>
       <div class="hero-inner">
         <p class="overture">A long time ago, in a browser tab far, far away&hellip;</p>
@@ -74,7 +76,7 @@
         <div class="crawl">
           <p class="ep">EPISODE I</p>
           <h3>The Sector War</h3>
-          <p>War has engulfed the galaxy. The Empire's fleets have swept across eighteen star systems, from the ice fields of Hoth to the fires of Mustafar, crushing every world that dared to shelter the Rebellion.</p>
+          <p>War has engulfed the galaxy. The Empire's fleets have swept across twenty-nine star systems, from the ice fields of Hoth to the fires of Mustafar, crushing every world that dared to shelter the Rebellion.</p>
           <p>With the Rebel fleet scattered and its last cruisers under siege, High Command has placed its hopes in a single starfighter. YOU, a young X-Wing pilot of Rogue Flight, must jump from sector to sector, breaking Imperial blockades and escorting the convoys that keep the Rebellion alive.</p>
           <p>But the Empire has noticed you. Imperial gunboats guard every jump point, and Darth Vader's Black Squadron is already hunting you across the stars. The fate of the Rebellion now rests in your hands&hellip;</p>
         </div>
@@ -85,8 +87,8 @@
     <section class="stats" aria-label="The game in numbers">
       <div class="wrap">
         <div class="stat-grid reveal">
-          <div class="stat"><b data-count="18">18</b><span>Painted sectors</span></div>
-          <div class="stat"><b data-count="5">5</b><span>Atmospheric skies</span></div>
+          <div class="stat"><b data-count="29">29</b><span>Painted sectors</span></div>
+          <div class="stat"><b data-count="11">11</b><span>Full 360° worlds</span></div>
           <div class="stat"><b data-count="4">4</b><span>Imperial ship classes</span></div>
           <div class="stat"><b data-count="0">0</b><span>3D model files</span></div>
           <div class="stat"><b data-count="60" data-suffix="fps">60fps</b><span>Even on modest laptops</span></div>
@@ -105,8 +107,8 @@
 
         <article class="reel reveal">
           <div class="screen">
-            <img src="site/media/gameplay-poster.webp" data-poster="site/media/gameplay-poster.webp" data-anim="site/media/gameplay.webp" alt="X-Wing dogfighting Vader's Black Squadron above Cloud City at sunset" width="960" height="540" loading="lazy" />
-            <span class="tag">Live · Bespin</span>
+            <img src="site/media/gameplay-poster.webp" data-poster="site/media/gameplay-poster.webp" data-anim="site/media/gameplay.webp" alt="X-Wing dogfighting Vader's Black Squadron high above Theed and Naboo's lake country" width="960" height="540" loading="lazy" />
+            <span class="tag">Live · Naboo</span>
           </div>
           <div>
             <p class="kicker">01 — Dogfight</p>
@@ -124,7 +126,7 @@
           <div>
             <p class="kicker">02 — Hyperspace</p>
             <h3>Clear the wave, punch it</h3>
-            <p>Wipe out a squadron and the X-Wing aligns its jump vector, turns toward open stars and streaks into a shader-driven hyperspace tunnel. On the way, the scanner becomes a galaxy map of all 18 sectors: where you came from, where you're headed and every system you've charted this run. Hold <kbd class="k gold">Space</kbd> and it opens into a full hologram. You drop out somewhere new, with the next wing already waiting for you.</p>
+            <p>Wipe out a squadron and the X-Wing aligns its jump vector, turns toward open stars and streaks into a shader-driven hyperspace tunnel. On the way, the scanner becomes a galaxy map of all 29 sectors: where you came from, where you're headed and every system you've charted this run. Hold <kbd class="k gold">Space</kbd> and it opens into a full hologram. You drop out somewhere you haven't flown yet, with the next wing already waiting for you.</p>
             <ul class="chips"><li>Procedural warp tunnel</li><li>Galaxy map</li><li>Seamless sector swap</li><li>Escalating waves</li></ul>
           </div>
         </article>
@@ -144,7 +146,7 @@
 
         <article class="reel flip reveal">
           <div class="screen">
-            <img src="site/media/cockpit_assault-poster.webp" data-poster="site/media/cockpit_assault-poster.webp" data-anim="site/media/cockpit_assault.webp" alt="Cockpit view with instrument panel, laser beams and torpedoes over Coruscant" width="960" height="540" loading="lazy" />
+            <img src="site/media/cockpit_assault-poster.webp" data-poster="site/media/cockpit_assault-poster.webp" data-anim="site/media/cockpit_assault.webp" alt="Cockpit view with instrument panel and laser beams over the smokestacks and shipyard cranes of Corellia" width="960" height="540" loading="lazy" />
             <span class="tag">Live · Cockpit</span>
           </div>
           <div>
@@ -165,6 +167,7 @@
           <div><b>Squadron tactics</b><span>TIEs coordinate pincers, tail chases, bombing runs and head-on passes, and elite pilots with red trim join as the waves climb.</span></div>
           <div><b>Mission objectives</b><span>Escort a Rebel transport, defend a cruiser from a bomber wing, or hold the line for sixty seconds in an asteroid storm.</span></div>
           <div><b>Evasive manoeuvres</b><span>Six flight patterns on the number keys turn bolts into near misses, break missile locks and send chasers overshooting into your sights.</span></div>
+          <div><b>A new world every jump</b><span>The game remembers which sectors you've flown, across runs, and always sends you to one you've seen least: every one of the 29 before any repeats.</span></div>
           <div><b>Shared leaderboards</b><span>Fly as Rebel Pilot &lt;your name&gt; and your first flight ranks on a live board for its level. Kill streaks, fast and flawless waves and flying without auto-target all push you up.</span></div>
         </div>
       </div>
@@ -197,13 +200,14 @@
         <div class="atlas-head reveal">
           <div>
             <p class="kicker">Sector atlas</p>
-            <h2>Eighteen <em>worlds</em> to fight over</h2>
-            <p class="lede">Thirteen deep-space vistas and five planetary skies, each a hand-picked painted backdrop with its own sun, nebula and asteroid field. Click a card to see it full size.</p>
+            <h2>Twenty-nine <em>worlds</em> to fight over</h2>
+            <p class="lede">Thirteen deep-space vistas, five planetary skies and eleven full 360° worlds that wrap all the way around you, each with its own sun, colours and sky. Click a card to see it full size; the 360° ones open as the whole panorama.</p>
           </div>
           <div class="atlas-filter" role="group" aria-label="Filter sectors">
             <button type="button" data-filter="all" aria-pressed="true">All</button>
             <button type="button" data-filter="space" aria-pressed="false">Deep space</button>
             <button type="button" data-filter="atmo" aria-pressed="false">Skies</button>
+            <button type="button" data-filter="pano" aria-pressed="false">360°</button>
           </div>
         </div>
         <div class="atlas reveal" id="atlas"></div>
@@ -228,6 +232,10 @@
           <button type="button"><img src="site/media/still-mustafar.webp" alt="Mustafar lava fields, quad lasers firing" loading="lazy" /></button>
           <button type="button"><img src="site/media/still-aurora.webp" alt="Hoth aurora with a ringed moon" loading="lazy" /></button>
           <button type="button"><img src="site/media/still-atoll.webp" alt="Scarif atoll strafing run" loading="lazy" /></button>
+          <button type="button" class="wide"><img src="site/media/still-naboo.webp" alt="Naboo: X-Wing above Theed, its domes and waterfalls, with two moons in the sky" loading="lazy" /></button>
+          <button type="button"><img src="site/media/still-jedha.webp" alt="Jedha: the moon's crust tearing up in a wave of molten rock and dust" loading="lazy" /></button>
+          <button type="button"><img src="site/media/still-felucia.webp" alt="Felucia: giant fungi rising out of a sea of cloud" loading="lazy" /></button>
+          <button type="button" class="wide"><img src="site/media/still-crait.webp" alt="Crait: red dust plumes across the white salt flats" loading="lazy" /></button>
         </div>
       </div>
     </section>

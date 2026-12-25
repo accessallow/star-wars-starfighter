@@ -135,6 +135,8 @@ if (fleet && !reduceMotion) addEventListener('scroll', () => {
 }, { passive: true });
 
 /* ---------- sector atlas (the game's own backdrops) ---------- */
+// [id, name, kind]: kind 1 = atmospheric sky, 'pano' = full-360° painting (card: a crop of its hero view made by
+// tools/publish/pano-thumbs.mjs; lightbox: the whole panorama strip)
 const SECTORS = [
   ['kessel_maelstrom', 'Kessel Maelstrom'], ['endor_binary_orbit', 'Endor Binary Orbit'],
   ['geonosis_ringed_sector', 'Geonosis Ringed Sector'], ['exegol_storm_nebula', 'Exegol Storm Nebula'],
@@ -145,24 +147,35 @@ const SECTORS = [
   ['umbara_shadow_world', 'Umbara Shadow Sector'],
   ['bespin_cloud_city_sky', 'Bespin — Cloud City Sunset', 1], ['coruscant_upper_sky', 'Coruscant — Upper Skyways Dusk', 1],
   ['scarif_shield_atoll_sky', 'Scarif — Shield Gate Sky', 1], ['hoth_aurora_twilight_sky', 'Hoth — Polar Aurora Sky', 1],
-  ['mustafar_volcanic_sky', 'Mustafar — Volcanic Spire Sky', 1]
+  ['mustafar_volcanic_sky', 'Mustafar — Volcanic Spire Sky', 1],
+  ['naboo_lake_country', 'Naboo — Theed above Lake Country', 'pano'], ['felucia_spore_skies', 'Felucia — Spore Skies', 'pano'],
+  ['kashyyyk_crown_of_giants', 'Kashyyyk — Crown of the Giants', 'pano'], ['dagobah_over_the_mist', 'Dagobah — Over the Mist', 'pano'],
+  ['mandalore_storm_front', 'Mandalore — Above the Storm Front', 'pano'], ['crait_red_dust', 'Crait — Red Dust Stratosphere', 'pano'],
+  ['vandor_snow_peaks', 'Vandor — Above the Snow Peaks', 'pano'], ['corellia_smog_ceiling', 'Corellia — Above the Smog Ceiling', 'pano'],
+  ['corellia_hidden_base', 'Corellia — Hidden Base', 'pano'], ['jedha_orbital_cataclysm', 'Jedha — Orbital Cataclysm', 'pano'],
+  ['starkiller_draining_sun', 'Starkiller Base — Draining the Sun', 'pano']
 ];
+const KIND_LABEL = { space: 'Deep space', atmo: 'Atmospheric sky', pano: 'Full 360° world' };
 const atlas = document.getElementById('atlas');
 const lightboxItems = { atlas: [], gallery: [] };
-SECTORS.forEach(([id, name, atmo], i) => {
+SECTORS.forEach(([id, name, k], i) => {
+  const kind = k === 'pano' ? 'pano' : k ? 'atmo' : 'space';
+  const pano = kind === 'pano';
+  const thumb = pano ? `site/media/pano-${id}.webp` : `assets/backgrounds/${id}.jpg`;
   const b = document.createElement('button');
-  b.className = 'sector' + (atmo ? ' atmo' : '');
+  b.className = `sector ${kind}`;
+  b.dataset.kind = kind;
   b.type = 'button';
-  b.innerHTML = `<img src="assets/backgrounds/${id}.jpg" alt="${name} backdrop" loading="lazy" decoding="async" width="1344" height="756">
-    <span class="cap"><i>${atmo ? 'Atmospheric sky' : 'Deep space'}</i><b>${name}</b></span>`;
+  b.innerHTML = `<img src="${thumb}" alt="${name} backdrop" loading="lazy" decoding="async" width="${pano ? 640 : 1344}" height="${pano ? 360 : 756}">
+    <span class="cap"><i>${KIND_LABEL[kind]}</i><b>${name}</b></span>`;
   b.addEventListener('click', () => openLightbox('atlas', i));
   atlas.appendChild(b);
-  lightboxItems.atlas.push({ src: `assets/backgrounds/${id}.jpg`, cap: name });
+  lightboxItems.atlas.push({ src: pano ? `assets/panoramas/${id}.jpg` : `assets/backgrounds/${id}.jpg`, cap: pano ? `${name} · the whole 360° panorama` : name });
 });
 document.querySelectorAll('.atlas-filter button').forEach((btn) => btn.addEventListener('click', () => {
   document.querySelectorAll('.atlas-filter button').forEach((o) => o.setAttribute('aria-pressed', String(o === btn)));
   const f = btn.dataset.filter;
-  atlas.querySelectorAll('.sector').forEach((s) => s.classList.toggle('hide', f !== 'all' && s.classList.contains('atmo') !== (f === 'atmo')));
+  atlas.querySelectorAll('.sector').forEach((s) => s.classList.toggle('hide', f !== 'all' && s.dataset.kind !== f));
 }));
 
 /* ---------- flight-log gallery ---------- */

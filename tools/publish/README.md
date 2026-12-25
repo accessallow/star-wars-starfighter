@@ -22,17 +22,22 @@ Scenes (edit `SCENES` in `capture.mjs` to change them):
 
 | Scene | What it shows |
 | --- | --- |
-| `gameplay` | Chase cam over Bespin against Vader's Black Squadron: focus lock, lasers, boost, a torpedo |
-| `hyperspace_jump` | Wave cleared over Mon Cala, jump, drop-out in a random sector |
+| `gameplay` | Chase cam over Naboo (360°) against Vader's Black Squadron: focus lock, lasers, boost, a torpedo |
+| `hyperspace_jump` | Wave cleared over Mon Cala, jump, drop-out in a random 360° sector |
 | `jedi_blast` | Jedi Blast Wave over Kessel |
-| `cockpit_assault` | Cockpit view over Coruscant: instruments, boost, torpedoes |
-| `stills` | Title screen, then HUD-free shots in six sectors plus one cockpit shot, 3 frames each |
+| `cockpit_assault` | Cockpit view over Corellia's shipyards (360°): instruments, boost, torpedoes |
+| `stills` | Title screen, then HUD-free shots in ten sectors plus one cockpit shot, 3 frames each |
+
+Every capture starts as a browser that has already flown the 16:9 sectors (`FLAT_SECTOR_IDS`), so the game's
+least-visited-first sector order sends each hyperspace jump to a 360° sector.
 
 During capture the player only takes shield hits (no damage), and `noJump` scenes stay in the fight instead of jumping when the sector is cleared.
 
 Re-run one scene with `node tools/publish/capture.mjs http://localhost:8123/play.html tools/publish/.frames jedi_blast`.
 
-The game uses `Math.random`, so each run differs. Before encoding, look through the frames, for example `tools/publish/.frames/stills/`, and update `stills.json` to pick the best stills.
+The game uses `Math.random`, so each run differs. Before encoding, look through the frames, for example `tools/publish/.frames/stills/`, and update `stills.json` to pick the best stills. A run's frames can be weaker than the ones already published: then encode only the clips you want (`node tools/publish/encode.mjs tools/publish/.frames gameplay cockpit_assault`) and convert just the new stills, so the good published files stay.
+
+The atlas thumbnails of the 360° sectors (`site/media/pano-<id>.webp`, a 16:9 crop around each one's hero view) come from `node tools/publish/pano-thumbs.mjs`. Re-run it after adding or replacing a panorama.
 
 ## 2. Encode
 

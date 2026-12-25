@@ -18,7 +18,7 @@ A browser-playable 3D Star Wars space combat game built with **HTML5**, **Three.
       <a href="https://accessallow.github.io/star-wars-starfighter/">
         <img src="./assets/gameplay.gif" width="100%" alt="T-65 X-Wing Orbital Dogfight" />
       </a>
-      <br /><sub><b>Orbital &amp; Atmospheric Dogfight</b> — The X-Wing takes on Vader's Black Squadron over Bespin Cloud City Sunset</sub>
+      <br /><sub><b>Orbital &amp; Atmospheric Dogfight</b> — The X-Wing takes on Vader's Black Squadron high above Theed and Naboo's lake country, one of the full-360° sectors</sub>
     </td>
     <td width="50%" align="center">
       <a href="https://accessallow.github.io/star-wars-starfighter/">
@@ -38,7 +38,7 @@ A browser-playable 3D Star Wars space combat game built with **HTML5**, **Three.
       <a href="https://accessallow.github.io/star-wars-starfighter/">
         <img src="./assets/cockpit_assault.gif" width="100%" alt="Cockpit View Dogfight & Torpedo Strike" />
       </a>
-      <br /><sub><b>Cockpit View Assault (`C`)</b> — Live instruments, boost runs and proton torpedoes against a bomber wing over Coruscant Core Orbit</sub>
+      <br /><sub><b>Cockpit View Assault (`C`)</b> — Live instruments, boost runs and proton torpedoes against a bomber wing over the smokestacks and shipyard cranes of Corellia</sub>
     </td>
   </tr>
 </table>

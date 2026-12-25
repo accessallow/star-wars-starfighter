@@ -20,11 +20,18 @@ const browser = await puppeteer.launch({
   defaultViewport: { width: W, height: H }
 });
 
+// The 16:9 sectors' ids, marked as already flown, so the next-sector picker (least-visited first) sends every
+// hyperspace jump in the footage to one of the 360° sectors.
+const FLAT_SECTOR_IDS = [...fs.readFileSync('src/environment.js', 'utf8').matchAll(/^\s+id: '([a-z0-9_]+)'/gm)].map((m) => m[1]);
+
 const errs = [];
 async function openGame() {
   const page = await browser.newPage();
   page.on('pageerror', (e) => errs.push(e.message));
   page.on('console', (m) => { if (m.type() === 'error') errs.push(m.text()); });
+  await page.evaluateOnNewDocument((ids) => {
+    localStorage.setItem('sw_sector_visits', JSON.stringify(Object.fromEntries(ids.map((id) => [id, 1]))));
+  }, FLAT_SECTOR_IDS);
   await page.evaluateOnNewDocument(() => {
     const realNow = performance.now.bind(performance);
     const realRaf = window.requestAnimationFrame.bind(window);
@@ -91,10 +98,10 @@ const keys = (page, codes, on) => page.evaluate((codes, on) => {
 
 const EVERY = 4;   // 60 / 4 = 15 fps clips
 const SCENES = {
-  // Chase-cam dogfight in an atmospheric sky: auto-aim focus lock (Z) with the guns open (Space),
+  // Chase-cam dogfight over Naboo (a 360° sector): auto-aim focus lock (Z) with the guns open (Space),
   // a barrel roll (1) early on and decoy flares (H) near the end
   async gameplay(page, dir) {
-    await launch(page, 'bespin_cloud_city_sky', 200, { wave: 4, noJump: true });
+    await launch(page, 'naboo_lake_country', 200, { wave: 4, noJump: true });
     await keys(page, ['KeyZ', 'Space'], true);
     await record(page, dir, 100, EVERY, async (i) => {
       if (i === 16) await page.evaluate(() => { const g = window.starfighter; g.boostEnergy = 100; g.maneuvers.cooldown.roll = 0; g.maneuvers.trigger('roll'); });
@@ -104,7 +111,7 @@ const SCENES = {
       if (i === 55) await page.evaluate(() => window.starfighter.fireTorpedo());
     });
   },
-  // Finish the wave, then ride the jump into the next sector: the scanner turns into the galaxy map, and
+  // Finish the wave, then ride the jump into the next sector (a 360° one, see FLAT_SECTOR_IDS): the scanner turns into the galaxy map, and
   // holding Space (a real key press, as a player would) opens the hologram for a moment
   async hyperspace_jump(page, dir) {
     await launch(page, 'mon_cala_reef', 120);
@@ -129,9 +136,9 @@ const SCENES = {
       if (i === 8) await page.evaluate(() => { const g = window.starfighter; g.jediBlasts = Math.max(1, g.jediBlasts); g.activateJediBlast(); });
     });
   },
-  // Cockpit view: instruments, boost, quad lasers and proton torpedoes
+  // Cockpit view over Corellia's shipyards (360°): instruments, boost, quad lasers and proton torpedoes
   async cockpit_assault(page, dir) {
-    await launch(page, 'coruscant_city_lights', 200, { wave: 3, noJump: true });
+    await launch(page, 'corellia_smog_ceiling', 200, { wave: 3, noJump: true });
     await page.evaluate(() => window.starfighter.toggleCamera());
     await keys(page, ['KeyZ', 'Space'], true);
     await record(page, dir, 100, EVERY, async (i) => {
@@ -152,8 +159,12 @@ const SCENES = {
       ['mustafar_volcanic_sky', 'mustafar', false],
       ['scarif_shield_atoll_sky', 'scarif', false],
       ['kuat_shipyard_eclipse', 'kuat', false],
-      ['twin_tatoo_suns', 'tatooine', false],
       ['exegol_storm_nebula', 'exegol', false],
+      ['naboo_lake_country', 'naboo', false],
+      ['jedha_orbital_cataclysm', 'jedha', false],
+      ['starkiller_draining_sun', 'starkiller', false],
+      ['felucia_spore_skies', 'felucia', false],
+      ['crait_red_dust', 'crait', false],
       ['dathomir_blood_nebula', 'cockpit', true]
     ];
     for (const [sector, name, cockpit] of shots) {

@@ -172,6 +172,7 @@ h2 em { font-style: normal; color: var(--gold); }
 .sector .cap b { display: block; font: 800 13px/1.25 var(--display); letter-spacing: 0.08em; }
 .sector .cap i { font: normal 600 10px/1 var(--display); letter-spacing: 0.2em; color: var(--cyan); }
 .sector.atmo .cap i { color: var(--amber); }
+.sector.pano .cap i { color: var(--gold); }
 .sector.hide { display: none; }
 
 /* ---------- flight log gallery ---------- */
