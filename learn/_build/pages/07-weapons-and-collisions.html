@@ -220,14 +220,18 @@ the player's primary weapon, projectiles for enemies and heavy weapons.</p></asi
 
 <h2>Target lock</h2>
 <p>Two features depend on which TIE is "locked": beam aim assist and torpedo homing. {{ref:src/game.js|symbol=_updateTargeting}} picks it.</p>
-{{code:src/game.js|find=let best = this.enemies.includes|after=17|hl=const score = dot * 2.2 - dist * 0.0012}}
+{{code:src/game.js|find=const current = this.enemies.includes(this.lockedTarget)|after=27|hl=const score = dot * 2.2 - dist * 0.0012}}
 <ol class="annot">
-  <li>{{ln:src/game.js|find=let best = this.enemies.includes}} Keep the current target if it still exists and isn't EMP'd. But once
-    the manual-target timer has expired, re-pick anyway.</li>
+  <li>{{ln:src/game.js|find=const current = this.enemies.includes(this.lockedTarget)}} Keep the current target if it still exists and isn't EMP'd.
+    Re-pick only once the manual-target timer has expired, and <b>never while focus (<kbd>Z</kbd>) is held</b>
+    ({{ref:src/game.js|find=const focusing = this.keys.has('KeyZ')}}). That last rule is a fix: re-picking every frame let any TIE that crossed
+    your nose steal the lock mid-focus, and the assist then swung you away from the gunboat you were chasing.</li>
   <li>{{ln:src/game.js|find=const score = dot * 2.2 - dist * 0.0012}} <b>A scoring function.</b> Every enemy is scored: "how centred is it"
     (dot product with your nose, −1..1, weighted 2.2) minus "how far is it" (0.0012 per unit). A TIE dead ahead at 500 units scores 1.6;
     one 30° off at 100 units scores 1.79. A third term subtracts 1.5 from a shielded gunboat hull, so auto-targeting goes for its turrets
-    first. Tuning a few weights is much easier than writing a tangle of <code>if</code>s.</li>
+    first, and adds 0.35 once its shield is down, so the boss becomes the target to have. Tuning a few weights is much easier than writing a tangle of <code>if</code>s.</li>
+  <li>{{ln:src/game.js|find=if (current && best !== current && bestScore < currentScore + 0.25) best = current;}} <b>Hysteresis.</b> A new pick has to beat the
+    current target by 0.25, so two ships at similar angles don't make the lock flicker between them every frame.</li>
   <li>{{ln:src/game.js|find=const inLockCone =}} Lock progress fills at 2.1 per second while the target is within ~25° (dot &gt; 0.90) and
     580 units, and drains slowly otherwise. Torpedoes only home if progress is at least 0.6.</li>
   <li>{{ln:src/game.js|find=this.manualTargetTimer = 5.0;}} <kbd>Tab</kbd> calls {{ref:src/game.js|symbol=_cycleTarget}}, which picks the next

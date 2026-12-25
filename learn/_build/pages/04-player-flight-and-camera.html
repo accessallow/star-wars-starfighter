@@ -91,7 +91,9 @@ and the lasers aim along the root, so a cosmetic 15° bank never makes your shot
   <li>{{ln:src/game.js|find=// Target Focus Assist}} <b>Focus assist (hold Z or Ctrl).</b> If an enemy is locked, the code computes the yaw and pitch that
     would point at the target's lead position (<code>atan2</code>/<code>asin</code> turn a direction into angles), and replaces the keyboard targets with
     "turn towards that, proportionally to how far off you are", clamped to a maximum rate. The two <code>while</code> loops wrap the yaw difference into
-    −π..π so the ship turns the short way round.</li>
+    −π..π so the ship turns the short way round. Against a gunboat (or one of its turrets) it flies attack runs instead of aiming straight at the hull:
+    on a collision course it bends just enough to skim the hull's edge, and after an overshoot ({{ref:src/game.js|find=this._focusExtend = !this._focusExtend}})
+    it extends away and then turns in again. Aiming at the centre used to fly the X-Wing into the hull; the bounce then shoved the nose off target.</li>
   <li>{{ln:src/game.js|find=const dampSpeed = this.autoStab ? 12 : 7;}} <b>Damping.</b> The actual turn rates <code>yawVel</code>/<code>pitchVel</code> chase the targets
     with a <a class="term" href="glossary.html#lerp">lerp</a>. Each frame they close <code>dt × 12</code> of the gap (or <code>dt × 7</code> with auto-stabilisation off).
     That is what makes keyboard turns ease in and ease out instead of snapping. This is <a class="term" href="glossary.html#damping">damping</a>.</li>
@@ -126,14 +128,14 @@ noticeable. For the camera it was very noticeable, which is the story of the nex
   <li>{{ln:src/game.js|find=if (this.keys.has('KeyQ')) rollInput += 1;}} <b>Roll keys.</b> Q rolls left, E rolls right, at 2 rad/s, with no damping and no limit.</li>
   <li>{{ln:src/game.js|find=this.roll = THREE.MathUtils.lerp(this.roll, 0, Math.min(1, dt * 6.5));}} <b>Auto-stab levels the wings.</b> When you let go and
     auto-stabilisation is on (toggle with B), roll eases back to zero.</li>
-  <li>{{ln:src/game.js|find=if (this.autoStab && Math.abs(targetPitchRate) < 0.05) {}} <b>Pitch auto-level.</b> If you have not pitched with the keyboard for 1.5 s
+  <li>{{ln:src/game.js|find=if (this.autoStab && Math.abs(targetPitchRate) < 0.05 && pitchFromMouse === 0) {}} <b>Pitch auto-level.</b> If you have not pitched (keyboard or mouse) for 1.5 s
     (<code>noPitchTimer</code>), pitch slowly relaxes towards level. The line <code>lerp(pitch, pitch * 0.85, dt * 0.6)</code> works out to "lose about 9% of the
     pitch per second": a gentle drift, not a snap.</li>
 </ol>
-<aside class="callout bug"><p><b>The auto-level ignores the mouse.</b> The idle test only looks at <code>targetPitchRate</code>, which comes from the arrow
-keys (or focus assist). If you fly with the mouse only, <code>noPitchTimer</code> keeps counting and the nose slowly sinks or rises back toward level
-even while you are actively aiming up with the mouse. You may never have noticed because your hand corrects it, but it is
-there. A fix would be to also reset the timer when <code>pitchFromMouse</code> is non-zero.</p></aside>
+<aside class="callout why"><p><b>A bug this lesson used to point out, now fixed.</b> The idle test once looked only at <code>targetPitchRate</code>, which
+comes from the arrow keys (or focus assist). Flying with the mouse alone, <code>noPitchTimer</code> kept counting, and the nose slowly sank or rose back
+toward level even while you were actively aiming up with the mouse. The fix is the one this callout suggested: the test now also requires
+<code>pitchFromMouse === 0</code>, so any mouse pitch counts as input.</p></aside>
 
 <h2>Step 3: Turning angles into a rotation (Euler YXZ)</h2>
 <p>After the leash (next section), the three angles are written into the root in one line:</p>
