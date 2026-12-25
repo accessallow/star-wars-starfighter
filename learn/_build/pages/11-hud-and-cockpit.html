@@ -62,12 +62,11 @@ flowchart LR
 
 <h2>Dirty checking: only touch what changed</h2>
 <p>The score usually stays the same for many frames in a row. Setting <code>el.textContent</code> to the same string still makes the browser recalculate styles and possibly re-layout that part of the page. So every write goes through a tiny cache. This pattern is called <a class="term" href="glossary.html#dirty-checking">dirty checking</a>.</p>
-{{code:src/hud.js|find=_setTextCached(key, el, text) {|after=22|hl=this._hudCache[key] !== text;scaleX}}
+{{code:src/hud.js|find=_setTextCached(key, el, text) {|after=13|hl=this._hudCache[key] !== text;scaleX}}
 <ol class="annot">
   <li>{{ln:src/hud.js|find=_setTextCached(key, el, text) {}} <b>Text.</b> <code>_hudCache</code> is a plain object: key → last value written. The DOM is touched only if the new string differs.</li>
   <li>{{ln:src/hud.js|find=const rounded = Math.round(pctNum * 10) / 10;}} <b>Rounding is part of the trick.</b> Shield regeneration changes the value by tiny fractions every frame. Rounding to 0.1 % means many frames produce the same number, so the cache skips them. Nobody can see a 0.05 % difference in a 150-pixel bar.</li>
-  <li>{{ln:src/hud.js|find=el.style.transform = `scaleX(}} <b>Bars use <code>transform: scaleX()</code>, not <code>width</code>.</b> This is the most important performance idea on this page; see below.</li>
-  <li>{{ln:src/hud.js|find=_setWidthCached(key, el, pctNum) {}} <b><code>_setWidthCached</code></b> still uses <code>width</code>. It is only used for the laser-boost battery, which is visible a few seconds at a time.</li>
+  <li>{{ln:src/hud.js|find=el.style.transform = `scaleX(}} <b>Bars use <code>transform: scaleX()</code>, not <code>width</code>.</b> This is the most important performance idea on this page; see below. There used to be a <code>_setWidthCached</code> twin for the laser-boost battery; the combat-stutter fix (<a href="14-performance.html#combat-stutter">Lesson 14</a>) moved the battery and the bracket HP bars to <code>scaleX</code> too and deleted it.</li>
 </ol>
 
 <h3>Why <code>transform</code> beats <code>width</code></h3>
@@ -77,8 +76,8 @@ flowchart LR
   <li><code>color</code>, <code>background</code>, <code>box-shadow</code>: no geometry change, but <strong>Paint</strong> runs (pixels are re-rasterised).</li>
   <li><code>transform</code> and <code>opacity</code> on an element that has its own layer: only <strong>Composite</strong> runs. The already-painted layer is moved, scaled or faded by the GPU. This is called a <em>compositor-only</em> change and is the cheapest thing you can animate.</li>
 </ul>
-{{code:styles.css|find=.bar-fill {|after=7|hl=transform-origin;will-change}}
-<p><code>transform-origin: left center</code> makes <code>scaleX(0.5)</code> shrink the bar towards its left edge, so it looks exactly like a half-width bar. <code>will-change: transform</code> asks the browser to give the bar its own compositor layer up front. The comment in the CSS records why this changed: the original code animated <code>width</code> with a CSS transition, which "re-ran layout for the whole HUD each frame".</p>
+{{code:styles.css|find=.bar-fill {|after=8|hl=transform-origin;will-change}}
+<p><code>transform-origin: left center</code> makes <code>scaleX(0.5)</code> shrink the bar towards its left edge, so it looks exactly like a half-width bar. <code>will-change: transform</code> asks the browser to give the bar its own compositor layer up front. The comment in the CSS records why this changed: the original code animated <code>width</code> with a CSS transition, which "re-ran layout for the whole HUD each frame". A later fix removed the transition altogether: the bars are already updated every frame, so a 0.08 s transition only made the browser create and commit a brand-new animation on each change.</p>
 
 <div class="viz" id="pipeline-viz">
   <div class="pv-stages" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px"></div>
@@ -155,11 +154,12 @@ flowchart LR
   <li>{{ln:src/hud.js|find=const inScreen = !isBehind}} <b>A safety margin.</b> Only targets at least <code>pad = 62</code> px inside the edges get a bracket; the rest get an edge arrow.</li>
   <li>{{ln:src/hud.js|find=item.el.style.transform = `translate3d(}} <b>Move with transform.</b> Same idea as the bars: <code>translate3d(x, y, 0)</code> moves the bracket on the compositor; <code>translate(-50%, -50%)</code> centres it on the point. Setting <code>left</code>/<code>top</code> instead would trigger layout every frame for every bracket.</li>
   <li>{{ln:src/hud.js|find=if (item.prevHp !== hpPct) {}} <b>Per-node dirty checks.</b> Each pooled bracket remembers its last locked/boss/HP/text state and only touches the DOM when one changes.</li>
+  <li>{{ln:src/hud.js|find=if (item.prevLabel !== enemy.label || (metaTick}} <b>Dirty checks aren't always enough.</b> The range readout ("TIE FIGHTER • 312M") changes by a metre or more on almost every frame while ships close in, so the check above passed for every bracket every frame: up to 18 text layouts and repaints per frame. Now the range is rewritten at most 10 times a second (<code>metaTick</code>), which reads exactly the same to a pilot.</li>
   <li>{{ln:src/hud.js|find=const all = friendlies.length ? enemies.concat(friendlies) : enemies;}} <b>Friendly ships share the pools.</b> In objective waves the Rebel transport or cruiser is appended to the list and gets a green bracket and green arrows (a <code>friendly</code> CSS class), with its hull in the same HP bar. One loop, one pool, one more class: no second rendering path.</li>
 </ol>
 <p>Off-screen and behind-you enemies get an arrow on an ellipse around the screen centre:</p>
 {{code:src/hud.js|find=const cx = w / 2;|after=14|hl=Math.atan2(dy, dx)}}
-<p><code>Math.atan2(dy, dx)</code> gives the angle from the screen centre to the (possibly mirrored) target point. Walking <code>cx - pad</code> pixels horizontally and <code>cy - pad</code> vertically along that angle lands on an ellipse that hugs the screen edges; the clamp keeps it inside. The arrow is rotated by <code>angle + π/2</code> because its CSS shape points up by default.</p>
+<p><code>Math.atan2(dy, dx)</code> gives the angle from the screen centre to the (possibly mirrored) target point. Walking <code>cx - pad</code> pixels horizontally and <code>cy - pad</code> vertically along that angle lands on an ellipse that hugs the screen edges; the clamp keeps it inside. The arrow is rotated by <code>angle + π/2</code> because its shape points up by default. That shape, and its red glow, is a small SVG image set as the arrow's background; it used to be a CSS-border triangle with <code>filter: drop-shadow</code>, which cost one GPU blur pass per arrow per frame (see <a href="14-performance.html#combat-stutter">the combat-stutter case study</a>).</p>
 
 <h3>Callouts, streak and objective readouts</h3>
 <p>The difficulty update added three small text readouts, all built the same dirty-checked way as the rest of the HUD:</p>
@@ -435,7 +435,7 @@ the game paused, but 300–550 µs in flight, because 2D-canvas work is slower w
 <aside class="callout bug"><ul>
   <li><strong>One-frame-late projection</strong> of brackets and the lead pip (see above); fix with <code>camera.updateMatrixWorld()</code> before <code>hud.update</code>.</li>
   <li><strong>Radar</strong>: square clamp for power-ups, no high-DPI scaling.</li>
-  <li><strong>Mixed update strategies</strong>: bars use <code>transform</code>, but the target HP bars inside brackets ({{ref:src/hud.js|find=item.hpFill.style.width}}) and the battery still set <code>width</code>. Dirty checking keeps this rare, but it is inconsistent.</li>
+  <li><strong>Text is still the costly part</strong>: every bar now moves with <code>transform</code> (the bracket HP bars, {{ref:src/hud.js|find=item.hpFill.style.transform}}, and the battery were converted in the combat-stutter fix), but numbers such as the coordinate readouts, speed and energy percentages still re-lay-out and repaint their box whenever they change. They are throttled (the readouts to 20 Hz), not free. They're the green boxes left in DevTools' <em>Paint flashing</em> view.</li>
   <li><strong><code>window.innerWidth/innerHeight</code> read every frame</strong> in two places. Usually cheap, but in some browsers reading these right after DOM writes can force layout. Caching them in a <code>resize</code> listener would be safer.</li>
   <li><strong>Hard-coded layout numbers</strong>: <code>pad = 62</code>, <code>range = 520</code>, strip sizes 92 / 42 / 40 px, the 46 px scroll distance of the CRT wave (which doesn't match the wave's period, so the loop visibly jumps once per cycle). Fine for one game, but worth naming as constants.</li>
   <li><strong>Unused pitch argument</strong> to <code>_renderCoordinateTapes</code>.</li>

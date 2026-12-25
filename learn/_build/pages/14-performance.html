@@ -287,8 +287,39 @@ collections long enough to miss a frame. Check pause times (a performance trace)
 
 <h2>CSS can cost GPU time too</h2>
 <p>Some CSS effects are surprisingly expensive when they sit over a constantly changing WebGL canvas. The LOW tier adds a <code>low-fx</code> class to <code>&lt;body&gt;</code> ({{ref:src/game.js|find=document.body.classList.toggle('low-fx', this.quality.lowFxCss);}}) which switches them off:</p>
-{{code:styles.css|find=body.low-fx .overlay {|before=4|after=19}}
-<p><code>backdrop-filter: blur()</code> must re-blur whatever is behind the overlay, and behind it is a canvas that changes every frame, so it's recomputed every frame. Animating a large inset <code>box-shadow</code> (the screen-edge hit flash) repaints the whole viewport on each transition step. On a strong GPU you'd never notice; on a weak one these are measurable.</p>
+{{code:styles.css|find=body.low-fx .overlay {|before=4|after=14}}
+<p><code>backdrop-filter: blur()</code> must re-blur whatever is behind the overlay, and behind it is a canvas that changes every frame, so it's recomputed every frame. On a strong GPU you'd never notice; on a weak one it is measurable.</p>
+<p>This list used to switch off two more effects on LOW only: the screen-edge hit flash (an animated inset <code>box-shadow</code>) and the glow filters on the off-screen arrows and the overcharge battery. They turned out to be the main cause of stutter in big fights on <em>every</em> tier, so they were rebuilt rather than switched off. That story is next.</p>
+
+<h2 id="combat-stutter">Case study: the stutter in heavy combat</h2>
+<p>After all of the work above, the game still stuttered in the biggest fights: master difficulty, wave 13+, eighteen TIEs, missiles, flares and constant fire. The interesting part is how the cause was found, because it was not where anyone was looking.</p>
+<figure class="shot"><img src="img/shield-hit.webp" alt="The blue shield-hit glow around the screen edges" loading="lazy" width="1280" height="720"><figcaption>The shield-hit glow. Every hit used to fade it in and out by animating a 90-pixel blurred <code>box-shadow</code>, repainting the whole screen on every frame of the fade. In a big fight you are hit several times a second.</figcaption></figure>
+<ol>
+  <li><strong>Symptom.</strong> At 1920×1080 about one frame in five took 33 ms instead of 16.7 (it missed a vsync), yet the JavaScript for the whole frame took only ~5 ms. So the CPU wasn't the bottleneck.</li>
+  <li><strong>Was it the 3D scene?</strong> WebGL can time its own GPU work with the <code>EXT_disjoint_timer_query_webgl2</code> extension. Wrapping <code>renderer.render</code> in a timer query showed the whole 3D scene took about <strong>4 ms</strong> of GPU time. Not that either.</li>
+  <li><strong>Turn things off, one at a time.</strong> In the same fight, the test hid the HUD (<code>visibility: hidden</code>) for a few seconds, then showed it again, over and over. Slow frames: <strong>17% with the HUD, under 1% without</strong>. The culprit was ordinary web page content drawn <em>over</em> the game.</li>
+  <li><strong>Which part of the HUD?</strong> A Chrome performance trace counts every <em>Paint</em> event per element. It showed Chrome's GPU process busy ~95% of the time, mostly re-rasterising and compositing HUD layers, and named the elements being repainted.</li>
+</ol>
+<p>The culprits, and what replaced them:</p>
+<table>
+  <tr><th>Culprit</th><th>Why it was expensive</th><th>Fix</th></tr>
+  <tr><td>Hit, boost, warp and Jedi screen-edge glows</td><td>Transitioning a large blurred inset <code>box-shadow</code> repaints the full viewport on every frame of the transition</td><td>One pre-painted layer per glow; a hit only fades its <code>opacity</code> (compositor-only)</td></tr>
+  <tr><td>Off-screen arrows</td><td><code>filter: drop-shadow</code> on each moving arrow = one blur pass per arrow per frame</td><td>Triangle and glow baked into one SVG background image</td></tr>
+  <tr><td>Bracket range text</td><td>Changed every frame for every bracket: text layout + repaint ×18</td><td>Rewritten at most 10× a second</td></tr>
+  <tr><td>Galaxy-map route animations</td><td>Infinite <code>background-position</code>/<code>box-shadow</code> animations kept repainting the <em>hidden</em> map through every fight</td><td><code>animation-play-state: paused</code> unless the map is on screen</td></tr>
+  <tr><td>Status bars, HP bars, battery</td><td>A new CSS transition per change; <code>width</code> changes; a filter on the battery</td><td><code>scaleX</code> everywhere, no transitions, static <code>box-shadow</code> glow</td></tr>
+</table>
+<p>Here is the glow rebuilt as layers. The state classes on <code>#screen-fx</code> are unchanged, so <code>flashHit</code> didn't change at all; only what the classes do changed:</p>
+{{code:styles.css|find=#screen-fx > .sfx {|after=25|hl=will-change: opacity;opacity: 1;}}
+<p>The layers are created once by <code>HudManager</code> ({{ref:src/hud.js|find=// One pre-painted layer per vignette}}). Each layer's shadow is painted the first time it shows; after that, fading it in and out just blends an already-painted picture. The big transparent middle of each layer costs no memory, because Chrome notices that a tile is entirely transparent and doesn't store it.</p>
+<p>Results in the same fight, old build and new build run back to back:</p>
+<table>
+  <tr><th>Screen</th><th>Frames over 25 ms</th><th>95th-percentile frame</th></tr>
+  <tr><td>1920×1080</td><td>304 → 70 (and 162 → 23 on a repeat run)</td><td>35 ms → 17–18 ms</td></tr>
+  <tr><td>Laptop at 150% display scaling</td><td>83 → 22</td><td>23 ms → 17 ms</td></tr>
+</table>
+<aside class="callout key"><p>Lessons worth keeping: <strong>an overlay is part of the frame too</strong>, since the browser must repaint and composite it over the game every frame; <strong>animate only <code>transform</code> and <code>opacity</code></strong> (shadows, filters, <code>width</code> and backgrounds all repaint); <strong>dirty checks only help if the value really stays put</strong>; and <strong>hidden is not free</strong>, because an element at <code>opacity: 0</code> still runs its animations.</p></aside>
+<aside class="callout try"><p>Open DevTools → <em>Rendering</em> → tick <em>Paint flashing</em>, then fly into a fight. Green rectangles show what the browser repaints. With these fixes the screen edges stay dark when you're hit; the remaining green boxes are the small number readouts.</p></aside>
 
 <h2>Interactive: a frame-budget model</h2>
 <p>This toy model ties the ideas together. Costs are made-up but plausible, loosely calibrated to the measured numbers. Each frame costs <strong>max(CPU, GPU)</strong>, rounded up to the next 16.7 ms vsync slot. Explosions happen every second or so. Switch techniques off and watch the average FPS, the 95th-percentile frame time and the spikes.</p>
@@ -392,6 +423,7 @@ collections long enough to miss a frame. Check pause times (a performance trace)
   <li>A fixed <code>LightPool</code> plus <code>compileAsync</code> prewarm means zero shader compiles during play.</li>
   <li>Pools and scratch vectors avoid garbage; scratch vectors must never be stored (the enemy-laser bug).</li>
   <li>Only two backdrops stay in GPU memory; images decode off-thread; three.js is minified; HUD and audio warm up under the menu.</li>
+  <li>The DOM HUD is part of the frame too: the combat stutter was the HUD, not WebGL. Animate only <code>transform</code>/<code>opacity</code>, bake glows into images, throttle text that changes every frame.</li>
 </ul>
 
 <h2>Where to look next</h2>
