@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { SoundEngine } from './audio.js';
 import { buildSpaceEnvironment } from './environment.js';
+import { PANORAMA_SECTORS } from './panorama-sectors.js';
 import { HudManager } from './hud.js';
 import { createTieShip, createXWing } from './models.js';
 import { WorldBuilder } from './world-builder.js';
@@ -53,13 +54,22 @@ export class WorldSimulator {
     this.worldBuilder = new WorldBuilder({
       env: this.env,
       camera: this.camera,
+      // the stage the world was built on travels with it, so an import shows the same backdrop
       collectSkySnapshot: () => ({
         ...this._collectOverridesFromUI(),
-        renderMode: Number(this.env.backdropDome.material.uniforms.uRenderMode?.value || 0),
+        sectorId: this.env.getCurrentTheme().id,
+        renderMode: this.renderMode,
         exposure: this.renderer.toneMappingExposure,
         bg: `#${this.scene.background.getHexString()}`
       }),
       applySkySnapshot: (sky) => {
+        if (sky.sectorId) {
+          const idx = this.env.getThemes().findIndex((t) => t.id === sky.sectorId);
+          if (idx >= 0) {
+            this.worldSelect.value = String(idx);
+            this._selectWorldValue(String(idx));
+          }
+        }
         if (sky.renderMode !== undefined) this._setRenderMode(sky.renderMode);
         if (sky.exposure !== undefined) this.renderer.toneMappingExposure = sky.exposure;
         this.env.applyLiveOverrides(sky);
@@ -69,6 +79,7 @@ export class WorldSimulator {
     });
 
     this.env.setSectorByIndex(0, 0, this.playerRoot.position, 1);
+    this._setRenderMode(null);
     this._syncControlsFromEnv();
     this.hud.setVisible(true);
     this._lastTime = performance.now();
@@ -90,7 +101,8 @@ export class WorldSimulator {
 
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(66, window.innerWidth / window.innerHeight, 0.5, 16000);
-    this.env = buildSpaceEnvironment(this.scene, this.renderer);
+    // the simulator also gets the 360° panorama stages, which the game doesn't have yet
+    this.env = buildSpaceEnvironment(this.scene, this.renderer, { extraThemes: PANORAMA_SECTORS });
 
     this.cameraMode = 'chase'; // 'chase' | 'cockpit' | 'orbit'
     this.cameraSmoothPos = new THREE.Vector3(0, 2.7, 133);
@@ -271,7 +283,7 @@ export class WorldSimulator {
     this.patternTime = 0;
     this.moveEnemies = true;
     this.enemyDemoFire = false;
-    this.renderMode = 0;
+    this.renderMode = null; // null = Auto: each stage's own render mode (360° wrap for panorama stages)
     this.customBackdropLabel = '';
     this.customPresets = [];
 
@@ -371,6 +383,7 @@ export class WorldSimulator {
       if (e.code === 'KeyN') this._toggleMusic();
       if (e.code === 'KeyJ') this.triggerJediBlast();
       if (e.code === 'KeyX' || e.code === 'KeyR') this.fireTorpedo();
+      if (e.code === 'Digit0') this._setRenderMode(null);
       if (e.code === 'Digit1') this._setRenderMode(0);
       if (e.code === 'Digit2') this._setRenderMode(1);
       if (e.code === 'Digit3') this._setRenderMode(2);
@@ -448,7 +461,7 @@ export class WorldSimulator {
 
     // Render mode pills
     document.querySelectorAll('[data-sim-mode]').forEach((btn) => {
-      btn.addEventListener('click', () => this._setRenderMode(Number(btn.dataset.simMode)));
+      btn.addEventListener('click', () => this._setRenderMode(btn.dataset.simMode === 'auto' ? null : Number(btn.dataset.simMode)));
     });
 
     // Camera snap buttons
@@ -562,13 +575,16 @@ export class WorldSimulator {
       spaceGroup.label = 'Orbital Space Sectors';
       const atmoGroup = document.createElement('optgroup');
       atmoGroup.label = 'Atmospheric Planetary Skies';
+      const panoGroup = document.createElement('optgroup');
+      panoGroup.label = '360° Panorama Stages (simulator only)';
       themes.forEach((t, i) => {
         const opt = document.createElement('option');
         opt.value = String(i);
         opt.textContent = `${i + 1}. ${t.name}`;
-        (t.atmosphere ? atmoGroup : spaceGroup).appendChild(opt);
+        (t.panorama ? panoGroup : t.atmosphere ? atmoGroup : spaceGroup).appendChild(opt);
       });
       sel.append(spaceGroup, atmoGroup);
+      if (panoGroup.children.length) sel.append(panoGroup);
 
       if (this.customPresets.length > 0) {
         const customGroup = document.createElement('optgroup');
@@ -598,6 +614,7 @@ export class WorldSimulator {
       if (!preset) return;
       this.env.setSectorByIndex(preset.baseIndex, this.yaw, this.playerRoot.position, 1);
       this.env.applyLiveOverrides(preset.overrides);
+      this._setRenderMode(preset.renderMode ?? null);
       if (preset.customUrl) this.env.setCustomBackdropUrl(preset.customUrl);
       this._syncControlsFromEnv();
       this.hud.showWaveBanner(preset.name, 'CUSTOM SANDBOX PRESET');
@@ -606,9 +623,12 @@ export class WorldSimulator {
     const idx = Number(val);
     const theme = this.env.setSectorByIndex(idx, this.yaw, this.playerRoot.position, 1);
     this.customBackdropLabel = '';
-    this.env.applyLiveOverrides({ renderMode: this.renderMode, edgeW: -1.0, spanAz: 1.84 });
+    // a new stage starts in its own render mode (a forced mode from the buttons would hide a panorama)
+    this.env.applyLiveOverrides({ edgeW: -1.0, spanAz: 1.84 });
+    this._setRenderMode(null);
     this._syncControlsFromEnv();
-    this.hud.showWaveBanner(theme.name, theme.atmosphere ? 'ATMOSPHERIC WORLD' : 'ORBITAL SPACE SECTOR');
+    const kind = theme.panorama ? `360° PANORAMA — ${theme.atmosphere ? 'ATMOSPHERE' : 'ORBIT'}` : theme.atmosphere ? 'ATMOSPHERIC WORLD' : 'ORBITAL SPACE SECTOR';
+    this.hud.showWaveBanner(theme.name, kind);
   }
 
   _stepWorld(delta) {
@@ -619,12 +639,19 @@ export class WorldSimulator {
     this._selectWorldValue(String(next));
   }
 
+  /** mode: 0 / 1 / 2 forces that render mode on every stage; null = Auto (each stage's own). */
   _setRenderMode(mode) {
-    this.renderMode = mode;
-    this.env.applyLiveOverrides({ renderMode: mode });
+    this.renderMode = mode === null || mode === undefined ? null : Number(mode);
+    this.env.applyLiveOverrides({ renderMode: this.renderMode });
     document.querySelectorAll('[data-sim-mode]').forEach((b) => {
-      b.classList.toggle('active', Number(b.dataset.simMode) === mode);
+      const isAuto = b.dataset.simMode === 'auto';
+      b.classList.toggle('active', isAuto ? this.renderMode === null : Number(b.dataset.simMode) === this.renderMode);
     });
+    const autoBtn = document.getElementById('sim-mode-auto');
+    if (autoBtn) {
+      const names = ['16:9', '360°', 'Procedural'];
+      autoBtn.textContent = this.renderMode === null ? `0. Auto · ${names[Math.round(this.env.getRenderMode())] || ''}` : '0. Auto';
+    }
   }
 
   _bindBackdropDropZone() {
@@ -635,8 +662,12 @@ export class WorldSimulator {
       if (!file) return;
       const url = URL.createObjectURL(file);
       this.customBackdropLabel = url;
-      this.env.setCustomBackdropUrl(url).then(() => {
-        this.hud.showWaveBanner(file.name.replace(/\.[^.]+$/, '').toUpperCase(), 'CUSTOM BACKDROP LOADED');
+      this.env.setCustomBackdropUrl(url).then((tex) => {
+        if (!tex) return;
+        // a very wide image (about 4:1) is a 360° panorama: wrap it around instead of feathering it
+        const wide = (tex.userData.aspect || 0) >= 3;
+        this._setRenderMode(wide ? 1 : 0);
+        this.hud.showWaveBanner(file.name.replace(/\.[^.]+$/, '').toUpperCase(), wide ? 'CUSTOM 360° PANORAMA LOADED' : 'CUSTOM BACKDROP LOADED');
       });
     };
 
@@ -664,7 +695,8 @@ export class WorldSimulator {
         name,
         baseIndex: this.env.getCurrentThemeIndex(),
         overrides: snap,
-        customUrl: this.customBackdropLabel || null
+        customUrl: this.customBackdropLabel || null,
+        renderMode: this.renderMode
       });
       this._populateWorldSelects();
       this.worldSelect.value = `custom:${this.customPresets.length - 1}`;
@@ -799,29 +831,42 @@ export class WorldSimulator {
     document.getElementById('sim-col-rim').value = toHex(this.env.rimLight.color);
   }
 
+  /**
+   * The current stage as a complete SECTOR_THEMES / PANORAMA_SECTORS entry: every field of the base stage,
+   * with the live panel values on top. (It used to emit only the tuned fields, without bg, the nebula and
+   * asteroid colours or the panorama settings, so a pasted entry broke applyTheme.)
+   */
   _exportThemeJS() {
     const t = this.env.getCurrentTheme();
     const o = this._collectOverridesFromUI();
-    const hexNum = (h) => `0x${h.replace('#', '')}`;
-    return JSON.stringify({
+    const num = (h) => parseInt(String(h).replace('#', ''), 16);
+    const theme = {
+      ...t,
       id: `${t.id}_tuned`,
-      name: t.name,
-      image: t.image,
       atmosphere: o.atmosphere,
-      brightness: Number(o.brightness.toFixed(2)),
-      fogDensity: Number(o.fogDensity.toFixed(6)),
-      sunColor: hexNum(o.sunColor),
-      rimColor: hexNum(o.rimColor),
-      atmoTop: hexNum(o.atmoTop),
-      atmoMid: hexNum(o.atmoMid),
-      leftHoriz: hexNum(o.leftHoriz),
-      rightHoriz: hexNum(o.rightHoriz),
-      atmoGround: hexNum(o.atmoGround),
+      bg: this.scene.background.getHex(),
+      sunColor: num(o.sunColor),
+      rimColor: num(o.rimColor),
+      atmoTop: num(o.atmoTop),
+      atmoMid: num(o.atmoMid),
+      leftHoriz: num(o.leftHoriz),
+      rightHoriz: num(o.rightHoriz),
+      atmoGround: num(o.atmoGround),
       cloudDensity: Number(o.cloudDensity.toFixed(2)),
       auroraStrength: Number(o.auroraStrength.toFixed(2)),
       starOpacity: Number(o.starOpacity.toFixed(2)),
-      starTint: hexNum(o.starTint)
-    }, null, 2);
+      starTint: num(o.starTint),
+      nebulaIntensity: Number(o.nebulaIntensity.toFixed(2)),
+      fogDensity: Number(o.fogDensity.toFixed(6)),
+      brightness: Number(o.brightness.toFixed(2))
+    };
+    if (this.customBackdropLabel) theme.image = './assets/backgrounds/REPLACE_WITH_YOUR_IMAGE.jpg';
+    // colours as 0x literals, ready to paste into a JS array
+    const colourKeys = new Set(['bg', 'sunColor', 'rimColor', 'asteroidColor', 'nebulaA', 'nebulaB', 'nebulaC', 'atmoTop', 'atmoMid', 'leftHoriz', 'rightHoriz', 'atmoGround', 'cloudLight', 'cloudDark', 'auroraTint', 'starTint']);
+    const lines = Object.entries(theme)
+      .filter(([, v]) => v !== undefined)
+      .map(([k, v]) => `  ${k}: ${colourKeys.has(k) && typeof v === 'number' ? `0x${v.toString(16).padStart(6, '0')}` : JSON.stringify(v)}`);
+    return `{\n${lines.join(',\n')}\n}`;
   }
 
   _applyCameraSnap(snap) {

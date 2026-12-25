@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Panorama prep</title>
+<style>
+  :root { color-scheme: dark; }
+  body { margin: 0; background: #070b14; color: #dfe9f7; font: 14px/1.5 system-ui, sans-serif; }
+  header, main { padding: 16px 24px; }
+  h1 { font-size: 20px; margin: 0 0 6px; }
+  p { margin: 0 0 8px; color: #9fb0c8; max-width: 900px; }
+  .drop { border: 2px dashed #2b4566; border-radius: 10px; padding: 26px; text-align: center; cursor: pointer; margin: 12px 0; }
+  .drop.over { border-color: #3ee6ff; background: #0c1a2a; }
+  .opts { display: flex; flex-wrap: wrap; gap: 18px; align-items: center; margin: 8px 0 4px; }
+  .opts label { display: flex; gap: 6px; align-items: center; }
+  .card { border: 1px solid #1f2f47; border-radius: 10px; margin: 16px 0; padding: 12px; background: #0b1322; }
+  .card h2 { font-size: 15px; margin: 0 0 8px; }
+  .card img { width: 100%; display: block; border-radius: 4px; }
+  .seam { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 8px; }
+  .seam figure { margin: 0; }
+  .seam figcaption { color: #9fb0c8; font-size: 12px; }
+  .stats { font: 12px/1.5 Consolas, monospace; color: #b9c9de; white-space: pre-wrap; margin-top: 8px; }
+  .row { display: flex; gap: 10px; margin-top: 8px; flex-wrap: wrap; }
+  button, a.btn { background: #12304a; color: #e6f6ff; border: 1px solid #2f5b82; border-radius: 6px; padding: 6px 12px; cursor: pointer; text-decoration: none; font: inherit; }
+  .sw { display: inline-block; width: 14px; height: 14px; border-radius: 3px; vertical-align: -2px; margin-right: 4px; border: 1px solid #0006; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Panorama prep: 360° sector backdrops</h1>
+  <p>Drop wide (about 4:1) panoramas here. Each one is made seamless (its left and right edges cross-faded so they join when wrapped into a cylinder), the Gemini sparkle watermark in the bottom-right corner is patched out, and its colours are measured for a <code>SECTOR_THEMES</code> entry. Nothing is uploaded anywhere: it all runs in this tab.</p>
+  <div class="opts">
+    <label><input type="checkbox" id="opt-wm" checked> Remove Gemini watermark</label>
+    <label>Seam blend <input type="range" id="opt-band" min="0" max="12" step="0.5" value="5"> <span id="opt-band-v">5%</span> of width</label>
+    <label>JPEG quality <input type="number" id="opt-q" min="0.5" max="1" step="0.01" value="0.9"></label>
+  </div>
+  <div class="drop" id="drop">Drop images here, or click to choose<input type="file" id="file" accept="image/*" multiple hidden></div>
+</header>
+<main id="out"></main>
+<script>
+{
+  const $ = (id) => document.getElementById(id);
+  const band = $('opt-band');
+  band.addEventListener('input', () => ($('opt-band-v').textContent = `${band.value}%`));
+
+  const lum = (r, g, b) => 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  const hex = (c) => '#' + c.map((v) => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0')).join('');
+
+  /** Mean absolute RGB difference between two columns, over all rows. */
+  function columnDiff(d, w, h, xa, xb) {
+    let s = 0;
+    for (let y = 0; y < h; y++) {
+      const a = (y * w + xa) * 4, b = (y * w + xb) * 4;
+      s += Math.abs(d[a] - d[b]) + Math.abs(d[a + 1] - d[b + 1]) + Math.abs(d[a + 2] - d[b + 2]);
+    }
+    return s / (h * 3);
+  }
+
+  /** How visible the wrap seam is: the jump across it, relative to an ordinary neighbouring-column step. */
+  function seamScore(img) {
+    const { data, width: w, height: h } = img;
+    let typical = 0;
+    for (let i = 0; i < 16; i++) {
+      const x = Math.floor(((i + 0.5) / 16) * (w - 1));
+      typical += columnDiff(data, w, h, x, x + 1);
+    }
+    typical /= 16;
+    const jump = columnDiff(data, w, h, w - 1, 0);
+    return { jump: +jump.toFixed(1), typical: +typical.toFixed(1), ratio: +(jump / Math.max(0.5, typical)).toFixed(1) };
+  }
+
+  /**
+   * Patches out Gemini's sparkle watermark (bottom-right) by cloning the texture just to its left
+   * through a soft round mask. Its size and position scale with the image height.
+   */
+  function removeWatermark(ctx, w, h) {
+    const s = h / 512;
+    const cx = w - 58 * s, cy = h - 55 * s, r = 40 * s;
+    const x0 = Math.floor(cx - r * 1.3), y0 = Math.floor(cy - r * 1.3), size = Math.ceil(r * 2.6);
+    const dx = Math.round(r * 2.8);
+    const src = ctx.getImageData(x0 - dx, y0, size, size);
+    const dst = ctx.getImageData(x0, y0, size, size);
+    for (let y = 0; y < size; y++) {
+      for (let x = 0; x < size; x++) {
+        const dist = Math.hypot(x0 + x - cx, y0 + y - cy);
+        const m = 1 - Math.min(1, Math.max(0, (dist - r * 0.85) / (r * 0.45)));
+        if (m <= 0) continue;
+        const i = (y * size + x) * 4;
+        for (let c = 0; c < 3; c++) dst.data[i + c] = dst.data[i + c] * (1 - m) + src.data[i + c] * m;
+      }
+    }
+    ctx.putImageData(dst, x0, y0);
+  }
+
+  /**
+   * Evens out a colour mismatch between the two edges before they are cross-faded (a darker sky on one side
+   * would otherwise leave a soft vertical band). Per row, half the difference between the edge colours is
+   * added to one side and taken from the other, fading out over a quarter of the width, so only the broad
+   * colour shifts; detail is untouched. The difference is smoothed down the rows so it doesn't streak.
+   */
+  function matchEdgeColours(canvas) {
+    const w = canvas.width, h = canvas.height;
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    const img = ctx.getImageData(0, 0, w, h);
+    const d = img.data;
+    const k = Math.max(4, Math.round(w * 0.006)), span = Math.round(w * 0.25), rad = Math.max(3, Math.round(h * 0.012));
+    const raw = new Float32Array(h * 3);
+    for (let y = 0; y < h; y++) {
+      for (let c = 0; c < 3; c++) {
+        let l = 0, r = 0;
+        for (let x = 0; x < k; x++) { l += d[(y * w + x) * 4 + c]; r += d[(y * w + (w - 1 - x)) * 4 + c]; }
+        raw[y * 3 + c] = (r - l) / k;
+      }
+    }
+    const delta = new Float32Array(h * 3);
+    for (let y = 0; y < h; y++) {
+      for (let c = 0; c < 3; c++) {
+        let s = 0, n = 0;
+        for (let o = -rad; o <= rad; o++) { const yy = y + o; if (yy < 0 || yy >= h) continue; s += raw[yy * 3 + c]; n++; }
+        delta[y * 3 + c] = s / n;
+      }
+    }
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < span; x++) {
+        const f = 0.5 * (1 - x / span); // smooth enough: the change per column is tiny
+        const li = (y * w + x) * 4, ri = (y * w + (w - 1 - x)) * 4;
+        for (let c = 0; c < 3; c++) {
+          const dv = delta[y * 3 + c] * f;
+          d[li + c] = Math.max(0, Math.min(255, d[li + c] + dv));
+          d[ri + c] = Math.max(0, Math.min(255, d[ri + c] - dv));
+        }
+      }
+    }
+    ctx.putImageData(img, 0, 0);
+  }
+
+  /**
+   * Makes the panorama wrap seamlessly. The rightmost `b` columns are cross-faded into the leftmost `b`
+   * (an overlap blend), which leaves an image `b` columns narrower whose last column continues straight
+   * into its first; it is then scaled back to the original width.
+   */
+  function makeSeamless(canvas, frac) {
+    const w = canvas.width, h = canvas.height;
+    const b = Math.round(w * frac);
+    if (b < 2) return canvas;
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    const src = ctx.getImageData(0, 0, w, h).data;
+    const nw = w - b;
+    const mid = document.createElement('canvas');
+    mid.width = nw; mid.height = h;
+    const mctx = mid.getContext('2d');
+    const out = mctx.createImageData(nw, h);
+    const o = out.data;
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < nw; x++) {
+        const oi = (y * nw + x) * 4;
+        const ai = (y * w + x) * 4;
+        if (x < b) {
+          const t = x / (b - 1);
+          const k = t * t * (3 - 2 * t); // smoothstep: 0 = all right-edge content, 1 = all left-edge content
+          const bi = (y * w + (w - b + x)) * 4;
+          for (let c = 0; c < 3; c++) o[oi + c] = src[bi + c] * (1 - k) + src[ai + c] * k;
+        } else {
+          o[oi] = src[ai]; o[oi + 1] = src[ai + 1]; o[oi + 2] = src[ai + 2];
+        }
+        o[oi + 3] = 255;
+      }
+    }
+    mctx.putImageData(out, 0, 0);
+    const res = document.createElement('canvas');
+    res.width = w; res.height = h;
+    const rctx = res.getContext('2d');
+    rctx.imageSmoothingQuality = 'high';
+    rctx.drawImage(mid, 0, 0, w, h);
+    return res;
+  }
+
+  /** Colours for the theme entry, and where the sun is (azimuth / elevation in degrees, 0,0 = image centre). */
+  function analyse(canvas) {
+    const W = 256, H = 64;
+    const small = document.createElement('canvas');
+    small.width = W; small.height = H;
+    const sctx = small.getContext('2d', { willReadFrequently: true });
+    sctx.imageSmoothingQuality = 'high';
+    sctx.drawImage(canvas, 0, 0, W, H);
+    const d = sctx.getImageData(0, 0, W, H).data;
+    const rows = (a, b) => {
+      const c = [0, 0, 0]; let n = 0;
+      for (let y = Math.floor(a * H); y < Math.max(Math.floor(a * H) + 1, Math.floor(b * H)); y++) {
+        for (let x = 0; x < W; x++) { const i = (y * W + x) * 4; c[0] += d[i]; c[1] += d[i + 1]; c[2] += d[i + 2]; n++; }
+      }
+      return c.map((v) => v / n);
+    };
+    const top = rows(0, 0.04), upper = rows(0.12, 0.3), horizon = rows(0.47, 0.55), lower = rows(0.7, 0.85), bottom = rows(0.96, 1);
+    // sun: brightest spot of a 3x3-blurred luminance map, in the upper 70% of the image
+    let best = -1, bx = 0, by = 0;
+    for (let y = 1; y < Math.floor(H * 0.7); y++) {
+      for (let x = 0; x < W; x++) {
+        let s = 0;
+        for (let oy = -1; oy <= 1; oy++) for (let ox = -1; ox <= 1; ox++) {
+          const i = ((y + oy) * W + ((x + ox + W) % W)) * 4;
+          s += lum(d[i], d[i + 1], d[i + 2]);
+        }
+        if (s > best) { best = s; bx = x; by = y; }
+      }
+    }
+    const peak = best / 9 / 255;
+    const sunPx = [0, 0, 0]; let n = 0;
+    for (let oy = -2; oy <= 2; oy++) for (let ox = -3; ox <= 3; ox++) {
+      const y = by + oy; if (y < 0 || y >= H) continue;
+      const i = (y * W + ((bx + ox + W) % W)) * 4;
+      sunPx[0] += d[i]; sunPx[1] += d[i + 1]; sunPx[2] += d[i + 2]; n++;
+    }
+    const sunAvg = sunPx.map((v) => v / n);
+    const mx = Math.max(...sunAvg, 1);
+    return {
+      space: lum(...top) < 22,
+      top: hex(top), upper: hex(upper), horizon: hex(horizon), lower: hex(lower), bottom: hex(bottom),
+      sun: { found: peak > 0.78, az: +(((bx + 0.5) / W - 0.5) * 360).toFixed(1), el: +((0.5 - (by + 0.5) / H) * 90).toFixed(1), color: hex(sunAvg.map((v) => (v / mx) * 255)), peak: +peak.toFixed(2) }
+    };
+  }
+
+  /** Full pipeline; also used by automated runs (window.processPanorama). */
+  async function processPanorama(blob, opts = {}) {
+    const bmp = await createImageBitmap(blob);
+    const c = document.createElement('canvas');
+    c.width = bmp.width; c.height = bmp.height;
+    const ctx = c.getContext('2d', { willReadFrequently: true });
+    ctx.drawImage(bmp, 0, 0);
+    bmp.close();
+    const before = seamScore(ctx.getImageData(0, 0, c.width, c.height));
+    if (opts.watermark !== false) removeWatermark(ctx, c.width, c.height);
+    matchEdgeColours(c);
+    const fixed = makeSeamless(c, (opts.band ?? 5) / 100);
+    const after = seamScore(fixed.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, fixed.width, fixed.height));
+    const info = analyse(fixed);
+    const jpeg = fixed.toDataURL('image/jpeg', opts.quality ?? 0.9);
+    return { width: fixed.width, height: fixed.height, aspect: +(fixed.width / fixed.height).toFixed(2), seamBefore: before, seamAfter: after, info, jpeg };
+  }
+  window.processPanorama = processPanorama;
+
+  /** A strip showing the wrap seam: the image's last 12% followed by its first 12%. */
+  function seamPreview(src, w, h) {
+    return new Promise((resolve) => {
+      const img = new Image();
+      img.onload = () => {
+        const k = Math.round(w * 0.12);
+        const c = document.createElement('canvas');
+        c.width = k * 2; c.height = h;
+        const ctx = c.getContext('2d');
+        ctx.drawImage(img, w - k, 0, k, h, 0, 0, k, h);
+        ctx.drawImage(img, 0, 0, k, h, k, 0, k, h);
+        ctx.strokeStyle = 'rgba(62,230,255,.6)'; ctx.setLineDash([6, 6]);
+        ctx.beginPath(); ctx.moveTo(k + 0.5, 0); ctx.lineTo(k + 0.5, h); ctx.stroke();
+        resolve(c.toDataURL('image/jpeg', 0.85));
+      };
+      img.src = src;
+    });
+  }
+
+  async function handle(files) {
+    for (const f of files) {
+      if (!f.type.startsWith('image/')) continue;
+      const card = document.createElement('div');
+      card.className = 'card';
+      card.innerHTML = `<h2></h2><p>Processing…</p>`;
+      card.querySelector('h2').textContent = f.name;
+      $('out').prepend(card);
+      const r = await processPanorama(f, { watermark: $('opt-wm').checked, band: Number(band.value), quality: Number($('opt-q').value) });
+      const origUrl = URL.createObjectURL(f);
+      const [seamBefore, seamAfter] = await Promise.all([seamPreview(origUrl, r.width, r.height), seamPreview(r.jpeg, r.width, r.height)]);
+      const id = f.name.replace(/\.[^.]+$/, '').toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
+      const i = r.info;
+      const sw = (c, label) => `<span class="sw" style="background:${c}"></span>${label} ${c}`;
+      card.innerHTML = `<h2></h2><img alt="">
+        <div class="seam"><figure><img alt="" src="${seamBefore}"><figcaption>Seam before: right edge | left edge (jump ${r.seamBefore.ratio}× a normal step)</figcaption></figure>
+        <figure><img alt="" src="${seamAfter}"><figcaption>Seam after (jump ${r.seamAfter.ratio}×)</figcaption></figure></div>
+        <div class="stats"></div><div class="row"><a class="btn" download="${id}.jpg" href="${r.jpeg}">Download ${id}.jpg</a><button type="button">Copy theme colours</button></div>`;
+      card.querySelector('h2').textContent = `${f.name} → ${r.width}×${r.height} (${r.aspect}:1)${r.aspect < 3.6 || r.aspect > 4.4 ? ' — not 4:1, it will look stretched or squashed when wrapped' : ''}`;
+      card.querySelector('img').src = r.jpeg;
+      card.querySelector('.stats').innerHTML = [sw(i.top, 'top'), sw(i.upper, 'upper sky'), sw(i.horizon, 'horizon'), sw(i.lower, 'lower'), sw(i.bottom, 'bottom'),
+        i.sun.found ? sw(i.sun.color, `sun at az ${i.sun.az}°, el ${i.sun.el}°`) : 'no clear sun', i.space ? 'reads as SPACE' : 'reads as ATMOSPHERE'].join('\n');
+      const json = JSON.stringify({ id, panorama: true, atmosphere: !i.space, bg: i.horizon, panoTop: i.top, panoBottom: i.bottom, sunColor: i.sun.color, sunAz: i.sun.found ? i.sun.az : undefined, sunEl: i.sun.found ? i.sun.el : undefined }, null, 2);
+      card.querySelector('button').addEventListener('click', (e) => navigator.clipboard?.writeText(json).then(() => (e.target.textContent = 'Copied')));
+    }
+  }
+
+  const drop = $('drop');
+  drop.addEventListener('click', () => $('file').click());
+  $('file').addEventListener('change', (e) => handle(e.target.files));
+  drop.addEventListener('dragover', (e) => { e.preventDefault(); drop.classList.add('over'); });
+  drop.addEventListener('dragleave', () => drop.classList.remove('over'));
+  drop.addEventListener('drop', (e) => { e.preventDefault(); drop.classList.remove('over'); handle(e.dataTransfer.files); });
+}
+</script>
+</body>
+</html>

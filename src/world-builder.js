@@ -3,6 +3,51 @@ import * as THREE from 'three';
 const SHARED_SPHERE_PATCH_GEO = new THREE.PlaneGeometry(1, 1, 16, 12);
 const AUTOSAVE_STORAGE_KEY = 'sw_world_builder_autosave_v1';
 
+// Uploaded images are kept in IndexedDB (localStorage is far too small for them), so layers built from your
+// own pictures survive a reload. Only images that some layer uses are kept.
+const UPLOAD_DB = 'sw_world_builder_uploads';
+const UPLOAD_STORE = 'uploads';
+
+function openUploadDb() {
+  return new Promise((resolve, reject) => {
+    if (typeof indexedDB === 'undefined') {
+      reject(new Error('no IndexedDB'));
+      return;
+    }
+    const req = indexedDB.open(UPLOAD_DB, 1);
+    req.onupgradeneeded = () => req.result.createObjectStore(UPLOAD_STORE, { keyPath: 'id' });
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+function uploadDbRequest(mode, fn) {
+  return openUploadDb().then(
+    (db) =>
+      new Promise((resolve, reject) => {
+        const tx = db.transaction(UPLOAD_STORE, mode);
+        const req = fn(tx.objectStore(UPLOAD_STORE));
+        tx.oncomplete = () => {
+          db.close();
+          resolve(req ? req.result : undefined);
+        };
+        tx.onerror = () => {
+          db.close();
+          reject(tx.error);
+        };
+      })
+  );
+}
+
+const layerNumber = (id) => {
+  const m = /^layer_(\d+)$/.exec(String(id || ''));
+  return m ? Number(m[1]) : 0;
+};
+const assetNumber = (id) => {
+  const m = /^custom_(\d+)$/.exec(String(id || ''));
+  return m ? Number(m[1]) : 0;
+};
+
 const WORLD_BUILDER_PACK_ASSETS = [
   { id: 'pack:nebula_ribbon', name: 'Nebula Ribbon', path: './assets/world_builder/nebula_filament_ribbon.webp', role: 'sprite', blend: 'additive', aspect: 1, w: 512, h: 512 },
   { id: 'pack:ion_storm', name: 'Ion Storm', path: './assets/world_builder/ion_storm_cloud.webp', role: 'sprite', blend: 'additive', aspect: 1, w: 512, h: 512 },
@@ -142,11 +187,52 @@ export class WorldBuilder {
     this._selectionFrame = this._createSelectionFrame();
     this.builderGroup.add(this._selectionFrame);
 
+    this._storedUploadIds = new Set();
     this._bindUI();
     this._renderAssetTray();
     this._renderLayerList();
     this._renderInspector();
-    this._loadAutosaveIfPresent();
+    // uploads first, so the autosaved layers that use them find them
+    this.ready = this._restoreUploads().then(() => this._loadAutosaveIfPresent());
+  }
+
+  /** Brings back the uploaded images saved in IndexedDB (see _syncStoredUploads). */
+  async _restoreUploads() {
+    let records = [];
+    try {
+      records = (await uploadDbRequest('readonly', (store) => store.getAll())) || [];
+    } catch {
+      return; // no IndexedDB (private mode, file://): uploads last for this visit only
+    }
+    for (const rec of records) {
+      try {
+        const file = new File([rec.blob], rec.fileName || rec.id, { type: rec.type || rec.blob.type });
+        const asset = await this._loadAssetFromFile(file, rec.id);
+        if (asset) {
+          this.assets.set(asset.id, asset);
+          this._storedUploadIds.add(asset.id);
+        }
+      } catch {
+        // skip an unreadable record
+      }
+    }
+    if (records.length) this._renderAssetTray();
+  }
+
+  /** Stores the uploads that layers use and forgets the ones no layer uses any more. */
+  _syncStoredUploads() {
+    const used = new Set(this.layers.map((l) => l.assetId));
+    for (const asset of this.assets.values()) {
+      if (!asset.file || !used.has(asset.id) || this._storedUploadIds.has(asset.id)) continue;
+      this._storedUploadIds.add(asset.id);
+      const rec = { id: asset.id, fileName: asset.fileName, type: asset.file.type, blob: asset.file };
+      uploadDbRequest('readwrite', (store) => store.put(rec)).catch(() => this._storedUploadIds.delete(asset.id));
+    }
+    for (const id of [...this._storedUploadIds]) {
+      if (used.has(id)) continue;
+      this._storedUploadIds.delete(id);
+      uploadDbRequest('readwrite', (store) => store.delete(id)).catch(() => {});
+    }
   }
 
   _createSelectionFrame() {
@@ -266,9 +352,24 @@ export class WorldBuilder {
   }
 
   _pushUndo() {
-    this.undoStack.push(JSON.stringify(this._snapshotState()));
+    this._pushUndoSnapshot(JSON.stringify(this._snapshotState()));
+  }
+
+  _pushUndoSnapshot(json) {
+    this.undoStack.push(json);
     if (this.undoStack.length > 35) this.undoStack.shift();
     this.redoStack.length = 0;
+  }
+
+  /**
+   * One undo step per continuous gesture (a burst of wheel ticks, one slider drag): pushed on its first
+   * change, and again only after a pause. Wheel resizing and inspector edits used to record no undo at all.
+   */
+  _pushUndoForGesture(kind) {
+    const now = performance.now();
+    if (this._gestureKind !== kind || now - (this._gestureAt || 0) > 600) this._pushUndo();
+    this._gestureKind = kind;
+    this._gestureAt = now;
   }
 
   undo() {
@@ -354,8 +455,13 @@ export class WorldBuilder {
     mesh.frustumCulled = false;
     this.builderGroup.add(mesh);
 
+    // Restored and imported layers keep their ids; new ones must never reuse one (a clash made clicks and
+    // drags act on the wrong layer after a reload).
+    let id = data.id && !this.layers.some((l) => l.id === data.id) ? data.id : null;
+    if (id) this.nextLayerNum = Math.max(this.nextLayerNum, layerNumber(id) + 1);
+    else id = `layer_${this.nextLayerNum++}`;
     const layer = {
-      id: data.id || `layer_${this.nextLayerNum++}`,
+      id,
       name: data.name || asset.name,
       assetId: asset.id,
       role: data.role || 'sprite',
@@ -543,8 +649,9 @@ export class WorldBuilder {
     }
   }
 
-  async _loadAssetFromFile(file) {
-    const assetId = `custom_${this.nextAssetNum++}`;
+  async _loadAssetFromFile(file, restoredId = null) {
+    const assetId = restoredId || `custom_${this.nextAssetNum++}`;
+    if (restoredId) this.nextAssetNum = Math.max(this.nextAssetNum, assetNumber(restoredId) + 1);
     const safeName = file.name.replace(/\.[^.]+$/, '').slice(0, 26) || assetId;
     const url = URL.createObjectURL(file);
 
@@ -607,6 +714,7 @@ export class WorldBuilder {
             height: h,
             thumbUrl: url,
             texture: tex,
+            file,
             disposeAnimated: () => {
               disposed = true;
               clearTimeout(timer);
@@ -641,6 +749,7 @@ export class WorldBuilder {
           height: img.naturalHeight,
           thumbUrl: url,
           texture: tex,
+          file,
           disposeAnimated: null
         });
       };
@@ -703,7 +812,8 @@ export class WorldBuilder {
       return false;
     }
 
-    this._pushUndo();
+    // the undo step is recorded only once the layer actually moves (a click that just selects isn't one)
+    const before = JSON.stringify(this._snapshotState());
     this.selectedId = hit.id;
     const rayDir = this._rayDirInBuilderGroup(e);
     const rayYaw = THREE.MathUtils.radToDeg(Math.atan2(-rayDir.x, -rayDir.z));
@@ -711,7 +821,9 @@ export class WorldBuilder {
     this._dragState = {
       layerId: hit.id,
       yawOffset: hit.yaw - rayYaw,
-      pitchOffset: hit.pitch - rayPitch
+      pitchOffset: hit.pitch - rayPitch,
+      before,
+      moved: false
     };
     this._updateSelectionFrame();
     this._renderLayerList();
@@ -728,6 +840,10 @@ export class WorldBuilder {
     const rayPitch = THREE.MathUtils.radToDeg(Math.asin(THREE.MathUtils.clamp(rayDir.y, -1, 1)));
     let yaw = ((rayYaw + this._dragState.yawOffset + 180) % 360 + 360) % 360 - 180;
     const pitch = THREE.MathUtils.clamp(rayPitch + this._dragState.pitchOffset, -85, 85);
+    if (!this._dragState.moved) {
+      this._dragState.moved = true;
+      this._pushUndoSnapshot(this._dragState.before);
+    }
     layer.yaw = Number(yaw.toFixed(1));
     layer.pitch = Number(pitch.toFixed(1));
     this._syncLayerMesh(layer, this.layers.indexOf(layer));
@@ -747,6 +863,7 @@ export class WorldBuilder {
     if (this.activeTab !== 'builder') return false;
     const layer = this.getSelectedLayer();
     if (!layer) return false;
+    this._pushUndoForGesture('wheel');
     const delta = e.deltaY > 0 ? -1.5 : 1.5;
     layer.size = THREE.MathUtils.clamp(Number((layer.size + delta).toFixed(1)), 2, 145);
     this._syncLayerMesh(layer, this.layers.indexOf(layer));
@@ -838,17 +955,30 @@ export class WorldBuilder {
     }
     this._clearLayerMeshes();
     this.layers = [];
+    // An upload in another session had another id: find it by the file name recorded in payload.assets
+    // (layers don't carry a file name; matching on the layer's own name almost never worked).
+    const exportedAssets = new Map((payload.assets || []).map((a) => [a.assetId, a]));
+    const missing = new Set();
     for (const l of payload.layers || []) {
       const mapped = { ...l };
+      delete mapped.id;
       if (LEGACY_ASSET_REMAP[mapped.assetId]) {
         mapped.assetId = LEGACY_ASSET_REMAP[mapped.assetId];
       }
-      if (!this.assets.has(mapped.assetId)) {
-        const match = Array.from(this.assets.values()).find((a) => a.fileName === l.fileName || a.name === l.name);
-        mapped.assetId = match ? match.id : 'pack:nebula_ribbon';
+      const loaded = this.assets.get(mapped.assetId);
+      const exported = exportedAssets.get(l.assetId);
+      if (!loaded || (exported && exported.fileName && loaded.fileName !== exported.fileName)) {
+        const fileName = exported?.fileName;
+        const match = fileName ? Array.from(this.assets.values()).find((a) => a.fileName === fileName) : null;
+        if (match) mapped.assetId = match.id;
+        else {
+          missing.add(fileName || l.assetId);
+          mapped.assetId = 'pack:nebula_ribbon';
+        }
       }
       this._createLayerFromData(mapped);
     }
+    this.lastImportMissing = [...missing];
     this.selectedId = this.layers[this.layers.length - 1]?.id || null;
     this._syncAllMeshes();
     this._renderLayerList();
@@ -877,6 +1007,7 @@ export class WorldBuilder {
     } catch {
       // Ignore quota errors
     }
+    this._syncStoredUploads();
   }
 
   _loadAutosaveIfPresent() {
@@ -971,11 +1102,20 @@ export class WorldBuilder {
         const f = e.target.files?.[0];
         if (!f) return;
         f.text().then((txt) => {
+          let note = 'IMPORTED';
           try {
             this.importWorldPayload(JSON.parse(txt));
+            const missing = this.lastImportMissing || [];
+            // images that only existed in another browser can't come with the JSON: say so instead of
+            // silently showing them as Nebula Ribbon
+            if (missing.length) note = `IMPORTED — ${missing.length} IMAGE${missing.length > 1 ? 'S' : ''} MISSING: UPLOAD ${missing.join(', ')}`;
           } catch {
-            // Invalid JSON
+            note = 'NOT A WORLD JSON';
           }
+          const prev = importBtn.textContent;
+          importBtn.textContent = note;
+          importBtn.title = note;
+          setTimeout(() => { importBtn.textContent = prev; }, 3200);
           e.target.value = '';
         });
       });
@@ -988,12 +1128,14 @@ export class WorldBuilder {
       el.addEventListener('input', () => {
         const layer = this.getSelectedLayer();
         if (!layer) return;
+        this._pushUndoForGesture(`prop:${prop}`);
         layer[prop] = parseFn(el.type === 'checkbox' ? el.checked : el.value);
         this._syncLayerMesh(layer, this.layers.indexOf(layer));
         this._updateSelectionFrame();
         this._syncInspectorNumbers();
       });
       el.addEventListener('change', () => {
+        this._gestureKind = null; // the next edit is a new undo step
         this._renderLayerList();
         this._saveAutosave();
       });

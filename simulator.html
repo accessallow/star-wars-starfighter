@@ -148,8 +148,9 @@
           <button id="sim-next-world" class="sim-btn" title="Next world (])">&gt;</button>
         </div>
 
-        <div class="sim-group" title="Rendering strategy (1 / 2 / 3)">
-          <button class="sim-btn active" data-sim-mode="0">1. 16:9 Feather</button>
+        <div class="sim-group" title="Rendering strategy (0 = each stage's own, 1 / 2 / 3 force one)">
+          <button class="sim-btn active" data-sim-mode="auto" id="sim-mode-auto">0. Auto</button>
+          <button class="sim-btn" data-sim-mode="0">1. 16:9 Feather</button>
           <button class="sim-btn" data-sim-mode="1">2. 360° Pano</button>
           <button class="sim-btn" data-sim-mode="2">3. Procedural</button>
         </div>

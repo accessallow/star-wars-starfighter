@@ -348,6 +348,9 @@ function loadSkyNoiseTexture(path) {
  * deep-space galaxies, 360-degree nebulae, distant stars, and asteroids.
  */
 export function buildSpaceEnvironment(scene, renderer = null, options = {}) {
+  // The sectors this environment can show: the game's, plus any extra ones the caller registers (the World
+  // Simulator adds the 360° panorama stages from panorama-sectors.js; the game passes none).
+  const THEMES = options.extraThemes && options.extraThemes.length ? SECTOR_THEMES.concat(options.extraThemes) : SECTOR_THEMES;
   const starCount = options.starCount ?? 4200;
   const preloadAllInBackground = options.preloadAllBackdrops ?? true;
   scene.background = new THREE.Color(0x02040a);
@@ -573,7 +576,7 @@ export function buildSpaceEnvironment(scene, renderer = null, options = {}) {
   let remainingPool = [];
   let lastThemeIdx = -1;
   let activeThemeIdx = 0;
-  let currentTheme = SECTOR_THEMES[0];
+  let currentTheme = THEMES[0];
   let queuedThemeIdx = -1;
   let activeLoadToken = 0;
   let currentBackdropYaw = 0;
@@ -585,6 +588,45 @@ export function buildSpaceEnvironment(scene, renderer = null, options = {}) {
   // Decoded backdrops kept in RAM (~4 MB each as ImageBitmaps), least recently used evicted first.
   // Current + queued + two recent ones, so flipping between sectors in the simulator stays instant.
   const MAX_DECODED_BACKDROPS = 4;
+
+  // 360° panorama stages (see panorama-sectors.js): their textures wrap around horizontally
+  const panoramaPaths = new Set(THEMES.filter((t) => t.panorama).map((t) => t.image));
+  let forcedRenderMode = null; // the simulator's render-mode buttons; null = each sector's own mode
+
+  /**
+   * Average colour of a panorama's top and bottom rows: the backdrop shader eases the painting's edges into
+   * these toward the zenith and nadir. Read once per image from a 64x32 copy (well under a millisecond).
+   */
+  function measurePanoramaEdges(tex) {
+    const img = tex.image;
+    if (!img || !img.width) return;
+    try {
+      const c = document.createElement('canvas');
+      c.width = 64;
+      c.height = 32;
+      const ctx = c.getContext('2d', { willReadFrequently: true });
+      ctx.drawImage(img, 0, 0, 64, 32);
+      const d = ctx.getImageData(0, 0, 64, 32).data;
+      const avg = (y0, y1) => {
+        const a = [0, 0, 0];
+        for (let y = y0; y < y1; y++) for (let x = 0; x < 64; x++) for (let k = 0; k < 3; k++) a[k] += d[(y * 64 + x) * 4 + k];
+        const n = (y1 - y0) * 64 * 255;
+        return new THREE.Color().setRGB(a[0] / n, a[1] / n, a[2] / n, THREE.SRGBColorSpace);
+      };
+      // a bitmap decoded with imageOrientation 'flipY' (tex.flipY false) is stored bottom row first
+      const first = avg(0, 2), last = avg(30, 32);
+      const flipped = tex.flipY === false;
+      tex.userData.panoEdges = { top: flipped ? last : first, bottom: flipped ? first : last };
+    } catch {
+      /* no canvas: the shader falls back to the sector's bg colour */
+    }
+  }
+
+  function preparePanoramaTexture(tex) {
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.needsUpdate = true;
+    if (!tex.userData.panoEdges) measurePanoramaEdges(tex);
+  }
 
   function configureBackdropTexture(tex) {
     tex.colorSpace = THREE.SRGBColorSpace;
@@ -633,6 +675,7 @@ export function buildSpaceEnvironment(scene, renderer = null, options = {}) {
       : loadBackdropImage(imagePath);
     const promise = viaBitmap.then(
       (tex) => {
+        if (panoramaPaths.has(imagePath)) preparePanoramaTexture(tex);
         resolvedTextures.set(imagePath, tex);
         return tex;
       },
@@ -646,7 +689,7 @@ export function buildSpaceEnvironment(scene, renderer = null, options = {}) {
   }
 
   function refillPool() {
-    remainingPool = SECTOR_THEMES.map((_, idx) => idx);
+    remainingPool = THEMES.map((_, idx) => idx);
     for (let i = remainingPool.length - 1; i > 0; i--) {
       const j = Math.floor(Math.random() * (i + 1));
       [remainingPool[i], remainingPool[j]] = [remainingPool[j], remainingPool[i]];
@@ -668,7 +711,7 @@ export function buildSpaceEnvironment(scene, renderer = null, options = {}) {
 
   // Prime first queued sector & preload
   queuedThemeIdx = drawRandomThemeIdx();
-  loadBackdropTexture(SECTOR_THEMES[queuedThemeIdx].image);
+  loadBackdropTexture(THEMES[queuedThemeIdx].image);
 
   /**
    * Release GPU copies of backdrops that are neither displayed nor queued next, and forget the
@@ -677,7 +720,7 @@ export function buildSpaceEnvironment(scene, renderer = null, options = {}) {
    */
   function trimBackdropGpu() {
     const current = backdropDome.material.uniforms.uMap.value;
-    const queuedPath = queuedThemeIdx >= 0 ? SECTOR_THEMES[queuedThemeIdx].image : null;
+    const queuedPath = queuedThemeIdx >= 0 ? THEMES[queuedThemeIdx].image : null;
     for (const [path, tex] of resolvedTextures) {
       if (tex === current || path === queuedPath) continue;
       if (gpuResident.has(tex)) {
@@ -715,11 +758,65 @@ export function buildSpaceEnvironment(scene, renderer = null, options = {}) {
    */
   function prepareQueuedBackdrop() {
     if (queuedThemeIdx < 0) return;
-    const path = SECTOR_THEMES[queuedThemeIdx].image;
+    const path = THEMES[queuedThemeIdx].image;
     const tex = resolvedTextures.get(path);
     if (tex && renderer && typeof renderer.initTexture === 'function' && !gpuResident.has(tex)) {
       renderer.initTexture(tex);
       gpuResident.add(tex);
+    }
+  }
+
+  const DEG = Math.PI / 180;
+  const nebulaBase = (theme) => theme.nebulaIntensity ?? (theme.atmosphere ? 0.0 : 0.16);
+  const themeRenderMode = (theme) => (theme.panorama ? 1 : 0);
+
+  /** Render mode in use (a simulator override, or the sector's own), with the backdrop's wrap mode to match. */
+  function syncRenderMode() {
+    const bdUniforms = backdropDome.material.uniforms;
+    const mode = forcedRenderMode ?? themeRenderMode(currentTheme);
+    bdUniforms.uRenderMode.value = mode;
+    const tex = bdUniforms.uMap.value;
+    if (tex) {
+      const wrap = mode > 0.5 && mode < 1.5 ? THREE.RepeatWrapping : THREE.ClampToEdgeWrapping;
+      // only re-upload (5+ MB + mipmaps) when the wrap mode actually changes
+      if (tex.wrapS !== wrap) {
+        tex.wrapS = wrap;
+        tex.needsUpdate = true;
+      }
+      if (wrap === THREE.RepeatWrapping && !tex.userData.panoEdges) measurePanoramaEdges(tex);
+    }
+    const edges = tex && tex.userData.panoEdges;
+    if (edges) {
+      bdUniforms.uPanoTop.value.copy(edges.top);
+      bdUniforms.uPanoBottom.value.copy(edges.bottom);
+    } else {
+      bdUniforms.uPanoTop.value.setHex(currentTheme.bg ?? 0x101820);
+      bdUniforms.uPanoBottom.value.setHex(currentTheme.bg ?? 0x101010);
+    }
+  }
+
+  /**
+   * Turns the backdrop so the sector's hero view (heroAz) faces the arrival heading, and aims the key light
+   * from the painted sun (sunAz / sunEl, relative to the painting) so ships are lit from the right side.
+   * Sectors without these keep the fixed light rig.
+   */
+  function orientBackdrop(shipYaw) {
+    currentBackdropYaw = shipYaw;
+    const yaw = shipYaw + (currentTheme.heroAz ?? 0) * DEG;
+    backdropDome.rotation.set(0, yaw, 0);
+    mustafarGalaxyGroup.rotation.set(0, shipYaw, 0);
+    if (currentTheme.sunAz !== undefined) {
+      const az = currentTheme.sunAz * DEG;
+      const el = (currentTheme.sunEl ?? 20) * DEG;
+      // same convention as the backdrop shader: az = atan(x, -z) in the dome's own frame, then the dome's yaw
+      const lx = Math.sin(az) * Math.cos(el), ly = Math.sin(el), lz = -Math.cos(az) * Math.cos(el);
+      const c = Math.cos(yaw), s = Math.sin(yaw);
+      const wx = lx * c + lz * s, wz = -lx * s + lz * c;
+      sun.position.set(wx * 600, ly * 600, wz * 600);
+      rimLight.position.set(-wx * 520, -Math.max(0.25, ly) * 300, -wz * 520);
+    } else {
+      sun.position.set(450, 350, 280);
+      rimLight.position.set(-400, -180, -350);
     }
   }
 
@@ -730,7 +827,7 @@ export function buildSpaceEnvironment(scene, renderer = null, options = {}) {
 
     scene.background.setHex(theme.bg);
     scene.fog.color.setHex(theme.bg);
-    scene.fog.density = isAtmo ? 0.000075 : 0.00018;
+    scene.fog.density = theme.fogDensity ?? (isAtmo ? 0.000075 : 0.00018);
     sun.color.setHex(theme.sunColor);
     rimLight.color.setHex(theme.rimColor);
 
@@ -750,27 +847,26 @@ export function buildSpaceEnvironment(scene, renderer = null, options = {}) {
       bdUniforms.uAuroraTint.value.setHex(theme.auroraTint ?? 0x38cfa0);
       bdUniforms.uAuroraStrength.value = theme.auroraStrength ?? 0.0;
     }
-    currentBackdropYaw = shipYaw;
-    backdropDome.rotation.set(0, shipYaw, 0);
+    orientBackdrop(shipYaw);
 
     const nebUniforms = nebulaDome.material.uniforms;
     nebUniforms.uColorA.value.setHex(theme.nebulaA);
     nebUniforms.uColorB.value.setHex(theme.nebulaB);
     nebUniforms.uColorC.value.setHex(theme.nebulaC);
-    const nebInt = isAtmo ? 0.0 : 0.16;
+    const nebInt = nebulaBase(theme);
     nebUniforms.uIntensity.value = nebInt;
     nebulaDome.visible = nebInt > 0.001;
     nebulaDome.rotation.y = shipYaw + Math.PI;
 
+    const spaceGalaxies = theme.showSpaceGalaxies ?? !isAtmo;
     galaxyMeshes.forEach((g) => {
-      g.visible = !isAtmo;
+      g.visible = spaceGalaxies;
     });
     mustafarGalaxyGroup.visible = Boolean(theme.showAtmoGalaxies);
-    mustafarGalaxyGroup.rotation.set(0, shipYaw, 0);
     mustafarGalaxyGroup.children.forEach((g) => {
       g.material.opacity = g.userData.baseOpacity ?? 0.5;
     });
-    const baseStarOp = isAtmo ? (theme.starOpacity ?? 0.15) : 0.92;
+    const baseStarOp = starBase(theme);
     starMat.color.setHex(theme.starTint ?? 0xffffff);
     starMat.opacity = baseStarOp;
     stars.visible = baseStarOp > 0.01;
@@ -779,13 +875,16 @@ export function buildSpaceEnvironment(scene, renderer = null, options = {}) {
     if (resolvedTextures.has(theme.image)) {
       bdUniforms.uMap.value = touchBackdrop(theme.image);
       bdUniforms.uHasMap.value = 1.0;
+      syncRenderMode();
       trimBackdropGpu();
     } else {
       bdUniforms.uHasMap.value = 0.0;
+      syncRenderMode();
       loadBackdropTexture(theme.image).then((tex) => {
         if (token !== activeLoadToken || !tex) return;
         bdUniforms.uMap.value = tex;
         bdUniforms.uHasMap.value = 1.0;
+        syncRenderMode();
         trimBackdropGpu();
       });
     }
@@ -842,11 +941,16 @@ export function buildSpaceEnvironment(scene, renderer = null, options = {}) {
     activeThemeIdx = queuedThemeIdx >= 0 ? queuedThemeIdx : drawRandomThemeIdx();
     queuedThemeIdx = drawRandomThemeIdx();
 
-    const theme = SECTOR_THEMES[activeThemeIdx];
-    const nextTheme = SECTOR_THEMES[queuedThemeIdx];
+    const theme = THEMES[activeThemeIdx];
+    const nextTheme = THEMES[queuedThemeIdx];
     loadBackdropTexture(nextTheme.image);
 
     return applyTheme(theme, shipYaw, shipPos, waveNum);
+  }
+
+  // painted panoramas carry their own stars, so their themes set starOpacity even in space
+  function starBase(theme) {
+    return theme.atmosphere || theme.panorama ? (theme.starOpacity ?? 0.15) : 0.92;
   }
 
   const _fadeColor = new THREE.Color();
@@ -854,7 +958,7 @@ export function buildSpaceEnvironment(scene, renderer = null, options = {}) {
     const clamped = Math.max(0, Math.min(1, alpha));
     const isAtmo = Boolean(currentTheme.atmosphere);
     backdropDome.material.uniforms.uFade.value = clamped;
-    const nebInt = (isAtmo ? 0.0 : 0.16) * clamped;
+    const nebInt = nebulaBase(currentTheme) * clamped;
     nebulaDome.material.uniforms.uIntensity.value = nebInt;
     nebulaDome.visible = nebInt > 0.001;
     if (mustafarGalaxyGroup.visible) {
@@ -873,15 +977,15 @@ export function buildSpaceEnvironment(scene, renderer = null, options = {}) {
    * Switches directly to a sector by index without perturbing random rotation state (for simulator testing).
    */
   function setSectorByIndex(idx, shipYaw = 0, shipPos = new THREE.Vector3(0, 0, 120), waveNum = 1) {
-    const safeIdx = ((idx % SECTOR_THEMES.length) + SECTOR_THEMES.length) % SECTOR_THEMES.length;
+    const safeIdx = ((idx % THEMES.length) + THEMES.length) % THEMES.length;
     activeThemeIdx = safeIdx;
     starOpacityOverride = null;
-    applyTheme(SECTOR_THEMES[safeIdx], shipYaw, shipPos, waveNum);
-    return SECTOR_THEMES[safeIdx];
+    applyTheme(THEMES[safeIdx], shipYaw, shipPos, waveNum);
+    return THEMES[safeIdx];
   }
 
   function setSectorById(id, shipYaw = 0, shipPos = new THREE.Vector3(0, 0, 120), waveNum = 1) {
-    const idx = SECTOR_THEMES.findIndex((t) => t.id === id);
+    const idx = THEMES.findIndex((t) => t.id === id);
     return setSectorByIndex(idx >= 0 ? idx : 0, shipYaw, shipPos, waveNum);
   }
 
@@ -889,28 +993,21 @@ export function buildSpaceEnvironment(scene, renderer = null, options = {}) {
     const bdUniforms = backdropDome.material.uniforms;
     return loadBackdropTexture(url).then((tex) => {
       if (!tex) return null;
-      if (bdUniforms.uRenderMode && bdUniforms.uRenderMode.value > 0.5) {
-        tex.wrapS = THREE.RepeatWrapping;
-        tex.needsUpdate = true;
-      }
+      const img = tex.image;
+      tex.userData.aspect = img && img.height ? img.width / img.height : 16 / 9;
       bdUniforms.uMap.value = tex;
       bdUniforms.uHasMap.value = 1.0;
+      syncRenderMode();
       return tex;
     });
   }
 
   function applyLiveOverrides(o = {}) {
     const bdUniforms = backdropDome.material.uniforms;
-    if (o.renderMode !== undefined && bdUniforms.uRenderMode) {
-      bdUniforms.uRenderMode.value = o.renderMode;
-      if (bdUniforms.uMap.value) {
-        const wrap = o.renderMode > 0.5 && o.renderMode < 1.5 ? THREE.RepeatWrapping : THREE.ClampToEdgeWrapping;
-        // Only re-upload (5+ MB + mipmaps) when the wrap mode actually changes
-        if (bdUniforms.uMap.value.wrapS !== wrap) {
-          bdUniforms.uMap.value.wrapS = wrap;
-          bdUniforms.uMap.value.needsUpdate = true;
-        }
-      }
+    if (o.renderMode !== undefined) {
+      // a number forces that mode for every sector; null hands it back to each sector's own
+      forcedRenderMode = o.renderMode === null ? null : Number(o.renderMode);
+      syncRenderMode();
     }
     if (o.spanAz !== undefined && bdUniforms.uSpanAz) bdUniforms.uSpanAz.value = o.spanAz;
     if (o.edgeW !== undefined && bdUniforms.uEdgeW) bdUniforms.uEdgeW.value = o.edgeW;
@@ -956,11 +1053,7 @@ export function buildSpaceEnvironment(scene, renderer = null, options = {}) {
         g.visible = Boolean(o.showSpaceGalaxies);
       });
     }
-    if (o.backdropYaw !== undefined) {
-      currentBackdropYaw = o.backdropYaw;
-      backdropDome.rotation.set(0, o.backdropYaw, 0);
-      mustafarGalaxyGroup.rotation.set(0, o.backdropYaw, 0);
-    }
+    if (o.backdropYaw !== undefined) orientBackdrop(o.backdropYaw);
   }
 
   // Show a painted backdrop immediately on initial menu load. Other sectors are fetched lazily
@@ -969,11 +1062,11 @@ export function buildSpaceEnvironment(scene, renderer = null, options = {}) {
   setSector(1, 0);
   // The sector LAUNCH will show is the one queued now: upload it while the menu is idle,
   // not on the first frame of play.
-  loadBackdropTexture(SECTOR_THEMES[queuedThemeIdx].image).then(() => setTimeout(prepareQueuedBackdrop, 0));
+  loadBackdropTexture(THEMES[queuedThemeIdx].image).then(() => setTimeout(prepareQueuedBackdrop, 0));
   let preloadAllPromise = null;
   const preloadAll = () => {
     if (!preloadAllPromise) {
-      preloadAllPromise = SECTOR_THEMES.reduce(
+      preloadAllPromise = THEMES.reduce(
         (chain, t) => chain.then(() => fetch(t.image).then((r) => r.blob()).catch(() => null)),
         Promise.resolve()
       );
@@ -1012,20 +1105,22 @@ export function buildSpaceEnvironment(scene, renderer = null, options = {}) {
     setWarpFade,
     preloadAllBackdrops: () => preloadAll(),
     isCurrentBackdropReady: () => {
-      const img = SECTOR_THEMES[activeThemeIdx].image;
+      const img = THEMES[activeThemeIdx].image;
       return resolvedTextures.has(img) && backdropDome.material.uniforms.uHasMap.value > 0.5;
     },
     isAtmosphere: () => Boolean(currentTheme.atmosphere),
-    getStarBaseOpacity: () => (starOpacityOverride !== null ? starOpacityOverride : (currentTheme.atmosphere ? (currentTheme.starOpacity ?? 0.15) : 0.92)),
-    getThemes: () => SECTOR_THEMES,
+    getStarBaseOpacity: () => (starOpacityOverride !== null ? starOpacityOverride : starBase(currentTheme)),
+    getRenderMode: () => backdropDome.material.uniforms.uRenderMode.value,
+    isRenderModeForced: () => forcedRenderMode !== null,
+    getThemes: () => THEMES,
     getCurrentTheme: () => currentTheme,
     getCurrentThemeIndex: () => activeThemeIdx,
     // the sector the next jump will arrive in (drawn one jump ahead so its backdrop can preload)
     getQueuedThemeIndex: () => queuedThemeIdx,
     getLoadedBackdropCount: () => resolvedTextures.size,
-    getThemeCount: () => SECTOR_THEMES.length,
+    getThemeCount: () => THEMES.length,
     getBackdropYaw: () => currentBackdropYaw,
-    getCurrentSectorName: () => SECTOR_THEMES[activeThemeIdx].name,
+    getCurrentSectorName: () => THEMES[activeThemeIdx].name,
     getActiveBody: () => null
   };
 }

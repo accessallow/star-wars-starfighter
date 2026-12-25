@@ -1472,6 +1472,9 @@ export function createBackdropDome(radius = 9000, nebulaDome = null) {
       uAuroraTint: { value: new THREE.Color(0x38cfa0) },
       uAuroraStrength: { value: 0.0 },
       uRenderMode: { value: 0.0 },
+      // 360° panorama: the colours its top and bottom edges ease into toward the zenith and nadir
+      uPanoTop: { value: new THREE.Color(0x101820) },
+      uPanoBottom: { value: new THREE.Color(0x101010) },
       uSpanAz: { value: 1.84 },
       uEdgeW: { value: -1.0 },
       uAtmoNoise: { value: null },
@@ -1509,6 +1512,8 @@ export function createBackdropDome(radius = 9000, nebulaDome = null) {
       uniform vec3 uAuroraTint;
       uniform float uAuroraStrength;
       uniform float uRenderMode;
+      uniform vec3 uPanoTop;
+      uniform vec3 uPanoBottom;
       uniform float uSpanAz;
       uniform float uEdgeW;
       uniform sampler2D uAtmoNoise;
@@ -1537,6 +1542,35 @@ export function createBackdropDome(radius = 9000, nebulaDome = null) {
         return skyCol;
       }
 
+      // 360° cylindrical panorama: the image's width is the whole horizon and its height is 45° above to
+      // 45° below eye level (a 4:1 image keeps square pixels).
+      vec3 panoSample(float az, float el) {
+        float u = 0.5 + az * 0.15915494309;
+        float v = 0.5 + el * 0.63661977237;
+        // u jumps from 1 to 0 directly behind the viewer (az = ±pi). Mipmap selection would see that jump
+        // as a huge gradient and draw a one-pixel seam line of the smallest mip there, so each derivative
+        // is taken from whichever of u and fract(u + 0.5) is continuous at this pixel.
+        float u2 = fract(u + 0.5);
+        vec2 gx = vec2(dFdx(u), dFdx(v));
+        vec2 gy = vec2(dFdy(u), dFdy(v));
+        float gx2 = dFdx(u2), gy2 = dFdy(u2);
+        if (abs(gx2) < abs(gx.x)) gx.x = gx2;
+        if (abs(gy2) < abs(gy.x)) gy.x = gy2;
+        vec3 col = textureGrad(uMap, vec2(u, clamp(v, 0.002, 0.998)), gx, gy).rgb;
+        // The painting covers 45° above and below eye level. Its last ~14° fade into haze: first a very blurred
+        // copy of its own edge (only the broad colour of each direction, from a 16x4 mip), which then eases
+        // into one average colour toward straight up / down. A sharper continuation of the edge rows smeared
+        // into rays converging on the pole.
+        if (el > 0.55) {
+          vec3 haze = mix(textureLod(uMap, vec2(u, 0.96), 7.0).rgb, uPanoTop, smoothstep(0.80, 1.15, el));
+          col = mix(col, haze, smoothstep(0.55, 0.80, el));
+        } else if (el < -0.55) {
+          vec3 haze = mix(textureLod(uMap, vec2(u, 0.04), 7.0).rgb, uPanoBottom, smoothstep(-0.80, -1.15, el));
+          col = mix(col, haze, smoothstep(-0.55, -0.80, el));
+        }
+        return col;
+      }
+
       void main() {
         vec3 dir = normalize(vLocalDir);
         float az = atan(dir.x, -dir.z);
@@ -1554,13 +1588,10 @@ export function createBackdropDome(radius = 9000, nebulaDome = null) {
         if (uRenderMode > 1.5) {
           mask = 0.0;
         } else if (uRenderMode > 0.5) {
-          // 360-degree seamless cylindrical wrap with soft zenith/nadir cap fade
-          float panoU = fract(0.5 + az / 6.28318530718);
-          float panoV = clamp(0.5 + el / 1.57079632679, 0.002, 0.998);
-          float vCap = smoothstep(0.0, max(0.02, edgeW * 0.55), panoV) * (1.0 - smoothstep(1.0 - max(0.02, edgeW * 0.55), 1.0, panoV));
-          mask = vCap;
-          if (uHasMap > 0.5 && mask > 0.001) {
-            texCol = texture2D(uMap, vec2(panoU, panoV)).rgb * uBrightness;
+          // 360-degree cylindrical wrap: covers the whole sphere (see panoSample)
+          if (uHasMap > 0.5) {
+            mask = 1.0;
+            texCol = panoSample(az, el) * uBrightness;
           }
         } else {
           float maskU = smoothstep(0.0, edgeW, uv.x) * (1.0 - smoothstep(1.0 - edgeW, 1.0, uv.x));
