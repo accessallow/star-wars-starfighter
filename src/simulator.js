@@ -732,6 +732,7 @@ export class WorldSimulator {
     bindRange('sim-exposure', 'exposure');
     bindRange('sim-fog', 'fogDensity', 0.00001, (v) => v.toFixed(5));
     bindRange('sim-stars', 'starOpacity');
+    bindRange('sim-pano-stars', 'panoStars');
     bindRange('sim-nebula', 'nebulaIntensity');
     bindRange('sim-clouds', 'cloudDensity');
     bindRange('sim-aurora', 'auroraStrength');
@@ -781,6 +782,7 @@ export class WorldSimulator {
       edgeW: num('sim-edge-w'),
       fogDensity: num('sim-fog') * 0.00001,
       starOpacity: num('sim-stars'),
+      panoStars: num('sim-pano-stars'),
       nebulaIntensity: num('sim-nebula'),
       cloudDensity: num('sim-clouds'),
       auroraStrength: num('sim-aurora'),
@@ -817,6 +819,7 @@ export class WorldSimulator {
     setRange('sim-exposure', this.renderer.toneMappingExposure);
     setRange('sim-fog', this.scene.fog.density / 0.00001, (v) => (v * 0.00001).toFixed(5));
     setRange('sim-stars', this.env.getStarBaseOpacity());
+    setRange('sim-pano-stars', bdU.uPanoStars.value);
     setRange('sim-nebula', this.env.nebulaDome.material.uniforms.uIntensity.value);
     setRange('sim-clouds', bdU.uCloudDensity.value);
     setRange('sim-aurora', bdU.uAuroraStrength.value);
@@ -855,6 +858,7 @@ export class WorldSimulator {
       cloudDensity: Number(o.cloudDensity.toFixed(2)),
       auroraStrength: Number(o.auroraStrength.toFixed(2)),
       starOpacity: Number(o.starOpacity.toFixed(2)),
+      ...(t.panorama ? { panoStars: Number(o.panoStars.toFixed(2)) } : {}),
       starTint: num(o.starTint),
       nebulaIntensity: Number(o.nebulaIntensity.toFixed(2)),
       fogDensity: Number(o.fogDensity.toFixed(6)),

@@ -1475,6 +1475,8 @@ export function createBackdropDome(radius = 9000, nebulaDome = null) {
       // 360° panorama: the colours its top and bottom edges ease into toward the zenith and nadir
       uPanoTop: { value: new THREE.Color(0x101820) },
       uPanoBottom: { value: new THREE.Color(0x101010) },
+      // procedural stars above the painting's top edge (strength; gated by how dark the sky is there)
+      uPanoStars: { value: 1.0 },
       uSpanAz: { value: 1.84 },
       uEdgeW: { value: -1.0 },
       uAtmoNoise: { value: null },
@@ -1514,6 +1516,7 @@ export function createBackdropDome(radius = 9000, nebulaDome = null) {
       uniform float uRenderMode;
       uniform vec3 uPanoTop;
       uniform vec3 uPanoBottom;
+      uniform float uPanoStars;
       uniform float uSpanAz;
       uniform float uEdgeW;
       uniform sampler2D uAtmoNoise;
@@ -1544,7 +1547,35 @@ export function createBackdropDome(radius = 9000, nebulaDome = null) {
 
       // 360° cylindrical panorama: the image's width is the whole horizon and its height is 45° above to
       // 45° below eye level (a 4:1 image keeps square pixels).
-      vec3 panoSample(float az, float el) {
+      // Star field for the sky above a 360° painting. Space is cut into 3D cells; a cell holds at most one
+      // star, placed at a random point and pushed onto the unit sphere, and drawn only if it still lies in that
+      // cell, so no star is ever clipped by a neighbouring cell or drawn twice. px is the angular size of one
+      // pixel, which keeps every star 1-2 pixels across at any resolution or field of view.
+      vec3 starHash(vec3 p) {
+        p = fract(p * vec3(0.1031, 0.1030, 0.0973));
+        p += dot(p, p.yxz + 33.33);
+        return fract((p.xxy + p.yxx) * p.zyx);
+      }
+      vec3 starLayer(vec3 dir, float scale, float fill, float px) {
+        vec3 p = dir * scale;
+        vec3 c = floor(p);
+        vec3 h = starHash(c);
+        if (h.x > fill) return vec3(0.0);
+        vec3 sp = normalize(c + 0.1 + 0.8 * starHash(c + 19.19)) * scale;
+        if (any(notEqual(floor(sp), c))) return vec3(0.0);
+        float d = length(p - sp) / scale;
+        float mag = pow(h.y, 8.0);
+        float r = px * mix(0.38, 0.85, mag);
+        float b = exp(-d * d / (r * r)) * mix(0.16, 1.5, mag);
+        vec3 tint = h.z < 0.25 ? vec3(0.75, 0.85, 1.0) : (h.z > 0.85 ? vec3(1.0, 0.86, 0.7) : vec3(1.0));
+        return tint * b;
+      }
+      vec3 zenithStars(vec3 dir, float px) {
+        return starLayer(dir, 80.0, 0.07, px) + starLayer(dir.zxy, 34.0, 0.16, px);
+      }
+
+      vec3 panoSample(vec3 dir, float az, float el) {
+        float px = max(length(fwidth(dir)), 1e-5);
         float u = 0.5 + az * 0.15915494309;
         float v = 0.5 + el * 0.63661977237;
         // u jumps from 1 to 0 directly behind the viewer (az = ±pi). Mipmap selection would see that jump
@@ -1563,7 +1594,15 @@ export function createBackdropDome(radius = 9000, nebulaDome = null) {
         // into rays converging on the pole.
         if (el > 0.55) {
           vec3 haze = mix(textureLod(uMap, vec2(u, 0.96), 7.0).rgb, uPanoTop, smoothstep(0.80, 1.15, el));
-          col = mix(col, haze, smoothstep(0.55, 0.80, el));
+          float cover = smoothstep(0.55, 0.80, el);
+          col = mix(col, haze, cover);
+          // Above the painting there is no detail, so the sky gets procedural stars, but only as far as it is
+          // dark: none on a daylight sky, faint ones at dusk, a full field over space.
+          if (uPanoStars > 0.001) {
+            float dark = 1.0 - smoothstep(0.006, 0.07, dot(haze, vec3(0.2126, 0.7152, 0.0722)));
+            float vis = cover * dark * uPanoStars;
+            if (vis > 0.001) col += zenithStars(dir, px) * vis;
+          }
         } else if (el < -0.55) {
           vec3 haze = mix(textureLod(uMap, vec2(u, 0.04), 7.0).rgb, uPanoBottom, smoothstep(-0.80, -1.15, el));
           col = mix(col, haze, smoothstep(-0.55, -0.80, el));
@@ -1591,7 +1630,7 @@ export function createBackdropDome(radius = 9000, nebulaDome = null) {
           // 360-degree cylindrical wrap: covers the whole sphere (see panoSample)
           if (uHasMap > 0.5) {
             mask = 1.0;
-            texCol = panoSample(az, el) * uBrightness;
+            texCol = panoSample(dir, az, el) * uBrightness;
           }
         } else {
           float maskU = smoothstep(0.0, edgeW, uv.x) * (1.0 - smoothstep(1.0 - edgeW, 1.0, uv.x));

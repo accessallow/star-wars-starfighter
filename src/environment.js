@@ -834,6 +834,7 @@ export function buildSpaceEnvironment(scene, renderer = null, options = {}) {
     const bdUniforms = backdropDome.material.uniforms;
     bdUniforms.uBgColor.value.setHex(theme.bg);
     bdUniforms.uBrightness.value = theme.brightness ?? 0.84;
+    bdUniforms.uPanoStars.value = theme.panoStars ?? 1.0;
     bdUniforms.uAtmosphere.value = isAtmo ? 1.0 : 0.0;
     if (isAtmo) {
       bdUniforms.uAtmoTop.value.setHex(theme.atmoTop ?? 0x121d46);
@@ -1012,6 +1013,7 @@ export function buildSpaceEnvironment(scene, renderer = null, options = {}) {
     if (o.spanAz !== undefined && bdUniforms.uSpanAz) bdUniforms.uSpanAz.value = o.spanAz;
     if (o.edgeW !== undefined && bdUniforms.uEdgeW) bdUniforms.uEdgeW.value = o.edgeW;
     if (o.brightness !== undefined) bdUniforms.uBrightness.value = o.brightness;
+    if (o.panoStars !== undefined) bdUniforms.uPanoStars.value = o.panoStars;
     if (o.atmosphere !== undefined) {
       const atmo = Boolean(o.atmosphere);
       bdUniforms.uAtmosphere.value = atmo ? 1.0 : 0.0;
