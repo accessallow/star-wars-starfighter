@@ -1,5 +1,5 @@
 /**
- * 360° panorama stages. Each backdrop is one 4:1 painting (2048×512) wrapped around the player as a
+ * 360° panorama stages. Each backdrop is one 4:1 painting (about 4096×1024) wrapped around the player as a
  * cylinder: its width is the full circle of the horizon and its height is 45° above to 45° below eye level.
  * The backdrop shader extends it past those edges itself (src/models.js, createBackdropDome, render mode 1).
  *
@@ -18,7 +18,10 @@
  *              the painted skies already have their own stars; the game's star points, nebula and
  *              galaxy sprites would sit on top of painted planets, so they are off here
  *
- * The images were prepared with tools/panorama-prep.html (seam cross-fade, watermark removal, colours):
+ * Gemini delivers these paintings at 2048×512, which wrapped around 360° looks soft (about 6 pixels per degree
+ * against ~14 screen pixels per degree at 1080p). Each was upscaled 4x with Real-ESRGAN (realesrgan-x4plus,
+ * the ncnn-vulkan build), then scaled to 4096 wide, which keeps graphics memory near 21 MB per stage.
+ * Then tools/panorama-prep.html (seam cross-fade, watermark removal, colours; no sharpening on upscales):
  * `bg` is the painting's horizon colour (also the fog colour that distant ships fade into).
  */
 const PANO = './assets/panoramas/';
