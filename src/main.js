@@ -7,8 +7,11 @@ const game = new StarfighterGame(canvas);
 // Handy for debugging / automated perf runs (e.g. starfighter.renderer.info in the console)
 window.starfighter = game;
 
+// LAUNCH, RESUME and CONTINUE also lock the mouse (see StarfighterGame.autoLockMouse). The lock is requested
+// before fullscreen: requestFullscreen uses up the click's user activation, and pointer lock needs it.
 document.getElementById('btn-start').addEventListener('click', () => {
   game.sound.init();
+  game.autoLockMouse();
   game.enterFullscreen();
   game.startNewGame();
 });
@@ -28,20 +31,24 @@ if (launchGuide && pauseActions) {
 
 document.getElementById('btn-resume').addEventListener('click', () => {
   game.resume();
+  game.autoLockMouse();
 });
 
 document.getElementById('btn-restart-pause').addEventListener('click', () => {
   game.startNewGame();
+  game.autoLockMouse();
 });
 
 document.getElementById('btn-continue').addEventListener('click', () => {
   game.sound.init();
+  game.autoLockMouse();
   game.enterFullscreen();
   game.continueGame();
 });
 
 document.getElementById('btn-restart').addEventListener('click', () => {
   game.sound.init();
+  game.autoLockMouse();
   game.enterFullscreen();
   game.startNewGame();
 });
@@ -64,7 +71,10 @@ document.getElementById('btn-autostab').addEventListener('click', () => {
 
 document.getElementById('btn-pause').addEventListener('click', () => {
   if (game.mode === 'playing') game.pause();
-  else if (game.mode === 'paused') game.resume();
+  else if (game.mode === 'paused') {
+    game.resume();
+    game.autoLockMouse();
+  }
 });
 
 document.getElementById('btn-camera').addEventListener('click', () => {

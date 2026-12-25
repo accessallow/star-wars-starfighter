@@ -482,7 +482,7 @@ export class HudManager {
     meta.className = 'target-meta';
     bracket.appendChild(meta);
     this.targetIndicatorsEl.appendChild(bracket);
-    const item = { el: bracket, hpFill, meta, shown: null, tx: NaN, ty: NaN, prevLocked: null, prevBoss: null, prevFriendly: null, prevHp: -1, prevDist: -1, prevLabel: '' };
+    const item = { el: bracket, hpFill, meta, shown: null, tx: NaN, ty: NaN, prevLocked: null, prevBoss: null, prevFriendly: null, prevHp: -1, prevDist: -1, prevLabel: '', prevTurret: false };
     this._bracketPool.push(item);
     return item;
   }
@@ -588,6 +588,13 @@ export class HudManager {
         if (item.prevFriendly !== friendly) {
           item.prevFriendly = friendly;
           item.el.classList.toggle('friendly', friendly);
+        }
+        // A gunboat's turrets get small markers on the hull (label and HP bar only on the locked one), so the
+        // boat reads as one ship rather than five overlapping brackets and labels; see .target-bracket.turret
+        const turret = enemy.kind === 'turret';
+        if (item.prevTurret !== turret) {
+          item.prevTurret = turret;
+          item.el.classList.toggle('turret', turret);
         }
         const hpPct = Math.round(Math.max(0, (enemy.hp / enemy.maxHp) * 100));
         if (item.prevHp !== hpPct) {

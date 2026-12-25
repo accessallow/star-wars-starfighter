@@ -49,6 +49,7 @@ const BOOST_WING_ANGLES = [0.16, -0.16, -0.16, 0.16];
 const ATTACK_WING_ANGLES = [0.27, -0.27, -0.27, 0.27];
 const _ONE = new THREE.Vector3(1, 1, 1);
 const MUSIC_MUTED_KEY = 'sw_rogue_music_muted';
+const MOUSE_LOCK_KEY = 'sw_rogue_mouse_lock';
 /** True for elements that take typed text, where game keys must not fire. */
 const isTypingTarget = (el) => Boolean(el && (el.isContentEditable || el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT'));
 // gunboat hull contact (see _gunboatContact)
@@ -507,6 +508,13 @@ export class StarfighterGame {
     this.keys = new Set();
     this.lastMousePos = null;
     this.mouseDelta = { x: 0, y: 0 };
+    let lockPref = null;
+    try {
+      lockPref = localStorage.getItem(MOUSE_LOCK_KEY);
+    } catch {
+      /* storage unavailable */
+    }
+    this._mouseLockPref = lockPref !== '0'; // on unless the pilot turned it off
     this.mouseDownLeft = false;
     this.mouseDownRight = false;
 
@@ -721,7 +729,10 @@ export class StarfighterGame {
       }
       if ((code === 'KeyP' || code === 'Escape') && (this.mode === 'playing' || this.mode === 'paused')) {
         if (this.mode === 'playing') this.pause();
-        else this.resume();
+        else {
+          this.resume();
+          this.autoLockMouse();
+        }
       }
       if ((code === 'KeyX' || code === 'KeyR') && this.mode === 'playing') {
         this.fireTorpedo();
@@ -882,8 +893,41 @@ export class StarfighterGame {
     if (document.pointerLockElement === this.canvas) {
       this._pointerUnlockRequested = true;
       document.exitPointerLock();
-    } else if (this.canvas.requestPointerLock) {
-      this.canvas.requestPointerLock();
+      this._setMouseLockPref(false);
+    } else {
+      this._setMouseLockPref(true);
+      this._requestMouseLock();
+    }
+  }
+
+  /**
+   * Called from LAUNCH / RESUME / CONTINUE (a click or key press, which browsers require). Without the lock the
+   * mouse steers by cursor movement, so turning stopped dead whenever the cursor reached the edge of the
+   * screen. A pilot who turns the lock off (F or the MOUSE LOCK button) keeps it off; Esc only pauses.
+   */
+  autoLockMouse() {
+    if (this._mouseLockPref === false || document.pointerLockElement === this.canvas) return;
+    if (!window.matchMedia || !window.matchMedia('(pointer: fine)').matches) return; // touch screens: nothing to lock
+    this._requestMouseLock();
+  }
+
+  _requestMouseLock() {
+    if (!this.canvas.requestPointerLock) return;
+    try {
+      // a promise in current browsers; it rejects if the page isn't allowed to lock right now (e.g. straight after Esc)
+      const p = this.canvas.requestPointerLock();
+      if (p && typeof p.catch === 'function') p.catch(() => {});
+    } catch {
+      /* not allowed outside a user gesture */
+    }
+  }
+
+  _setMouseLockPref(on) {
+    this._mouseLockPref = on;
+    try {
+      localStorage.setItem(MOUSE_LOCK_KEY, on ? '1' : '0');
+    } catch {
+      /* storage unavailable: the choice lasts for this visit */
     }
   }
 
@@ -1519,7 +1563,7 @@ export class StarfighterGame {
       variant: 'gunboat',
       kind: 'gunboat',
       isLarge: true,
-      label: 'IMPERIAL GUNBOAT [SHIELDED]',
+      label: `IMPERIAL GUNBOAT [SHIELDED · ${GUNBOAT_TURRET_MOUNTS.length} TURRETS LEFT]`,
       mesh,
       hp,
       maxHp: hp,
@@ -4416,7 +4460,9 @@ export class StarfighterGame {
     if (e.kind === 'turret' && e.parent) {
       const boat = e.parent;
       boat.turrets = boat.turrets.filter((t) => t !== e);
-      if (boat.turrets.length === 0 && this.enemies.includes(boat)) {
+      const left = boat.turrets.length;
+      if (left > 0) boat.label = `IMPERIAL GUNBOAT [SHIELDED · ${left} TURRET${left > 1 ? 'S' : ''} LEFT]`;
+      if (left === 0 && this.enemies.includes(boat)) {
         boat.shielded = false;
         boat.label = 'IMPERIAL GUNBOAT';
         this.hud.showWaveBanner('GUNBOAT SHIELDS DOWN', 'ALL TURRETS DESTROYED — HIT THE HULL');

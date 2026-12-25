@@ -454,6 +454,31 @@ body {
   height: 58px;
 }
 
+/* Gunboat turrets: a small marker on the hull; the locked one gets the full treatment (see hud.js) */
+.target-bracket.turret {
+  width: 14px;
+  height: 14px;
+  border-width: 1.5px;
+  border-color: rgba(255, 110, 90, 0.9);
+  box-shadow: none;
+}
+
+.target-bracket.turret .target-meta,
+.target-bracket.turret .target-hp-bar {
+  display: none;
+}
+
+.target-bracket.turret.locked {
+  width: 22px;
+  height: 22px;
+  border-color: var(--sw-gold);
+}
+
+.target-bracket.turret.locked .target-meta,
+.target-bracket.turret.locked .target-hp-bar {
+  display: block;
+}
+
 .target-meta {
   position: absolute;
   top: 100%;
