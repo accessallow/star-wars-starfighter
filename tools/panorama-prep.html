@@ -33,7 +33,8 @@
   <div class="opts">
     <label><input type="checkbox" id="opt-wm" checked> Remove Gemini watermark</label>
     <label>Seam blend <input type="range" id="opt-band" min="0" max="12" step="0.5" value="5"> <span id="opt-band-v">5%</span> of width</label>
-    <label>JPEG quality <input type="number" id="opt-q" min="0.5" max="1" step="0.01" value="0.9"></label>
+    <label>Sharpen <input type="number" id="opt-sharp" min="0" max="1.5" step="0.05" value="0.45"></label>
+    <label>JPEG quality <input type="number" id="opt-q" min="0.5" max="1" step="0.01" value="0.97"></label>
   </div>
   <div class="drop" id="drop">Drop images here, or click to choose<input type="file" id="file" accept="image/*" multiple hidden></div>
 </header>
@@ -138,7 +139,9 @@
   /**
    * Makes the panorama wrap seamlessly. The rightmost `b` columns are cross-faded into the leftmost `b`
    * (an overlap blend), which leaves an image `b` columns narrower whose last column continues straight
-   * into its first; it is then scaled back to the original width.
+   * into its first. It is NOT scaled back to the original width: resampling every pixel cost ~5% of the
+   * detail. The shader maps the texture's full width to 360° whatever its pixel count, so the narrower
+   * image just covers it at a few percent fewer pixels per degree.
    */
   function makeSeamless(canvas, frac) {
     const w = canvas.width, h = canvas.height;
@@ -168,12 +171,34 @@
       }
     }
     mctx.putImageData(out, 0, 0);
-    const res = document.createElement('canvas');
-    res.width = w; res.height = h;
-    const rctx = res.getContext('2d');
-    rctx.imageSmoothingQuality = 'high';
-    rctx.drawImage(mid, 0, 0, w, h);
-    return res;
+    return mid;
+  }
+
+  /**
+   * Light unsharp mask (3x3 blur, `amount` of the difference added back). A wrapped panorama is shown
+   * magnified several times, which softens it; this restores some edge contrast. Wraps horizontally so
+   * the seam stays clean.
+   */
+  function sharpen(canvas, amount) {
+    if (!(amount > 0)) return;
+    const w = canvas.width, h = canvas.height;
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    const img = ctx.getImageData(0, 0, w, h);
+    const d = img.data, src = new Uint8ClampedArray(d);
+    for (let y = 0; y < h; y++) {
+      const y0 = Math.max(0, y - 1), y1 = Math.min(h - 1, y + 1);
+      for (let x = 0; x < w; x++) {
+        const x0 = (x - 1 + w) % w, x1 = (x + 1) % w;
+        const i = (y * w + x) * 4;
+        for (let c = 0; c < 3; c++) {
+          const blur = (src[(y0 * w + x0) * 4 + c] + src[(y0 * w + x) * 4 + c] + src[(y0 * w + x1) * 4 + c] +
+            src[(y * w + x0) * 4 + c] + src[i + c] + src[(y * w + x1) * 4 + c] +
+            src[(y1 * w + x0) * 4 + c] + src[(y1 * w + x) * 4 + c] + src[(y1 * w + x1) * 4 + c]) / 9;
+          d[i + c] = src[i + c] + (src[i + c] - blur) * amount;
+        }
+      }
+    }
+    ctx.putImageData(img, 0, 0);
   }
 
   /** Colours for the theme entry, and where the sun is (azimuth / elevation in degrees, 0,0 = image centre). */
@@ -233,9 +258,10 @@
     if (opts.watermark !== false) removeWatermark(ctx, c.width, c.height);
     matchEdgeColours(c);
     const fixed = makeSeamless(c, (opts.band ?? 5) / 100);
+    sharpen(fixed, opts.sharpen ?? 0.45);
     const after = seamScore(fixed.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, fixed.width, fixed.height));
     const info = analyse(fixed);
-    const jpeg = fixed.toDataURL('image/jpeg', opts.quality ?? 0.9);
+    const jpeg = fixed.toDataURL('image/jpeg', opts.quality ?? 0.97);
     return { width: fixed.width, height: fixed.height, aspect: +(fixed.width / fixed.height).toFixed(2), seamBefore: before, seamAfter: after, info, jpeg };
   }
   window.processPanorama = processPanorama;
@@ -267,7 +293,7 @@
       card.innerHTML = `<h2></h2><p>Processing…</p>`;
       card.querySelector('h2').textContent = f.name;
       $('out').prepend(card);
-      const r = await processPanorama(f, { watermark: $('opt-wm').checked, band: Number(band.value), quality: Number($('opt-q').value) });
+      const r = await processPanorama(f, { watermark: $('opt-wm').checked, band: Number(band.value), quality: Number($('opt-q').value), sharpen: Number($('opt-sharp').value) });
       const origUrl = URL.createObjectURL(f);
       const [seamBefore, seamAfter] = await Promise.all([seamPreview(origUrl, r.width, r.height), seamPreview(r.jpeg, r.width, r.height)]);
       const id = f.name.replace(/\.[^.]+$/, '').toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
