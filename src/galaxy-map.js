@@ -34,7 +34,19 @@ export const SECTOR_POSITIONS = {
   bespin_cloud_city_sky: { x: 75, y: 80, short: 'BESPIN' },
   kamino_tempest: { x: 84, y: 61, short: 'KAMINO' },
   scarif_shield_atoll_sky: { x: 92, y: 49, short: 'SCARIF' },
-  hoth_aurora_twilight_sky: { x: 88, y: 88, short: 'HOTH' }
+  hoth_aurora_twilight_sky: { x: 88, y: 88, short: 'HOTH' },
+  // 360° panorama sectors (panorama-sectors.js)
+  corellia_smog_ceiling: { x: 42, y: 36, short: 'CORELLIA' },
+  corellia_hidden_base: { x: 35, y: 48, short: 'CORELLIA HIDEOUT' },
+  jedha_orbital_cataclysm: { x: 47, y: 24, short: 'JEDHA' },
+  kashyyyk_crown_of_giants: { x: 26, y: 32, short: 'KASHYYYK' },
+  vandor_snow_peaks: { x: 82, y: 15, short: 'VANDOR' },
+  mandalore_storm_front: { x: 70, y: 47, short: 'MANDALORE' },
+  crait_red_dust: { x: 88, y: 72, short: 'CRAIT' },
+  dagobah_over_the_mist: { x: 63, y: 78, short: 'DAGOBAH' },
+  naboo_lake_country: { x: 47, y: 75, short: 'NABOO' },
+  felucia_spore_skies: { x: 29, y: 87, short: 'FELUCIA' },
+  starkiller_draining_sun: { x: 6, y: 70, short: 'STARKILLER' }
 };
 
 const IMAGE_URL = './assets/galaxy-map.webp';

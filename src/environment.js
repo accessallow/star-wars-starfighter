@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { createSpiralGalaxy, createNebulaDome, createBackdropDome } from './models.js';
+import { PANORAMA_SECTORS } from './panorama-sectors.js';
 
 const ASTEROID_SHAPE_RADII = [6, 9.5, 13, 16.5];
 
@@ -343,14 +344,19 @@ function loadSkyNoiseTexture(path) {
     .catch(viaImage);
 }
 
+/** Every sector the game flies: the 16:9 painted backdrops above plus the 360° panoramas (panorama-sectors.js). */
+export const GAME_SECTORS = SECTOR_THEMES.concat(PANORAMA_SECTORS);
+
+// How many times this browser has played each sector (localStorage, by sector id). See pickNextThemeIdx.
+const SECTOR_VISITS_KEY = 'sw_sector_visits';
+
 /**
- * Sets up the Star Wars orbital battlefield with 13 painted panoramic sectors,
+ * Sets up the Star Wars orbital battlefield: the painted sectors (16:9 backdrops and 360° panoramas),
  * deep-space galaxies, 360-degree nebulae, distant stars, and asteroids.
  */
 export function buildSpaceEnvironment(scene, renderer = null, options = {}) {
-  // The sectors this environment can show: the game's, plus any extra ones the caller registers (the World
-  // Simulator adds the 360° panorama stages from panorama-sectors.js; the game passes none).
-  const THEMES = options.extraThemes && options.extraThemes.length ? SECTOR_THEMES.concat(options.extraThemes) : SECTOR_THEMES;
+  // The sectors this environment can show: the game's, plus any extra ones the caller registers for testing
+  const THEMES = options.extraThemes && options.extraThemes.length ? GAME_SECTORS.concat(options.extraThemes) : GAME_SECTORS;
   const starCount = options.starCount ?? 4200;
   const preloadAllInBackground = options.preloadAllBackdrops ?? true;
   scene.background = new THREE.Color(0x02040a);
@@ -569,12 +575,10 @@ export function buildSpaceEnvironment(scene, renderer = null, options = {}) {
     return prevSceneBeforeRender.apply(this, args);
   };
 
-  // Texture cache + random non-repeating shuffle-bag across all 13 backgrounds
+  // Texture cache, plus the visit counts that decide which sector comes next
   const texLoader = new THREE.TextureLoader();
   const texCache = new Map();
   const resolvedTextures = new Map();
-  let remainingPool = [];
-  let lastThemeIdx = -1;
   let activeThemeIdx = 0;
   let currentTheme = THEMES[0];
   let queuedThemeIdx = -1;
@@ -688,29 +692,55 @@ export function buildSpaceEnvironment(scene, renderer = null, options = {}) {
     return promise;
   }
 
-  function refillPool() {
-    remainingPool = THEMES.map((_, idx) => idx);
-    for (let i = remainingPool.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1));
-      [remainingPool[i], remainingPool[j]] = [remainingPool[j], remainingPool[i]];
+  // Visit counts per sector id, kept across runs and page loads: a player who only survives a few jumps per run
+  // still works through every sector before seeing any of them twice. (The old shuffle-bag did that only until the
+  // page was reloaded.) A sector added later starts at 0, so returning players are sent to it first.
+  let sectorVisits = {};
+  try {
+    const saved = JSON.parse(localStorage.getItem(SECTOR_VISITS_KEY) || '{}');
+    if (saved && typeof saved === 'object') sectorVisits = saved;
+  } catch {
+    sectorVisits = {}; // storage blocked or corrupt: count in memory for this session
+  }
+  const visitsOf = (idx) => {
+    const n = Number(sectorVisits[THEMES[idx].id]);
+    return Number.isFinite(n) && n > 0 ? n : 0;
+  };
+
+  /**
+   * The next sector: a random one among those visited the fewest times, never the one on screen (or any other
+   * index in `exclude`). So every sector is played once before any is played twice, then all twice, and so on.
+   */
+  function pickNextThemeIdx(...exclude) {
+    let min = Infinity;
+    let pool = [];
+    for (let i = 0; i < THEMES.length; i++) {
+      if (exclude.includes(i)) continue;
+      const v = visitsOf(i);
+      if (v < min) {
+        min = v;
+        pool = [i];
+      } else if (v === min) {
+        pool.push(i);
+      }
     }
-    // Never repeat the exact same sector back-to-back across reshuffles
-    if (remainingPool.length > 1 && remainingPool[remainingPool.length - 1] === lastThemeIdx) {
-      const swapIdx = Math.floor(Math.random() * (remainingPool.length - 1));
-      const lastPos = remainingPool.length - 1;
-      [remainingPool[lastPos], remainingPool[swapIdx]] = [remainingPool[swapIdx], remainingPool[lastPos]];
-    }
+    if (pool.length === 0) return exclude[0] ?? 0; // a one-sector list
+    return pool[Math.floor(Math.random() * pool.length)];
   }
 
-  function drawRandomThemeIdx() {
-    if (remainingPool.length === 0) refillPool();
-    const idx = remainingPool.pop();
-    lastThemeIdx = idx;
-    return idx;
+  /** Counts the sector on screen as visited (the game calls this when a run starts there or a jump arrives). */
+  function recordVisit() {
+    const id = THEMES[activeThemeIdx].id;
+    sectorVisits[id] = (Number(sectorVisits[id]) || 0) + 1;
+    try {
+      localStorage.setItem(SECTOR_VISITS_KEY, JSON.stringify(sectorVisits));
+    } catch {
+      // storage full or blocked: the in-memory count still works for this session
+    }
   }
 
   // Prime first queued sector & preload
-  queuedThemeIdx = drawRandomThemeIdx();
+  queuedThemeIdx = pickNextThemeIdx();
   loadBackdropTexture(THEMES[queuedThemeIdx].image);
 
   /**
@@ -936,11 +966,12 @@ export function buildSpaceEnvironment(scene, renderer = null, options = {}) {
   }
 
   /**
-   * Switches to the next random painted background sector and preloads the following one.
+   * Switches to the queued sector and queues (and preloads) the one after it, chosen by pickNextThemeIdx.
+   * Showing a sector doesn't count as visiting it: the game calls recordVisit when it is actually played.
    */
   function setSector(waveNum, shipYaw = 0, shipPos = new THREE.Vector3(0, 0, 120)) {
-    activeThemeIdx = queuedThemeIdx >= 0 ? queuedThemeIdx : drawRandomThemeIdx();
-    queuedThemeIdx = drawRandomThemeIdx();
+    activeThemeIdx = queuedThemeIdx >= 0 ? queuedThemeIdx : pickNextThemeIdx();
+    queuedThemeIdx = pickNextThemeIdx(activeThemeIdx);
 
     const theme = THEMES[activeThemeIdx];
     const nextTheme = THEMES[queuedThemeIdx];
@@ -1100,6 +1131,8 @@ export function buildSpaceEnvironment(scene, renderer = null, options = {}) {
     ambient,
     starMat,
     setSector,
+    recordVisit,
+    getSectorVisits: () => ({ ...sectorVisits }),
     setSectorByIndex,
     setSectorById,
     setCustomBackdropUrl,

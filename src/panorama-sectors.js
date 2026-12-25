@@ -3,10 +3,10 @@
  * cylinder: its width is the full circle of the horizon and its height is 45° above to 45° below eye level.
  * The backdrop shader extends it past those edges itself (src/models.js, createBackdropDome, render mode 1).
  *
- * These stages are registered in the World Simulator only (simulator.js passes them to
- * buildSpaceEnvironment as extraThemes); the game's sector pool doesn't include them. To bring one into the
- * game, move its entry into SECTOR_THEMES in environment.js and give it a SECTOR_POSITIONS entry in
- * galaxy-map.js.
+ * The game flies these alongside the 16:9 sectors (environment.js appends them to SECTOR_THEMES as
+ * GAME_SECTORS); each has a warp-map position in galaxy-map.js (SECTOR_POSITIONS). A new stage needs both,
+ * and is worth vetting in the World Simulator first (buildSpaceEnvironment's extraThemes option registers
+ * extra stages without adding them to the game).
  *
  * Fields beyond the usual SECTOR_THEMES ones:
  *   panorama   true: wrap the image 360° (render mode 1) instead of the 16:9 feathered backdrop

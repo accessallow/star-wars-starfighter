@@ -6,11 +6,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>STAR WARS: Rogue Starfighter — 3D Space Combat</title>
   <link rel="stylesheet" href="./styles.css" />
-  <link rel="modulepreload" href="./vendor/three/three.module.min.js" />
-  <link rel="modulepreload" href="./src/game.js" />
-  <link rel="modulepreload" href="./src/models.js" />
-  <link rel="modulepreload" href="./src/environment.js" />
-  <link rel="modulepreload" href="./src/cockpit.js" />
+  <!-- The import map must come before the module preloads: a preloaded module that imports "three" can be
+       resolved before a later import map is read (it happened on reload with a warm cache: "Failed to resolve
+       module specifier three", and the game never started). -->
   <script type="importmap">
     {
       "imports": {
@@ -18,6 +16,12 @@
       }
     }
   </script>
+  <link rel="modulepreload" href="./vendor/three/three.module.min.js" />
+  <link rel="modulepreload" href="./src/game.js" />
+  <link rel="modulepreload" href="./src/models.js" />
+  <link rel="modulepreload" href="./src/environment.js" />
+  <link rel="modulepreload" href="./src/panorama-sectors.js" />
+  <link rel="modulepreload" href="./src/cockpit.js" />
 </head>
 <body>
   <div id="game-container">

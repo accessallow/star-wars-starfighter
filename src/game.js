@@ -1041,6 +1041,7 @@ export class StarfighterGame {
     this.playerModel.userData.setLaserBoostGlow(false);
     if (this.playerModel.userData.setMuzzleGlow) this.playerModel.userData.setMuzzleGlow(0, false);
     this.currentSectorName = this.env.setSector(1, 0);
+    this.env.recordVisit();
     this.visitedSectors = [this.env.getCurrentTheme().id];
     this.galaxyMap.hide();
     this._warpMapHeld = false;
@@ -2472,6 +2473,7 @@ export class StarfighterGame {
       this.galaxyMap.reveal();
       if (this._warpMapHeld) this.galaxyMap.setExpanded(true);
     }
+    this.env.recordVisit();
     this.visitedSectors.push(arrivedId);
     // Start newly arrived world squeezed tiny so it expands into frame on warp exit
     this._applyWorldWarpScale(0.001);

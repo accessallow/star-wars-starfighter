@@ -1,7 +1,6 @@
 import * as THREE from 'three';
 import { SoundEngine } from './audio.js';
 import { buildSpaceEnvironment } from './environment.js';
-import { PANORAMA_SECTORS } from './panorama-sectors.js';
 import { HudManager } from './hud.js';
 import { createTieShip, createXWing } from './models.js';
 import { WorldBuilder } from './world-builder.js';
@@ -102,7 +101,7 @@ export class WorldSimulator {
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(66, window.innerWidth / window.innerHeight, 0.5, 16000);
     // the simulator also gets the 360° panorama stages, which the game doesn't have yet
-    this.env = buildSpaceEnvironment(this.scene, this.renderer, { extraThemes: PANORAMA_SECTORS });
+    this.env = buildSpaceEnvironment(this.scene, this.renderer);
 
     this.cameraMode = 'chase'; // 'chase' | 'cockpit' | 'orbit'
     this.cameraSmoothPos = new THREE.Vector3(0, 2.7, 133);
