@@ -306,6 +306,8 @@ renderer.setAnimationLoop(() => {
 
 <h2>TIE fighters: one template per variant</h2>
 <p>The player has one X-Wing, but a wave can have a dozen TIEs, and new waves keep coming. Building and merging a fresh TIE each time would waste CPU and upload the same triangles to the GPU over and over. <code>createTieShip</code> builds each variant <em>once</em> and then reuses it:</p>
+<figure class="shot"><img src="img/model-lineup.webp" alt="The X-Wing and the five TIE variants rendered from the game's own model functions" loading="lazy" width="1260" height="600"><figcaption>Rendered with the game's own functions (<code>createXWing</code>, <code>createTieShip</code>): no model files anywhere. The interceptor, bomber and Vader's ship share the same building blocks with different wing shapes.</figcaption></figure>
+
 {{code:src/models.js|symbol=createTieShip|hl=let tpl = _tieTemplates.get(variant);ELITE_MATERIALS.get(part.material)}}
 <ol class="annot">
   <li>{{ln:src/models.js|find=let tpl = _tieTemplates.get(variant);}} <b>Look up the cache</b>, a <code>Map</code> keyed by variant name (<code>'fighter'</code>, <code>'interceptor'</code>, <code>'bomber'</code>, <code>'vader'</code>).</li>
@@ -323,12 +325,22 @@ renderer.setAnimationLoop(() => {
 <p>The gunboat boss, its turrets and the Rebel transport and cruiser of the objective waves reuse the TIE recipe through two small helpers:
 {{ref:src/models.js|symbol=bakeTemplate}} (remember the muzzle positions, merge, keep the geometry + material pairs) and
 {{ref:src/models.js|symbol=instantiateTemplate}} (cheap meshes sharing them, plus fresh muzzle markers):</p>
+<figure class="shot"><img src="img/capital-ships.webp" alt="The gunboat with turrets, the Rebel transport and the faceted Rebel cruiser" loading="lazy" width="1260" height="300"><figcaption>The bigger ships built with the same template helpers. The cruiser (right) is the rebuilt version: a flat-shaded six-sided prism instead of the stretched sphere it started as.</figcaption></figure>
+
 {{code:src/models.js|symbol=instantiateTemplate}}
 <p>Each factory, for example {{ref:src/models.js|symbol=createGunboat}}, builds its ship from primitives the first time it is called,
 bakes it into a module-level template variable, and instantiates from then on. The gunboat is an elongated six-sided cylinder (the same
 "few segments = faceted" trick as the X-Wing's nose) with boxes for the tower, sponsons and engine block and flat circles for engine glow.
 Its turrets are separate models because they must turn toward you and be shot off one by one; the game keeps them on the
 <code>GUNBOAT_TURRET_MOUNTS</code> points (<a href="06-enemies-and-ai.html">Enemies &amp; AI</a>).</p>
+<p>Two later tweaks show how cheap a baked template is to change. To make the gunboat smaller, nothing in its layout was edited: the merged
+geometry is scaled once by <code>GUNBOAT_SCALE</code> right after baking ({{ref:src/models.js|symbol=scaleTemplate}}), and the mounts,
+hit radius and contact capsule in the game are multiplied by the same constant. And the Rebel cruiser was rebuilt after its first
+version, a stretched sphere, read as a balloon rather than a warship. {{ref:src/models.js|symbol=createRebelCruiser}} now uses the
+gunboat's trick at capital-ship size: a flattened six-sided prism for the hull, with <code>flatShading: true</code> on its material so
+each facet catches the light separately, plus stepped boxes for the superstructure and cylinders for the nacelles and thrusters. Small
+details (window rows, red bands) sit on the tapering flanks, so each is turned by the taper angle (<code>flankYaw</code>) to lie flat on
+the plating.</p>
 
 <h3>Disposal: who frees GPU memory?</h3>
 <p>GPU memory isn't garbage-collected like JavaScript objects. A geometry stays on the GPU until you call <code>geometry.dispose()</code> (and the same goes for materials and textures). The two halves of the code take opposite approaches:</p>

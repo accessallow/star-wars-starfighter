@@ -177,15 +177,17 @@ some yaw towards the centre every frame: <code>diff × dt × 1.5</code>, so roug
 away from the arena is corrected only slowly, by the auto-level.</p>
 
 <h2>Step 5: Throttle, boost and moving forward</h2>
-{{code:src/game.js|find=// Throttle & Afterburner Boost|after=18|hl=this.boostEnergy > 4;applyQuaternion(this.playerRoot.quaternion)|title=Throttle, afterburner and the step forward}}
+{{code:src/game.js|find=// Throttle & Afterburner Boost|after=24|hl=this.boostEnergy > 4;targetSpeed = mv.speedTarget;;applyQuaternion(this.playerRoot.quaternion)|title=Throttle, afterburner and the step forward}}
 <ol class="annot">
-  <li>{{ln:src/game.js|find=const isBoosting = (this.keys.has('ShiftLeft')}} <b>Can I boost?</b> Shift is held and there is more than 4 energy left.</li>
+  <li>{{ln:src/game.js|find=const isBoosting = overridden ? mv.boosting}} <b>Can I boost?</b> If an evasive manoeuvre is flying the ship (below), it decides; otherwise Shift is held and there is more than 4 energy left.</li>
   <li>{{ln:src/game.js|find=let targetSpeed = this.cruiseSpeed;}} <b>Pick a target speed.</b> Nothing held: cruise (46). W: max (72). S: min (20). Shift beats both: boost (112).
     If W and S are both held, S wins because it is checked second.</li>
+  <li>{{ln:src/game.js|find=targetSpeed = mv.speedTarget;}} <b>A manoeuvre can take the throttle.</b> A break turn burns at boost speed, a throttle cut nearly stops, a loop holds
+    cruise. Its boost cost was paid when it started, so energy neither drains nor refills while it runs.</li>
   <li>{{ln:src/game.js|find=this.boostEnergy = Math.max(0, this.boostEnergy - 32 * dt);}} <b>Energy budget.</b> Boosting drains 32 per second (a full bar lasts
     about 3 s); not boosting refills 18 per second (about 5.5 s from empty).</li>
-  <li>{{ln:src/game.js|find=this.speed = THREE.MathUtils.lerp(this.speed, targetSpeed, Math.min(1, dt * 4.5));}} <b>Ease the speed</b> towards the target: an
-    exponential-ish spool-up, so boosting feels like an engine, not a teleport.</li>
+  <li>{{ln:src/game.js|find=this.speed = THREE.MathUtils.lerp(this.speed, targetSpeed,}} <b>Ease the speed</b> towards the target: an
+    exponential-ish spool-up, so boosting feels like an engine, not a teleport (a little quicker, 6 instead of 4.5, during a manoeuvre).</li>
   <li>{{ln:src/game.js|find=this._forward.set(0, 0, -1).applyQuaternion(this.playerRoot.quaternion);|nth=3}} <b>Which way is forward?</b> In Three.js a model's "front" is
     conventionally −Z. Rotating the vector (0, 0, −1) by the ship's quaternion gives forward in world space. <code>_forward</code> is a vector created once in the
     constructor and reused every frame, so no garbage is created.</li>
@@ -217,6 +219,68 @@ this line is a latent bug.</p></aside>
 <p>The simplest collision response there is: if the ship's centre is inside an asteroid's sphere (plus 3.2 units of margin), teleport the ship
 out along the line from the asteroid's centre, to 3.8 units beyond the surface, and deal 18 damage. The asteroid is not moved. It is cheap and robust:
 you can never get stuck inside a rock. The <a href="07-weapons-and-collisions.html">collisions lesson</a> covers sphere tests in depth.</p>
+
+<h2>Step 6: Evasive manoeuvres</h2>
+<p>Keys <kbd>1</kbd>–<kbd>6</kbd> fly six scripted patterns and <kbd>H</kbd> fires decoy flares. They live in their own module,
+{{ref:src/maneuvers.js|symbol=ManeuverSystem}}, so <code>game.js</code> only needs a few hooks. The table that defines them is plain data:</p>
+{{code:src/maneuvers.js|find=export const MANEUVERS = [|after=7}}
+<table>
+  <thead><tr><th>Key</th><th>Manoeuvre</th><th>What it changes</th><th>Why it helps</th></tr></thead>
+  <tbody>
+    <tr><td>1</td><td>Barrel roll</td><td>Spins the <em>model</em> once and slides the ship ~16 m sideways</td><td>Bolts aimed at you miss; close missiles lose lock</td></tr>
+    <tr><td>2</td><td>Break turn</td><td>Adds 90° to <code>yaw</code> over 0.95 s at boost speed</td><td>Breaks every missile lock; a TIE on your tail overshoots</td></tr>
+    <tr><td>3</td><td>Split-S</td><td>Half roll, then half loop "down": heading reversed, ship upright</td><td>Same, and you leave the fight in the other direction</td></tr>
+    <tr><td>4</td><td>Loop</td><td>Full vertical loop, ending where it started</td><td>The chaser flies past and ends up in front of your guns</td></tr>
+    <tr><td>5</td><td>Throttle cut</td><td>Speed to ~4 for 0.7 s, then afterburner</td><td>Chasers overshoot</td></tr>
+    <tr><td>6 (hold)</td><td>Weave</td><td>Sideways figure-of-eight slide, drains boost</td><td>Many bolts become near misses while held</td></tr>
+    <tr><td>H</td><td>Flares</td><td>Three decoys fan out around you</td><td>Every incoming missile chases a decoy instead</td></tr>
+  </tbody>
+</table>
+
+<figure class="shot pair"><img src="img/barrel-roll.webp" alt="Barrel roll: the X-Wing model is rolled on its side while the camera stays level" loading="lazy" width="1280" height="720"><img src="img/loop.webp" alt="Loop: the camera has turned with the ship, which is climbing over the top" loading="lazy" width="1280" height="720"><figcaption><b>Left:</b> a <b>barrel roll</b> (<kbd>1</kbd>): only <code>playerModel</code> spins, so the camera and the horizon stay level. <b>Right:</b> a <b>loop</b> (<kbd>4</kbd>): the whole <code>playerRoot</code> rotates, and the chase camera goes round with it. Same game, two different objects being rotated.</figcaption></figure>
+
+<h3>Who owns the orientation?</h3>
+<p>Step 3 showed why the ship's rotation is three angles with pitch clamped to ±1.32 rad: no gimbal lock, but also <b>no loop</b>,
+because a loop has to pitch through straight up. So the loop and the Split-S take the orientation away from the angles for as long as
+they run. They remember the quaternion at the start (<code>q0</code>) and multiply it by a rotation that grows over time:</p>
+{{code:src/game.js|find=// Evasive manoeuvres: a loop or Split-S owns the orientation|after=4|title=_updatePlayer: the hand-over}}
+{{code:src/maneuvers.js|find=case 'splits': {|after=18|hl=this.q.copy(this._q0).multiply(_qa).multiply(_qb);;this.q.copy(this._q0).multiply(_qa);}}
+<ol class="annot">
+  <li>{{ln:src/maneuvers.js|find=_qa.setFromAxisAngle(_axisZ, a.side * Math.PI * e1);}} <b>Roll inverted</b> (about the ship's own Z axis) during the first third.</li>
+  <li>{{ln:src/maneuvers.js|find=_qb.setFromAxisAngle(_axisX, Math.PI * e2);}} <b>Then pull "up"</b> about the ship's own X axis. Upside down, "up" points at the ground: that is the dive.</li>
+  <li>{{ln:src/maneuvers.js|find=this.q.copy(this._q0).multiply(_qa).multiply(_qb);}} <b>Multiplying on the right</b> applies the rotations in the ship's own frame. A roll of π then a pitch of π
+    is the same as a yaw of π (try it with a book: flip it over sideways, then end over end), so the Split-S ends upright and reversed.</li>
+  <li>{{ln:src/maneuvers.js|find=_qa.setFromAxisAngle(_axisX, TWO_PI * e);}} <b>The loop</b> is one rotation of 2π about the ship's X axis. Moving forward along a turning nose traces the circle by itself.</li>
+</ol>
+<p>When the manoeuvre ends, {{ref:src/maneuvers.js|symbol=_finish}} hands the final quaternion back to the angles with
+<code>Euler.setFromQuaternion(q, 'YXZ')</code>, choosing the yaw nearest to the old one so <code>this.yaw</code> doesn't jump by 2π.
+From then on mouse, keys, auto-levelling and the arena leash work as before. While the loop runs they are ignored, which is the point.</p>
+<p>Every pattern is shaped by {{ref:src/maneuvers.js|find=const ease = (t) =>}}: <code>t − sin(2πt)/2π</code> starts and ends with zero rate,
+so the ship eases into and out of each move instead of snapping.</p>
+<aside class="callout key"><p><b>Model or root?</b> The roll and the break turn's bank only add to <code>playerModel.rotation.z</code> (<code>mv.modelRoll</code>),
+so the camera, which follows <code>playerRoot</code>, stays level. The loop and the Split-S must rotate the root (the heading really changes), so the camera
+goes round with you. That is the <code>playerRoot</code>/<code>playerModel</code> split from the start of this lesson, used on purpose.</p></aside>
+
+<h3>What makes them defensive</h3>
+<ul>
+  <li><b>Near misses.</b> While a manoeuvre runs, {{ref:src/maneuvers.js|find=get evadeChance()}} gives the chance that a TIE bolt fired at you is
+    a deliberate near miss (the same mechanism as off-screen fire, see <a href="06-enemies-and-ai.html">Enemies &amp; AI</a>). Starting a move also
+    turns some bolts already flying at you harmless.</li>
+  <li><b>Missile locks.</b> <code>m.lost = true</code> stops a missile homing ({{ref:src/game.js|find=if (!m.lost) {}}); it flies straight and burns out.</li>
+  <li><b>Overshoot.</b> TIEs behind you get <code>overshootTimer</code> and an exit heading; the enemy update then flies them straight on
+    ({{ref:src/game.js|find=// Overshoot: a TIE that was on your tail}}).</li>
+  <li><b>Flares.</b> {{ref:src/maneuvers.js|symbol=fireFlares}} gives each missile a <code>decoy</code> to chase, and missiles launched while flares still burn chase one too.</li>
+  <li><b>Costs.</b> Cooldowns, boost energy and three knobs per difficulty level: <code>maneuverCooldown</code>, <code>evadeMult</code> and <code>flares</code>
+    ({{ref:src/difficulty.js|find=maneuverCooldown: 1,}}).</li>
+</ul>
+<aside class="callout bug"><p><b>Three bugs the tests caught while this was built.</b> (1) A TIE flying straight past during your loop sat exactly on the loop's bottom
+edge, so you came down into it and both ships took ramming damage. Overshooting TIEs now leave on a heading angled ~12° off yours, out of the loop's plane.
+(2) Early TIEs are slower than the X-Wing, so they never got past you; an overshooting TIE now carries the speed it needed to sit on your tail
+(the same catch-up rule as the tail tactic). (3) A missile chasing a flare could still hit you as it flew past; a decoyed missile now only detonates on its decoy.</p>
+<figure class="shot"><img src="img/flares.webp" alt="Decoy flares glowing at both sides of the X-Wing over Scarif, with a FLARES AWAY callout" loading="lazy" width="1280" height="720"><figcaption><kbd>H</kbd>: three flares fan out left-up, right-up and down (never across the reticle) and drift back past you. Every missile in flight swaps its target from your position to one of them.</figcaption></figure>
+</aside>
+<aside class="callout warn"><p>The scripted patterns do not look ahead: a loop next to an asteroid can still end in it (normal collisions apply). And during a loop or Split-S your
+mouse input is discarded rather than stored, so steering resumes from wherever the manoeuvre leaves you.</p></aside>
 
 <h2>Hyperspace and sector relocation</h2>
 <p>Between waves, {{ref:src/game.js|symbol=_updateHyperspace}} takes the controls: it turns the ship towards open space at a capped 4.6 rad/s,
@@ -458,6 +522,8 @@ and in front of the ship's centre, where the pilot's eyes are) and copy the ship
 ship. {{ref:src/game.js|symbol=toggleCamera}} also hides the X-Wing model (you would otherwise see the inside of its polygons) and shows the SVG canopy
 overlay from <code>src/cockpit.js</code> (see the <a href="11-hud-and-cockpit.html">HUD & cockpit lesson</a>).</p>
 
+<figure class="shot"><img src="img/cockpit-view.webp" alt="Cockpit view over Scarif: canopy struts, instrument panel and quad lasers converging ahead" loading="lazy" width="1280" height="720"><figcaption>Press <kbd>C</kbd> and the camera moves inside: the cockpit branch of <code>_updateCamera</code> copies the ship's position (plus a small eye offset) and its quaternion exactly, so the view turns with the ship. The canopy and the instruments are an SVG overlay on top (<a href="11-hud-and-cockpit.html">HUD &amp; Cockpit</a>).</figcaption></figure>
+
 <h2>Camera shake and the death pull-back</h2>
 {{code:src/game.js|find=// Apply camera shake|after=7|title=Shake: random offset with exponential decay}}
 <p><a class="term" href="glossary.html#camera-shake">Camera shake</a> sells impacts. Many events "kick" the camera by raising <code>cameraShake</code> with <code>Math.max</code> (so a small hit never cancels a big one):</p>
@@ -523,7 +589,9 @@ For a wave-based dogfighter that is the right trade.</p></aside>
 <ul>
   <li>The ship is two objects: <b>playerRoot</b> (where it really is) and <b>playerModel</b> (banking, wings, flames: looks only).</li>
   <li><b>Mouse</b> movement changes yaw/pitch directly; <b>keys</b> set target turn rates that are reached through damping.</li>
-  <li>Angles go into an Euler with order <b>YXZ</b>; pitch is clamped to avoid gimbal lock, so you cannot loop, and roll does not steer.</li>
+  <li>Angles go into an Euler with order <b>YXZ</b>; pitch is clamped to avoid gimbal lock, so steering alone cannot loop, and roll does not steer.</li>
+  <li>The <b>evasive manoeuvres</b> (<code>maneuvers.js</code>) borrow the orientation as a quaternion (<code>q0 × rotation(t)</code>) for the loop and Split-S and hand it
+    back as angles at the end; roll and bank only touch the model.</li>
   <li>Speed eases towards cruise/max/min/boost; position += forward × speed × dt, with forward = (0,0,−1) rotated by the ship's quaternion.</li>
   <li>The chase camera smooths an <b>offset relative to the ship</b> with <code>1 − e<sup>−30·dt</sup></code>. The old world-position lerp made the lag depend on
     the frame time, which made the ship shake.</li>

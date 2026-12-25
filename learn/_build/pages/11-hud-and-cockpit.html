@@ -44,6 +44,8 @@ flowchart LR
 
 <h2>The HUD markup</h2>
 <p>All HUD elements are written in <code>play.html</code> inside <code>&lt;div id="hud" class="hidden"&gt;</code>. Here is one panel: three label/track/fill/number rows.</p>
+<figure class="shot"><img src="img/hud-overview.webp" alt="The full HUD in a fight over Kuat" loading="lazy" width="1280" height="720"><figcaption>Everything that isn't the 3D world: score and wave panels (top), the toolbar, target brackets, the reticle, the X/Y/Z and heading tapes along the edges, the radar (bottom centre), shields/hull/lasers (bottom left) and boost, torpedoes, Jedi pips and manoeuvre chips (bottom right).</figcaption></figure>
+
 {{code:play.html|find=<div class="hud-panel hud-vitals">|after=22|hl=id="bar-shield";id="val-shield"}}
 <p>The constructor of <code>HudManager</code> looks every one of these ids up <em>once</em> and keeps the element references in fields ({{ref:src/hud.js|find=this.scoreEl = document.getElementById('hud-score');}}). Calling <code>getElementById</code> every frame would work, but it is wasted effort: the elements never change.</p>
 <aside class="callout note"><p>The <code>#target-indicators</code> container starts empty. Brackets and arrows are created by JavaScript on demand and then reused (see "Pooling DOM nodes" below).</p></aside>
@@ -242,14 +244,29 @@ renderer.setAnimationLoop((ms) => {
 {{code:src/hud.js|symbol=_getBracketNode|hl=if (idx < this._bracketPool.length) return this._bracketPool[idx];}}
 <ol class="annot">
   <li>{{ln:src/hud.js|find=if (idx < this._bracketPool.length) return this._bracketPool[idx];}} <b>Reuse first.</b> Frame by frame, brackets are handed out in order: the first on-screen enemy gets pool item 0, the second item 1, and so on (<code>bUsed++</code>).</li>
-  <li>{{ln:src/hud.js|find=const item = { el: bracket, hpFill, meta, prevLocked: null}} <b>Each pool item carries its own cache</b> (<code>prevLocked</code>, <code>prevHp</code>, <code>prevText</code>), so reassigning a bracket to another enemy only changes what differs.</li>
+  <li>{{ln:src/hud.js|find=const item = { el: bracket, hpFill, meta, shown: null}} <b>Each pool item carries its own cache</b> (whether it is shown, its last position in tenths
+    of a pixel, lock/boss/friendly state, HP, distance and label), so a frame only writes what differs: a TIE that hasn't moved on screen costs no DOM write at all, and the
+    distance label is rebuilt only when the whole number of metres changes.</li>
 </ol>
 {{code:src/hud.js|find=for (let i = bUsed; i < this._bracketPool.length; i++) {|after=5}}
-<p>After the loop, every unused pool item is hidden with <code>display: none</code> rather than removed. The pool only ever grows to the largest number of brackets needed at once.</p>
+<p>After the loop, every unused pool item is hidden with <code>display: none</code> rather than removed (and only once: the <code>shown</code> flag stops it
+re-setting the same style every frame). The pool only ever grows to the largest number of brackets needed at once.</p>
 <aside class="callout warn"><p>Because pool items are assigned in enemy-array order, a given bracket <code>&lt;div&gt;</code> can jump from one TIE to another between frames when an enemy leaves the screen. That's invisible here because all brackets look alike, but if you ever add a CSS <code>transition</code> on the bracket's transform, you'd see brackets "fly" between enemies. Keep transitions off pooled, re-assigned elements.</p></aside>
+
+<h2>Manoeuvre chips</h2>
+<p>Under the Jedi pips, a row of seven chips shows the evasive manoeuvres (<a href="04-player-flight-and-camera.html">Player flight</a>) and the flare rack.
+They are built once from the same <code>MANEUVERS</code> table the game uses, so adding a manoeuvre adds its chip:</p>
+<figure class="shot small"><img src="img/evasive-chips.webp" alt="The bottom-right HUD panel: boost bar, torpedo pips, Jedi blast pips and seven EVASIVE chips" loading="lazy" width="356" height="195"><figcaption>The chips in a calm moment: all green (ready). A move cooling down turns grey with a bar refilling along its bottom edge.</figcaption></figure>
+
+{{code:src/hud.js|symbol=_renderManeuvers|max=40}}
+<p>Each chip is in one of five states (ready, cooling, short of boost, running, refused), shown purely by a CSS class, plus a cooldown bar along its bottom edge
+moved with <code>transform: scaleX()</code> and rounded to 16 steps. The loop compares the new state and step with the cached ones before touching the DOM, so on
+most frames it writes nothing and allocates nothing.</p>
 
 <h2>The tactical radar (canvas 2D)</h2>
 <p>The radar is a 156×156 <code>&lt;canvas&gt;</code>. Each update it is cleared and fully redrawn: rings, crosshair, a faint forward cone, power-up squares, enemy dots, the Jedi wave ring, and the yellow player chevron in the middle. The key step is turning a world position into a <em>ship-relative</em> one.</p>
+<figure class="shot small"><img src="img/radar.webp" alt="The circular tactical scanner with enemy dots, a power-up and the player arrow in the middle" loading="lazy" width="176" height="194"><figcaption>The radar canvas: you are the yellow arrow, the dots are ships rotated into your frame (red enemies, cyan power-ups), and the faint cone is your field of view.</figcaption></figure>
+
 {{code:src/hud.js|find=this._invQuat.copy(playerMesh.quaternion).invert();|after=37|hl=applyQuaternion(this._invQuat);if (mag > 0.9) {}}
 <ol class="annot">
   <li>{{ln:src/hud.js|find=this._invQuat.copy(playerMesh.quaternion).invert();}} <b>The inverse of the ship's rotation.</b> A <a class="term" href="glossary.html#quaternion">quaternion</a> stores the ship's orientation; its inverse "undoes" it. Applying it to an offset vector answers: "where is this thing relative to my nose?" (see the <a href="3d-math-primer.html">3D Math Primer</a>).</li>
@@ -328,17 +345,31 @@ renderer.setAnimationLoop((ms) => {
   <li><strong>The radar canvas is not scaled for high-DPI screens.</strong> It is 156×156 backing pixels shown at 156×156 CSS pixels, so on a display with <code>devicePixelRatio</code> 2 the browser upscales it and the dots look soft. The coordinate strips (below) do this properly by multiplying the canvas size by <code>dpr</code> and calling <code>ctx.setTransform(dpr, …)</code>.</li>
 </ul></aside>
 
-<h2>Coordinate and heading tapes: four small canvases</h2>
-<p>The rulers along the left (X), right (Y), bottom (Z) and top (heading) edges used to be drawn into <em>one</em> transparent canvas covering the whole screen. A full-screen transparent layer must be composited every frame even where it is empty. The performance pass replaced it with four small strips, each a canvas just big enough for its ruler.</p>
-{{code:src/hud.js|find=const relayout = strip.layoutKey !== layoutKey;|before=8|after=24|hl=if (!relayout && Math.abs(value - strip.value) < 0.02) continue;ctx.setTransform(dpr, 0, 0, dpr, -strip.x * dpr, -strip.y * dpr);}}
+<h2>Coordinate and heading tapes: rulers that slide</h2>
+<p>The rulers along the left (X), right (Y), bottom (Z) and top (heading) edges have been rebuilt twice. First they were one transparent canvas covering
+the whole screen; then four small canvases, one per ruler, redrawn whenever the value changed (which, in flight, is every frame). Now each
+ruler is drawn <em>once</em> and moved:</p>
+{{code:src/hud.js|symbol=_renderCoordinateTapes|hl=if (!(Math.abs(value - strip.base) <= g.rebaseLimit)) this._drawCoordRuler(strip, value, dpr);;strip.ruler.style.transform =;strip.readout.textContent = text;}}
 <ol class="annot">
-  <li>{{ln:src/hud.js|find=if (strip.side === 'left') value = pos.x;}} <b>Each strip shows one number</b>: x, y, z of the ship, or the compass heading.</li>
-  <li>{{ln:src/hud.js|find=if (!relayout && Math.abs(value - strip.value) < 0.02) continue;}} <b>Skip unchanged strips.</b> If the value moved by less than 0.02 and the window didn't resize, the strip keeps its old pixels.</li>
-  <li>{{ln:src/hud.js|find=strip.canvas.width = Math.ceil(strip.w * dpr);}} <b>Resize only on layout change.</b> Setting <code>canvas.width</code> clears and reallocates the canvas, so it is done only when the window size or pixel ratio changes (<code>layoutKey</code>).</li>
-  <li>{{ln:src/hud.js|find=ctx.setTransform(dpr, 0, 0, dpr, -strip.x * dpr, -strip.y * dpr);}} <b>A clever offset.</b> The drawing functions were written for a full-screen canvas. Instead of rewriting them, the transform scales by the <a class="term" href="glossary.html#pixel-ratio">pixel ratio</a> and shifts by the strip's position, so "full-screen coordinates" land inside the small strip.</li>
+  <li>{{ln:src/hud.js|find=const value = side === 'left' ? pos.x}} <b>Each tape shows one number</b>: x, y, z of the ship, or the heading. The heading is kept
+    <em>unwrapped</em> (it can go past 360°), so turning through north doesn't count as a jump; the labels wrap themselves.</li>
+  <li>{{ln:src/hud.js|find=if (strip.layoutKey !== layoutKey) this._layoutCoordStrip(strip, w, h, dpr, layoutKey);}} <b>Layout only when the window changes.</b>
+    {{ref:src/hud.js|symbol=_layoutCoordStrip}} sizes the strip and draws everything that never moves (the rail, the pointer, the readout box) once.</li>
+  <li>{{ln:src/hud.js|find=if (!(Math.abs(value - strip.base) <= g.rebaseLimit)) this._drawCoordRuler(strip, value, dpr);}} <b>Draw the ruler rarely.</b>
+    {{ref:src/hud.js|symbol=_drawCoordRuler}} paints ticks and labels for a window of ±220 units (±150° for the heading) around the current value onto a long canvas.
+    It is redrawn only when you are about to fly off its end, every few seconds at most. <code>!(x &lt;= limit)</code> instead of <code>x &gt; limit</code> also catches
+    the very first frame, when <code>base</code> is <code>NaN</code>.</li>
+  <li>{{ln:src/hud.js|find=const off = Math.round((value - strip.base) * g.ppu * dpr) / dpr;}} <b>Move it.</b> The ruler sits in a clipping box and is shifted with a CSS
+    <code>translate3d</code> so the current value lands under the pointer. The offset is rounded to whole device pixels so the text stays sharp.</li>
+  <li>{{ln:src/hud.js|find=strip.readout.textContent = text;}} <b>The live number</b> is plain text in a small box with <code>contain: strict</code>, so changing it can't make
+    the browser re-lay-out anything else.</li>
 </ol>
-<p>Inside the drawing functions, all minor ticks go into one path and are stroked once ({{ref:src/hud.js|find=// Batch all minor ticks into one path}}): two <code>stroke()</code> calls instead of about seventy.</p>
-<aside class="callout warn"><p>Be realistic about the "only repaint when the value changes" rule: while you fly, x, y, z and heading change every frame, so in practice the strips redraw almost every frame. The real win of this change is that four small layers replace one full-screen layer. The performance pass also tried caching the ruler drawings and measured no gain (the cost was the browser's style work, not the drawing), so that idea was dropped. <em>Measure, don't guess</em>: see <a href="14-performance.html">Performance &amp; Quality</a>.</p></aside>
+<aside class="callout key"><p><b>Why moving beats redrawing.</b> Changing <code>transform</code> on an element with its own layer is handled by the compositor: no
+style recalculation, no layout and no repainting of the ruler's pixels. Measured inside real frames of a JEDI MASTER boss wave, the tapes went from about
+0.45–0.6 ms of main-thread time per frame to about 0.05 ms, and the whole HUD update roughly halved.</p></aside>
+<aside class="callout warn"><p><b>Measure in the real situation.</b> An earlier performance pass tried caching the ruler drawings, timed the drawing code in a tight loop,
+saw no gain and dropped the idea; this lesson used to say so. The same code timed inside live frames told another story: about 85 µs per call in a loop with
+the game paused, but 300–550 µs in flight, because 2D-canvas work is slower while the GPU is busy with the 3D scene. A tight loop measured the wrong thing.</p></aside>
 <aside class="callout note"><p><code>update</code> calls <code>this._renderCoordinateTapes(state.playerMesh, state.yaw || 0, state.pitch || 0)</code>, but the method only declares two parameters (<code>playerMesh, yawRad</code>). The pitch is silently ignored: a leftover from an earlier version that also had a pitch ladder.</p></aside>
 
 <h2>Banners, flashes and the HUD warm-up</h2>
@@ -362,6 +393,8 @@ renderer.setAnimationLoop((ms) => {
 
 <h2>The cockpit overlay (SVG)</h2>
 <p>In cockpit view the camera sits inside the X-Wing, so <code>CockpitOverlay</code> draws a canopy frame and a dashboard around the HUD. It uses <a class="term" href="glossary.html#svg">SVG</a>, the browser's vector-drawing format: shapes are described as XML elements (<code>&lt;circle&gt;</code>, <code>&lt;path&gt;</code>, <code>&lt;rect&gt;</code>) and stay sharp at any size.</p>
+<figure class="shot"><img src="img/cockpit-instruments.webp" alt="The cockpit instrument panel: screens, gauges, the radar in the dashboard and warning lights" loading="lazy" width="1280" height="200"><figcaption>The dashboard in cockpit view: the gauges and lamps are SVG built from template strings, and the HUD's radar and panels are positioned to sit inside it.</figcaption></figure>
+
 
 <h3>Markup generated by small functions</h3>
 <p>Instead of a hand-drawn SVG file, the dashboard is built from JavaScript template strings. Small helper functions each return a snippet of SVG markup: <code>gaugeMarkup</code> (a round dial), <code>crt</code> (a little green screen with text, a scrolling wave, bars or a target grid), <code>lamp</code> (a labelled warning light), <code>knob</code>, <code>buttons</code>, <code>meter</code> (segmented level bars), <code>readout</code> and <code>toggleRow</code>. The big <code>DASH_SVG</code> string then calls them with coordinates.</p>
@@ -414,7 +447,7 @@ renderer.setAnimationLoop((ms) => {
   <li><code>HudManager</code> is a pure view: <code>_animate</code> fills one reused <code>_hudState</code> object and calls <code>hud.update(dt, state)</code> once per frame.</li>
   <li>Every DOM write is dirty-checked; bars move with <code>transform: scaleX()</code> so the browser skips layout and paint.</li>
   <li>Target brackets use <code>Vector3.project(camera)</code> → NDC → pixels, with a mirror fix for points behind the camera and pooled <code>&lt;div&gt;</code>s moved with <code>translate3d</code>.</li>
-  <li>The radar un-rotates world offsets with the inverse ship quaternion and draws into a small canvas; the coordinate tapes are four small canvases instead of one full-screen layer.</li>
+  <li>The radar un-rotates world offsets with the inverse ship quaternion and draws into a small canvas; the coordinate tapes are pre-drawn rulers slid with CSS transforms, redrawn only every few seconds.</li>
   <li>The HUD is painted invisibly under the menu (<code>prewarm</code>) so LAUNCH doesn't stall.</li>
   <li><code>CockpitOverlay</code> is static SVG generated by helper functions; only four needles (12 Hz) and the hit jolt change, and lamps blink with CSS <code>steps()</code> animations.</li>
 </ul>

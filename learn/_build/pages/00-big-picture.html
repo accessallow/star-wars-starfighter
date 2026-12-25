@@ -8,6 +8,8 @@ minutes: 30
 TIE fighters across 18 painted "sectors" (deep-space vistas and planetary skies), jump to hyperspace between waves, and can unleash a
 Jedi shockwave. Everything you see is drawn with <a class="term" href="glossary.html#threejs">Three.js</a>, a JavaScript library that
 talks to the graphics card through <a class="term" href="glossary.html#webgl">WebGL</a>.</p>
+<figure class="shot pair"><img src="img/launch-screen.webp" alt="The launch screen: controls guide, evasive manoeuvres, pilot name, difficulty and the LAUNCH button" loading="lazy" width="1280" height="720"><img src="img/hud-overview.webp" alt="In flight: the X-Wing in chase view over Kuat with target brackets, radar, coordinate tapes and HUD panels" loading="lazy" width="1280" height="720"><figcaption><b>Left:</b> the launch screen, all built from HTML in <code>play.html</code>. <b>Right:</b> a few seconds later in Kuat orbit: the 3D world is one WebGL canvas (Three.js), and everything written on top of it (score, bars, brackets, radar, rulers) is the HUD. By the end of this course you will know which file draws every pixel in these two pictures.</figcaption></figure>
+
 <figure class="diagram"><img src="../assets/gameplay.gif" alt="Gameplay: an X-Wing chasing TIE fighters" loading="lazy" style="width:100%;border-radius:8px"><figcaption>The game in motion (this GIF lives in the project's <code>assets/</code> folder).</figcaption></figure>
 <p>Three facts shape the whole codebase:</p>
 <ul>
@@ -28,6 +30,11 @@ the camera is the audience's seat, and the renderer is the lighting crew that tu
     <tr><td><code>styles.css</code></td><td>All HUD, menu and cockpit styling</td><td><a href="11-hud-and-cockpit.html">11</a></td></tr>
     <tr><td><code>src/main.js</code></td><td>Entry point: creates the game, wires menu buttons</td><td>this one</td></tr>
     <tr><td><code>src/game.js</code></td><td><code>StarfighterGame</code>: state, frame loop, flight, AI, weapons, waves, hyperspace, camera</td><td><a href="03-game-loop.html">03</a>–<a href="07-weapons-and-collisions.html">07</a>, <a href="13-game-flow-and-levels.html">13</a></td></tr>
+    <tr><td><code>src/difficulty.js</code></td><td>The four difficulty levels (every combat knob) and per-level high scores</td><td><a href="13-game-flow-and-levels.html">13</a></td></tr>
+    <tr><td><code>src/maneuvers.js</code></td><td>Evasive manoeuvres on keys 1–6 (roll, break, Split-S, loop, throttle cut, weave) and decoy flares</td><td><a href="04-player-flight-and-camera.html">04</a></td></tr>
+    <tr><td><code>src/galaxy-map.js</code></td><td>The galaxy map shown during hyperspace jumps (scanner view; hold SPACE for the hologram)</td><td><a href="13-game-flow-and-levels.html">13</a></td></tr>
+    <tr><td><code>src/leaderboard.js</code>, <code>src/leaderboard-ui.js</code></td><td>Shared leaderboards in the game: pilot name, the board on L, game-over results, live pilots and rivalry</td><td><a href="16-leaderboards.html">16</a></td></tr>
+    <tr><td><code>leaderboard/</code></td><td>The only server-side code: a Cloudflare Worker with a D1 database and a Durable Object for live presence</td><td><a href="16-leaderboards.html">16</a></td></tr>
     <tr><td><code>src/models.js</code></td><td>Builds the X-Wing, TIEs, power-ups, sky domes from code</td><td><a href="08-procedural-models.html">08</a></td></tr>
     <tr><td><code>src/environment.js</code></td><td>18 sector themes, sky, stars, galaxies, asteroids, background loading</td><td><a href="09-environment-and-sky.html">09</a></td></tr>
     <tr><td><code>src/fx.js</code></td><td>Particles, explosions, debris, light pool, shield bubble, bolts, trails</td><td><a href="10-visual-effects.html">10</a></td></tr>

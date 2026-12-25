@@ -58,3 +58,13 @@
   </ul>
   <div class="explain"><code>isBoosting</code> requires <code>boostEnergy &gt; 4</code>; draining at 32/s and refilling at 18/s around that single threshold makes it oscillate. The lasers avoid this with two thresholds (overheat at 0, re-enable at 18).</div>
 </div>
+<div class="quiz-q" data-correct="1">
+  <p class="prompt">Why do the loop and the Split-S set <code>playerRoot.quaternion</code> directly instead of changing <code>pitch</code>?</p>
+  <ul class="choices">
+    <li>Quaternions are faster to compute than Euler angles</li>
+    <li>Pitch is clamped to ±1.32 rad to avoid gimbal lock, so the angles cannot express a nose that goes over the top; a quaternion can, and the angles are restored from it afterwards</li>
+    <li>The camera can only follow a quaternion</li>
+    <li>Euler angles cannot represent a heading reversal</li>
+  </ul>
+  <div class="explain">A loop pitches through straight up, which the clamp forbids. While the manoeuvre runs it owns the orientation as <code>q0 × rotation(t)</code>; <code>_finish</code> converts the end result back to yaw/pitch/roll with <code>setFromQuaternion(q, 'YXZ')</code>. A heading reversal on its own is easy with angles (yaw + π): the break turn does exactly that kind of change through <code>yaw</code>.</div>
+</div>

@@ -1,0 +1,8 @@
+[
+  {"term": "Serverless", "id": "serverless", "def": "Running server code without managing a server: you upload a function (here a Cloudflare Worker) and the platform runs it whenever a request arrives, scaling it for you.", "lesson": "16-leaderboards", "anchor": ""},
+  {"term": "HMAC", "id": "hmac", "def": "A signature made by hashing a message together with a secret key. Anyone can read the message, but only the key holder can make a matching signature, so changes are detected. The leaderboard signs run tickets this way.", "lesson": "16-leaderboards", "anchor": ""},
+  {"term": "Window function", "id": "window-function", "def": "A SQL function computed over a group of related rows without collapsing them, e.g. <code>ROW_NUMBER() OVER (PARTITION BY name_key ORDER BY score DESC)</code> numbers each pilot's runs from best to worst.", "lesson": "16-leaderboards", "anchor": ""},
+  {"term": "WebSocket", "id": "websocket", "def": "A connection that stays open in both directions, so a server can push messages the moment something happens (pilots in flight, new records) instead of the browser asking repeatedly.", "lesson": "16-leaderboards", "anchor": ""},
+  {"term": "Durable Object", "id": "durable-object", "def": "A Cloudflare object with one address and its own storage: every request for the same name reaches the same instance, which makes it a natural meeting point (the leaderboard's 'lobby' of WebSockets).", "lesson": "16-leaderboards", "anchor": ""},
+  {"term": "CORS", "id": "cors", "def": "Cross-Origin Resource Sharing: response headers with which a server tells the browser which other websites may call it from their pages. The leaderboard allows only the game's own site and localhost.", "lesson": "16-leaderboards", "anchor": ""}
+]

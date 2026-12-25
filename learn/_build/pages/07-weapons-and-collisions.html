@@ -242,7 +242,8 @@ bursts, dozens can be in flight at once. Two performance techniques keep them ch
 <p>Each bolt is <em>not</em> its own Three.js object. Instead, one <a class="term" href="glossary.html#instanced-mesh">InstancedMesh</a> holds up to
 <code>ENEMY_LASER_CAPACITY</code> (256) copies of the bolt shape, each with its own transform matrix. The GPU draws all of them in one
 <a class="term" href="glossary.html#draw-call">draw call</a>. The bolts themselves are plain records in <code>this.lasers</code>:
-<code>{ pos, quat, vel, harmless, damage, life }</code>. After moving them, {{ref:src/game.js|symbol=_syncLaserInstances}} copies each record into the
+<code>{ pos, quat, vel, harmless, damage, life }</code>, and the records are recycled too: a finished bolt goes onto a free list and the next shot reuses it
+({{ref:src/game.js|symbol=_newLaser}}), so firing creates no garbage. After moving them, {{ref:src/game.js|symbol=_syncLaserInstances}} copies each record into the
 instanced mesh:</p>
 {{code:src/game.js|symbol=_syncLaserInstances}}
 <p><code>compose(pos, quat, scale)</code> builds a 4×4 matrix from position, rotation and scale; <code>setMatrixAt(i, m)</code> writes it into slot
@@ -406,6 +407,8 @@ A segment-vs-sphere test is the sweet spot for small fast bullets against round-
 direction toward the target direction by <code>dt × 5.2</code> (about five times the turn eagerness of a TIE fighter), re-normalise,
 and set the speed to 195. A torpedo without a target keeps its launch speed of 175. If the target dies, <code>enemies.includes</code> fails and the
 torpedo just continues straight.</p>
+<figure class="shot"><img src="img/torpedo.webp" alt="A proton torpedo with a pink glowing trail just launched from the X-Wing toward a locked TIE" loading="lazy" width="1280" height="720"><figcaption>A torpedo leaving the launcher a third of a second after firing: the glowing core, starburst and ribbon trail are the pooled torpedo rig, and every frame it turns a little toward the locked target.</figcaption></figure>
+
 {{code:src/game.js|find=let hit = t.life <= 0;|after=10}}
 <p>Torpedo vs TIE is a plain point-in-sphere test with a generous <code>hitRadius + 4</code> (about 9–10 units). At 195 units per second the
 torpedo moves 3.3 units per 60-fps frame, so a direct hit can't tunnel. Torpedo vs asteroid, below, uses the swept test.</p>
@@ -418,12 +421,14 @@ random tumble is added. The asteroid's movement itself is applied elsewhere (<a 
 The player's beam calls the same function every frame with an impulse multiplied by <code>dt</code>, so holding the beam on a rock slowly pushes it.</p>
 
 <h2>Enemy missiles</h2>
-{{code:src/game.js|find=// Gentle homing steering|after=6}}
+{{code:src/game.js|find=// Gentle homing steering|after=16|hl=if (!m.lost) {;const target = m.decoy ? m.decoy.pos : this.playerRoot.position;}}
 <p>Missiles use the same homing recipe with a much lazier turn (<code>dt × 1.35</code>) and a slow speed (86–108), so boosting or a hard turn
-shakes them off. Their meshes come from a simple pool via {{ref:src/game.js|symbol=_acquirePooled}} /
+shakes them off. Two fields let your evasive manoeuvres fight back: <code>lost</code> (a break, Split-S or loop broke the lock, so the missile
+flies straight and burns out) and <code>decoy</code> (a flare: the missile homes on it, harder, so it can't swing back to you). Their meshes come from a simple pool via {{ref:src/game.js|symbol=_acquirePooled}} /
 {{ref:src/game.js|symbol=_releasePooled}}: hide instead of delete, reuse on the next launch.</p>
 {{code:src/game.js|find=let remove = m.life <= 0;|after=16}}
-<p>Hits are point-in-sphere: within 4.5 units of the player, or inside an asteroid (+1.2). At 108 units per second and a worst-case 0.05 s frame
+<p>Hits are point-in-sphere: within 4 units of its decoy (a harmless burst), within 4.5 units of the player (only if it isn't chasing a decoy:
+otherwise flying past you on the way to a flare would still hit), or inside an asteroid (+1.2). At 108 units per second and a worst-case 0.05 s frame
 the step is 5.4 units, smaller than the 9-unit sphere, so tunnelling isn't a practical risk here.</p>
 <aside class="callout note"><p>The exhaust trail is a nice example of fixing frame-rate dependence: sparks are emitted at a fixed rate
 (<code>trailAcc += dt * 42</code>, emit one per whole unit) instead of "on 70% of frames", which used to produce 2.4× more particles at 144 Hz
@@ -452,6 +457,8 @@ the step is 5.4 units, smaller than the 9-unit sphere, so tunnelling isn't a pra
 <p>Death is a short state of its own: <code>mode = 'dying'</code>, a big explosion, the X-Wing hidden, controls cleared, and
 <code>_deathTimer = 0.5</code>. The world keeps updating during those half-second (TIEs fly, the blast plays), then the frame loop calls
 <code>_gameOver()</code>. Making death a <em>transition</em> rather than an instant screen swap is a small touch with a big payoff in game feel.</p>
+<figure class="shot"><img src="img/shield-hit.webp" alt="A shield impact: a bright ripple on the bubble around the X-Wing" loading="lazy" width="1280" height="720"><figcaption>A hit while the shield is up: <code>_damagePlayer</code> takes it from the shield first and calls <code>shieldFx.hit(hitPos, …)</code>, which lights the bubble where the shot landed.</figcaption></figure>
+
 <h3>Bumping into asteroids</h3>
 {{code:src/game.js|find=// Asteroid collision check|after=9}}
 <p>If the X-Wing's centre gets within <code>radius + 3.2</code> of a rock, it is <b>pushed out</b> to <code>radius + 3.8</code> along the line from
@@ -473,7 +480,7 @@ several entries at once (below), so an index captured earlier could point at the
   <li>{{ln:src/game.js|find=this._scoreKill(e.score);}} Score and kills go up. <code>_scoreKill</code> extends your kill streak and applies the
     streak, manual-flying and difficulty multipliers; a new high score is written to
     <a class="term" href="glossary.html#localstorage">localStorage</a> immediately (synchronous, but small).</li>
-  <li>{{ln:src/game.js|find=const scale = e.kind === 'gunboat' ? 3.6}} Bigger ships, bigger explosion, louder sound, more camera shake.
+  <li>{{ln:src/game.js|find=const scale = e.kind === 'gunboat' ? 3.0}} Bigger ships, bigger explosion, louder sound, more camera shake.
     <code>blueBlast</code> gives the Force-blue explosion for Jedi kills and boosted-laser kills.</li>
   <li>{{ln:src/game.js|find=if (e.kind === 'turret' && e.parent) {}} <b>Boss bookkeeping.</b> A dead turret leaves its gunboat's list; when the
     last one goes, the hull's shield drops ("GUNBOAT SHIELDS DOWN"). A dead gunboat chains secondary explosions along its hull and removes any
@@ -488,7 +495,9 @@ several entries at once (below), so an index captured earlier could point at the
 <code>_updatePlayerBeams</code>) and it <code>splice</code>s <code>this.enemies</code>, sometimes several entries at once (a gunboat takes its
 turrets with it). That's safe only because those loops either iterate backwards or <code>break</code> right after a hit, and because a gunboat
 can only die once its turrets are already gone. If you ever add a forward <code>for</code> loop over enemies that can kill one, you'll silently
-skip the next enemy.</p></aside>
+skip the next enemy.</p>
+<figure class="shot"><img src="img/explosion.webp" alt="A TIE exploding ahead of the X-Wing in the Kessel Maelstrom" loading="lazy" width="1280" height="720"><figcaption><code>_destroyEnemy</code> in one picture: the fireball, sparks and debris are a single <code>vfx.spawnExplosion</code> call, the score callout comes from <code>_scoreKill</code>, and the bracket disappears because the enemy left <code>this.enemies</code>.</figcaption></figure>
+</aside>
 
 <h2>Try it: instanced, pooled bolts with swept hits</h2>
 <p>This live demo rebuilds the enemy-bolt system in miniature: plain records in an array, one <code>InstancedMesh</code> with capacity 256 drawn in

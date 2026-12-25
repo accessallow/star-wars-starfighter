@@ -17,7 +17,7 @@ this.boostSpeed = 140;</pre>
 <article class="exercise" data-level="medium">
   <h3>Stop the afterburner sputtering (hysteresis)</h3>
   <p>Holding Shift on an empty tank makes boost flicker on and off every frame. Make boost cut out at 0 energy and only become available again once the
-  tank is back to 25. Where: {{ref:src/game.js|find=const isBoosting = (this.keys.has('ShiftLeft')}}. For inspiration see how the lasers do it:
+  tank is back to 25. Where: {{ref:src/game.js|find=const isBoosting = overridden ? mv.boosting}}. For inspiration see how the lasers do it:
   {{ref:src/game.js|find=if (this.beamOverheated && this.laserEnergy >= 18) {}}.</p>
   <details class="hint"><summary>Hint 1</summary><p>You need one extra boolean that remembers "the tank ran dry", like <code>beamOverheated</code>. Create it in the constructor.</p></details>
   <details class="hint"><summary>Hint 2</summary><p>Set it when energy reaches (near) zero, clear it when energy is at least 25, and only allow boosting when it is false.</p></details>
@@ -28,7 +28,7 @@ this.boostSpeed = 140;</pre>
     <pre class="code" data-lang="js">const wantsBoost = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight');
 if (this.boostEnergy &lt;= 0.5) this.boostExhausted = true;
 else if (this.boostExhausted &amp;&amp; this.boostEnergy &gt;= 25) this.boostExhausted = false;
-const isBoosting = wantsBoost &amp;&amp; !this.boostExhausted;</pre>
+const isBoosting = overridden ? mv.boosting : wantsBoost &amp;&amp; !this.boostExhausted;</pre>
     <p>Verify: hold Shift until the bar empties and keep holding. The boost should stop cleanly, then return about 1.4 s later (25 energy at 18 per second).
     <code>startNewGame</code> and <code>continueGame</code> refill energy to 100, which clears the flag on the next frame.</p>
   </details>
@@ -89,5 +89,32 @@ const lookAhead = this._camLookTarget
     <p>Verify: hold V in flight; you should see the X-Wing's nose and the TIEs chasing you; release and the normal view snaps back. Extras: hide the reticle while looking back
     (the HUD would otherwise suggest you can aim), add V to the README controls table, and note that the window-blur handler from the input lesson already clears held keys, so a V held while you Alt+Tab
     away can't leave you stuck looking backwards.</p>
+  </details>
+</article>
+
+<article class="exercise" data-level="hard">
+  <h3>Add an Immelmann turn on key 7</h3>
+  <p>An Immelmann is a Split-S upside down: a half loop <em>up</em>, then a half roll to come out upright, flying back the way you came but higher.
+  Add it as a seventh manoeuvre. Where: the table {{ref:src/maneuvers.js|find=export const MANEUVERS = [}} and the Split-S case
+  {{ref:src/maneuvers.js|find=case 'splits': {}}.</p>
+  <details class="hint"><summary>Hint 1</summary><p>Add a row with <code>id: 'immelmann'</code>, <code>key: '7'</code>. <code>MANEUVER_KEYS</code> and the HUD chips are built from the table, so the key and the chip appear by themselves.</p></details>
+  <details class="hint"><summary>Hint 2</summary><p>Swap the order of the two rotations: pitch by π first (about <code>_axisX</code>), then roll by π (about <code>_axisZ</code>). Pitch then roll by π is also a yaw by π, so it ends upright.</p></details>
+  <details class="solution"><summary>Show solution</summary>
+    <p>In <code>MANEUVERS</code>, after the Split-S row:</p>
+    <pre class="code" data-lang="js">{ id: 'immelmann', key: '7', label: 'IMMEL', dur: 1.5, cooldown: 8, boost: 20, evade: 0.55, missiles: 'all', overshoot: 1.4 },</pre>
+    <p>In <code>update</code>'s <code>switch</code>, next to the Split-S case:</p>
+    <pre class="code" data-lang="js">case 'immelmann': {
+  const e1 = ease(Math.min(1, u / 0.68));                         // half loop up
+  const e2 = ease(THREE.MathUtils.clamp((u - 0.68) / 0.32, 0, 1)); // then roll upright
+  _qa.setFromAxisAngle(_axisX, Math.PI * e1);
+  _qb.setFromAxisAngle(_axisZ, a.side * Math.PI * e2);
+  this.q.copy(this._q0).multiply(_qa).multiply(_qb);
+  this.attitude = true;
+  this.speedTarget = g.cruiseSpeed;
+  break;
+}</pre>
+    <p>Then add a <code>7</code> card to the launch screen's "Evasive manoeuvres" strip in <code>play.html</code> and change its grid to 8 columns
+    (<code>.vc-evasive-grid</code> and <code>.mv-chips</code> in <code>styles.css</code>), and give <code>playManeuver</code> in <code>audio.js</code> a shape for it.
+    Verify: press 7 in flight; you should climb, flip upright at the top and fly back the way you came, about 33 m higher (the loop radius doubled).</p>
   </details>
 </article>

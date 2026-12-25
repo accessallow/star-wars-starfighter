@@ -34,7 +34,7 @@ minutes: 35
 - Valid slugs for links (`href="<slug>.html"` or `href="<slug>.html#section-id"`): index, 00-big-picture,
   01-web-and-js-foundations, 02-threejs-fundamentals, 3d-math-primer, 03-game-loop, 04-player-flight-and-camera,
   05-input-and-controls, 06-enemies-and-ai, 07-weapons-and-collisions, 08-procedural-models, 09-environment-and-sky,
-  10-visual-effects, 11-hud-and-cockpit, 12-audio, 13-game-flow-and-levels, 14-performance, 15-world-simulator,
+  10-visual-effects, 11-hud-and-cockpit, 12-audio, 13-game-flow-and-levels, 14-performance, 15-world-simulator, 16-leaderboards,
   exercises, quizzes, glossary, next-steps. Heading ids are auto-generated from heading text (lowercase, non-alphanumerics -> '-').
   Avoid `#anchors` into other people's pages (their headings may change); link to the page itself.
 
@@ -68,6 +68,15 @@ Callouts (label text is added automatically):
 - `key` Key idea · `warn` Watch out · `try` Try it (a concrete experiment in THEIR game, e.g. "change 46 to 90 in …")
 - `why` Why it's done this way · `alt` Alternatives & trade-offs · `bug` Weak spot / possible bug (be honest!)
 - `analogy` Analogy · `note` Note
+
+Game screenshots live in `learn/img/*.webp` (1280x720, WebP q80, about 50 KB each). Use them wherever a picture of the game makes the code
+concrete, with a caption that ties what you see to the code:
+```html
+<figure class="shot"><img src="img/loop.webp" alt="What the picture shows" loading="lazy" width="1280" height="720"><figcaption>…</figcaption></figure>
+```
+`class="shot small"` for crops (centred, max 560 px), `class="shot pair"` with two `<img>` for side-by-side comparisons. The capture recipe
+(puppeteer, a mission that can't be lost, leaderboard shots against a local `wrangler dev` with test pilots, never the live server) is in the
+history below.
 
 Diagrams: Mermaid (rendered from CDN, re-themed for light/dark) or inline SVG.
 ```html
@@ -178,3 +187,21 @@ as `this.diff.*`; PILOT is the original balance; per-level high scores through g
 `_damageEnemy`, the single damage entry point); squadron tactics (`_updateSquadTactics` / `_tacticSteer`) and defensive jinks; kill
 streak / manual-flying / speed / flawless scoring (`_scoreKill`, `_awardWaveBonus`); HUD callouts; and objective waves (escort,
 defend, survive: `_setupObjective`, `_updateObjective`, `_resolveObjective`, `this.friendlies`).
+
+After that: gunboat fixes (turrets could not be hit through the hull sphere, so beams/torpedoes now test turrets first; hull contact is a
+capsule with a 1 s damage cooldown and a glancing deflection, `_gunboatContact`, because the old sphere re-hit every 2-3 frames; the
+gunboat is scaled by `GUNBOAT_SCALE` = 0.72 via `scaleTemplate`), a rebuilt faceted Rebel cruiser (`createRebelCruiser`, flat-shaded
+prism hull), the launch screen's controls guide cloned into the pause screen, and the **evasive manoeuvres** (`src/maneuvers.js`,
+`ManeuverSystem`: keys 1-6 + H flares; loop/Split-S own the orientation as a quaternion and hand it back via `_finish`; near misses via
+`evadeChance` in `_fireEnemyLaser`; missiles `lost`/`decoy`; TIE `overshootTimer`/`overshootDir`; knobs `maneuverCooldown`, `evadeMult`,
+`flares`). Same round of performance work: coordinate tapes are pre-drawn rulers moved by CSS transform (`_layoutCoordStrip`,
+`_drawCoordRuler`), brackets/arrows/chips write the DOM only on change, enemy bolts are recycled (`_newLaser`, `_laserFree`, so
+`dir.clone()` became `l.vel.copy(dir)`), hot `for...of` loops became indexed loops (`astIdx`, `eIdx`, `tpIdx`...). Measured GC: ~0.75 ms/s.
+Then the **galaxy map** (`src/galaxy-map.js`, `GalaxyMap`): scanner view during every jump, hologram while SPACE is held (fresh keydown
+only), +1 s at the 0.70 hold point on first open (`_extendWarpForMap`, `warpExtraHold`) with the jump sound stretched by
+`SoundEngine.extendHyperspaceJump` (event-lane automation); from/to from `env.getCurrentThemeIndex()` / `getQueuedThemeIndex()`, visits
+in `visitedSectors`; picture `assets/galaxy-map.webp` from `tools/galaxy-map.html`; built before ignition and prewarmed under the menu.
+Then **Lesson 16, Leaderboards & the Server** (`pages/16-leaderboards.html`): the Cloudflare Worker in `leaderboard/` (run tokens signed with
+HMAC, `implausible()`, window-function ranking in `boardFor`, edge cache, the `Lobby` Durable Object with hibernating WebSockets) and the client
+(`src/leaderboard.js`, `src/leaderboard-ui.js`, `site/hall-of-fame.js`). Lessons 05 and 12 gained the typing guard (`isTypingTarget`), hold-L
+and the remembered music switch (`setMusicMuted`). 35 screenshots were added across lessons 00-16 (`learn/img/`).

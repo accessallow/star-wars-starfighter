@@ -396,6 +396,8 @@ for a <code>webgl2</code> context instead of <code>2d</code>. Same element, comp
 <p><a class="term" href="glossary.html#localstorage">localStorage</a> is a tiny string-to-string store that survives
 reloads. The game keeps one high score per difficulty level, so the storage code lives in
 <code>difficulty.js</code> next to the levels:</p>
+<figure class="shot small"><img src="img/pilot-name.webp" alt="The launch screen pilot field reading REBEL PILOT Wedge, with CLEAR and LEADERBOARD buttons" loading="lazy" width="788" height="58"><figcaption>Two more things live in localStorage today: the <b>pilot name</b> (<code>sw_rogue_pilot_name</code>, see <a href="16-leaderboards.html">Leaderboards</a>) and the <b>music switch</b> (<code>sw_rogue_music_muted</code>). Close the tab, come back tomorrow, and "Rebel Pilot Wedge" is still filled in.</figcaption></figure>
+
 {{code:src/difficulty.js|symbol=highScoreKey}}
 {{code:src/difficulty.js|symbol=readHighScore}}
 {{code:src/difficulty.js|symbol=writeHighScore}}
@@ -524,12 +526,12 @@ for (let i = this.lasers.length - 1; i &gt;= 0; i--) {
 to the player, computed by the AI a moment earlier). Bolts didn't fly at you; they curved away from the centre of
 the world and sped up. The fix comment in the code records the effect: about <strong>0.4%</strong> of enemy shots hit
 at wave 4, versus about 5% once fixed. Here is today's version:</p>
-{{code:src/game.js|symbol=_fireEnemyLaser|hl=const startPos = new THREE.Vector3();;const dir = leadPos.sub(startPos).normalize();;vel: dir.clone().multiplyScalar(lSpeed),;pos: startPos,}}
+{{code:src/game.js|symbol=_fireEnemyLaser|hl=const startPos = this._laserStart;;const dir = leadPos.sub(startPos).normalize();;l.vel.copy(dir).multiplyScalar(lSpeed);;l.pos.copy(startPos);}}
 <ol class="annot">
-  <li>{{ln:src/game.js|find=const startPos = new THREE.Vector3();|nth=2}} <b>A brand-new vector</b> for the muzzle position. It becomes the bolt's <code>pos</code>, so it must not be shared: one allocation per shot is the price, and it's fine (a few shots per second).</li>
+  <li>{{ln:src/game.js|find=const startPos = this._laserStart;|nth=2}} <b>Another scratch vector</b>, this one only for the muzzle position. It is safe for the same reason as the next one: its value is <em>copied</em> into the bolt before anything else can touch it.</li>
   <li>{{ln:src/game.js|find=const leadPos = this._tmpVec}} <b>Scratch vector, used correctly:</b> the aim point is a temporary, consumed within this function.</li>
   <li>{{ln:src/game.js|find=const dir = leadPos.sub(startPos).normalize();}} <b><code>dir</code> is still <code>this._tmpVec</code></b>. It's used immediately to orient the bolt (<code>setFromUnitVectors</code> copies the information into a new quaternion), so that's fine…</li>
-  <li>{{ln:src/game.js|find=vel: dir.clone().multiplyScalar(lSpeed),|nth=2}} <b>…but the velocity is stored, so it's cloned.</b> <code>dir.clone()</code> creates a private Vector3 for this bolt. One word fixed the bug.</li>
+  <li>{{ln:src/game.js|find=l.vel.copy(dir).multiplyScalar(lSpeed);|nth=2}} <b>…but the velocity is stored, so its <em>values</em> are copied</b> into the bolt's own vector. The original fix was <code>vel: dir.clone()</code> (a new private Vector3 per bolt); today bolts are recycled (<code>_newLaser</code>), each with its own <code>pos</code>/<code>vel</code> objects for life, and <code>copy</code> fills them. Both obey the same rule: never store a shared object, store its values.</li>
 </ol>
 <p>Because bolts now actually hit, the fix needed balancing: two knobs make TIE pilots worse shots and soften each
 hit. They started as constants in <code>game.js</code>; today every difficulty level sets its own pair,
@@ -668,8 +670,8 @@ silently overwrites <code>prevPos</code>. Two names, one object. It is harmless 
 material (that's why <code>_destroyEnemy</code> must <em>not</em> dispose them). Ask yourself each time: do I want
 another name for the same thing, or my own copy?</p></aside>
 <aside class="callout try"><p>Want to feel the bug in the real game? In <code>_fireEnemyLaser</code>, temporarily change
-<code>vel: dir.clone().multiplyScalar(lSpeed)</code> to <code>vel: dir.multiplyScalar(lSpeed)</code>, reload, survive to
-wave 2, and watch the green bolts. Then change it back.</p></aside>
+<code>l.vel.copy(dir).multiplyScalar(lSpeed);</code> to <code>l.vel = dir.multiplyScalar(lSpeed);</code> (store the shared
+scratch vector itself), reload, survive to wave 2, and watch the green bolts. Then change it back.</p></aside>
 
 <h2>Recap</h2>
 <ul>

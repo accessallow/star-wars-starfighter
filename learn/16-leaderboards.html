@@ -1,0 +1,708 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Leaderboards &amp; the Server · Starfighter Academy</title>
+<meta name="color-scheme" content="light dark">
+<script>(function(){var r=document.documentElement;try{var t=localStorage.getItem('swsf-learn-theme');if(t)r.dataset.theme=t;}catch(e){}
+var ls=[];window.Academy={theme:function(){return r.dataset.theme||(window.matchMedia&&matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');},
+onTheme:function(cb){ls.push(cb);},_listeners:ls,css:function(n){return getComputedStyle(r).getPropertyValue(n).trim();}};})();</script>
+<style>:root {
+  --bg: #f6f7fb; --panel: #ffffff; --panel-2: #eef1f7; --text: #1b2230; --muted: #5b6577; --border: #d9dee8;
+  --accent: #c48a00; --accent-2: #0a7ea4; --link: #0a6c8f; --code-bg: #f3f5f9; --code-text: #1f2633;
+  --hl-bg: rgba(255, 200, 40, 0.22); --shadow: 0 1px 2px rgba(16, 24, 40, 0.06), 0 4px 16px rgba(16, 24, 40, 0.06);
+  --tk-k: #8a2fb8; --tk-s: #0b7a3e; --tk-n: #b15a00; --tk-c: #7a8494; --tk-f: #1c5fd6; --tk-t: #a3157a; --tk-p: #0f6f8a; --tk-lib: #c0392b;
+  --key: #0a7ea4; --warn: #c27c00; --try: #18864b; --why: #6b4fd6; --bug: #c43c3c; --analogy: #b35b9e; --alt: #4f6bd6; --note: #5b6577;
+  --radius: 10px; --sidebar-w: 270px; --font: system-ui, -apple-system, 'Segoe UI', Roboto, Ubuntu, sans-serif;
+  --mono: 'Cascadia Code', 'JetBrains Mono', Consolas, 'SF Mono', Menlo, monospace;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0b0f17; --panel: #121826; --panel-2: #182033; --text: #e3e8f2; --muted: #95a0b5; --border: #263049;
+    --accent: #ffcc33; --accent-2: #4fd1ff; --link: #6cc8ff; --code-bg: #0e1422; --code-text: #dde4f0;
+    --hl-bg: rgba(255, 204, 51, 0.16); --shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 6px 20px rgba(0, 0, 0, 0.35);
+    --tk-k: #c792ea; --tk-s: #a5e075; --tk-n: #f7a35c; --tk-c: #6b7790; --tk-f: #82aaff; --tk-t: #ffcb6b; --tk-p: #89ddff; --tk-lib: #ff7a7a;
+    --key: #4fc3f7; --warn: #ffb74d; --try: #66d18f; --why: #b39dff; --bug: #ff7b7b; --analogy: #f48fd6; --alt: #8fa8ff; --note: #95a0b5;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0b0f17; --panel: #121826; --panel-2: #182033; --text: #e3e8f2; --muted: #95a0b5; --border: #263049;
+  --accent: #ffcc33; --accent-2: #4fd1ff; --link: #6cc8ff; --code-bg: #0e1422; --code-text: #dde4f0;
+  --hl-bg: rgba(255, 204, 51, 0.16); --shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 6px 20px rgba(0, 0, 0, 0.35);
+  --tk-k: #c792ea; --tk-s: #a5e075; --tk-n: #f7a35c; --tk-c: #6b7790; --tk-f: #82aaff; --tk-t: #ffcb6b; --tk-p: #89ddff; --tk-lib: #ff7a7a;
+  --key: #4fc3f7; --warn: #ffb74d; --try: #66d18f; --why: #b39dff; --bug: #ff7b7b; --analogy: #f48fd6; --alt: #8fa8ff; --note: #95a0b5;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+html { scroll-padding-top: 72px; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.65 var(--font); -webkit-font-smoothing: antialiased; }
+a { color: var(--link); text-underline-offset: 2px; }
+a:hover { text-decoration-thickness: 2px; }
+.skip { position: absolute; left: -999px; top: 8px; background: var(--panel); padding: 6px 12px; z-index: 100; }
+.skip:focus { left: 8px; }
+:focus-visible { outline: 2px solid var(--accent-2); outline-offset: 2px; border-radius: 4px; }
+
+/* ---------- top bar ---------- */
+.topbar { position: sticky; top: 0; z-index: 30; display: flex; align-items: center; gap: 12px; height: 56px; padding: 0 16px;
+  background: color-mix(in srgb, var(--panel) 88%, transparent); backdrop-filter: blur(8px); border-bottom: 1px solid var(--border); }
+.brand { font-weight: 800; letter-spacing: 0.02em; color: var(--text); text-decoration: none; white-space: nowrap; }
+.brand .logo { color: var(--accent); }
+.crumb { color: var(--muted); font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.crumb::before { content: '/'; margin-right: 10px; opacity: 0.5; }
+.spacer { flex: 1; }
+.progress-pill { font-size: 13px; color: var(--muted); border: 1px solid var(--border); border-radius: 999px; padding: 2px 10px; white-space: nowrap; }
+.progress-pill .pp-n { color: var(--accent); font-weight: 700; }
+.theme-toggle, .sb-toggle { background: var(--panel-2); color: var(--text); border: 1px solid var(--border); border-radius: 8px; width: 36px; height: 34px; cursor: pointer; font-size: 16px; }
+.sb-toggle { display: none; }
+
+/* ---------- layout ---------- */
+.layout { display: grid; grid-template-columns: var(--sidebar-w) minmax(0, 1fr); }
+.sidebar { position: sticky; top: 56px; height: calc(100vh - 56px); overflow-y: auto; padding: 18px 12px 40px; border-right: 1px solid var(--border); background: var(--panel); }
+.sidebar ul { list-style: none; margin: 0 0 6px; padding: 0; }
+.sidebar a { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: 8px; color: var(--text); text-decoration: none; font-size: 14px; line-height: 1.35; }
+.sidebar a:hover { background: var(--panel-2); }
+.sidebar a[aria-current="page"] { background: color-mix(in srgb, var(--accent) 16%, transparent); font-weight: 650; }
+.sb-num { color: var(--muted); font: 12px var(--mono); min-width: 18px; }
+.sb-done { margin-left: auto; color: var(--try); font-weight: 800; opacity: 0; }
+.sidebar a.done .sb-done { opacity: 1; }
+.sb-group { margin: 16px 10px 6px; font-size: 11px; text-transform: uppercase; letter-spacing: 0.12em; color: var(--muted); font-weight: 700; }
+main { min-width: 0; }
+.page { max-width: 900px; margin: 0 auto; padding: 32px 28px 60px; }
+.page-head h1 { font-size: clamp(28px, 4vw, 40px); line-height: 1.15; margin: 4px 0 10px; letter-spacing: -0.01em; }
+.eyebrow { margin: 0; color: var(--accent); font-weight: 700; font-size: 13px; text-transform: uppercase; letter-spacing: 0.12em; }
+.lede { font-size: 19px; color: var(--muted); margin: 0 0 18px; }
+.content h2 { font-size: 26px; margin: 46px 0 12px; padding-top: 6px; border-top: 1px solid var(--border); letter-spacing: -0.01em; }
+.content h3 { font-size: 20px; margin: 30px 0 8px; }
+.content h4 { font-size: 16px; margin: 22px 0 6px; }
+.content p, .content li { max-width: 74ch; }
+.content img, .content svg { max-width: 100%; }
+.content table { border-collapse: collapse; width: 100%; margin: 14px 0 20px; font-size: 15px; }
+.content th, .content td { border: 1px solid var(--border); padding: 7px 10px; text-align: left; vertical-align: top; }
+.content th { background: var(--panel-2); }
+.content code { font: 0.88em var(--mono); background: var(--code-bg); border: 1px solid var(--border); border-radius: 5px; padding: 1px 5px; }
+kbd { font: 12px var(--mono); border: 1px solid var(--border); border-bottom-width: 2px; border-radius: 5px; padding: 1px 6px; background: var(--panel); }
+.small { font-size: 14px; font-weight: 400; }
+hr { border: 0; border-top: 1px solid var(--border); margin: 30px 0; }
+
+/* ---------- table of contents ---------- */
+.toc { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: 12px 18px; margin: 10px 0 24px; box-shadow: var(--shadow); }
+.toc-title { margin: 0 0 4px; font-weight: 700; font-size: 13px; text-transform: uppercase; letter-spacing: 0.1em; color: var(--muted); }
+.toc ol { margin: 0; padding-left: 20px; columns: 2; column-gap: 28px; font-size: 15px; }
+.toc li { break-inside: avoid; }
+
+/* ---------- code ---------- */
+.codeblock { margin: 16px 0 22px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--code-bg); overflow: hidden; box-shadow: var(--shadow); }
+.codeblock figcaption { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 7px 12px; font-size: 13px; border-bottom: 1px solid var(--border); background: var(--panel-2); }
+.codeblock .path { font: 600 13px var(--mono); color: var(--accent-2); }
+.codeblock .range { color: var(--muted); font: 12px var(--mono); }
+.codeblock .ctitle { font-weight: 600; }
+.codeblock .ext { font-size: 12px; color: var(--muted); text-decoration: none; border: 1px solid var(--border); border-radius: 6px; padding: 1px 7px; }
+.codeblock .ext:hover { color: var(--text); }
+.copy { font-size: 12px; background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 2px 9px; cursor: pointer; }
+.codeblock pre { margin: 0; padding: 10px 0; overflow-x: auto; max-height: 560px; }
+.content .codeblock code, .codeblock code { font: 13.5px/1.55 var(--mono); color: var(--code-text); display: block; min-width: max-content; border: 0; padding: 0; background: none; border-radius: 0; }
+.codeblock .line { display: block; padding: 0 14px 0 0; }
+.codeblock .line .ln { display: inline-block; width: 4.2em; padding-right: 1em; text-align: right; color: var(--tk-c); user-select: none; opacity: 0.8; }
+.codeblock.snippet .line { padding-left: 14px; }
+.codeblock .line.hl { background: var(--hl-bg); box-shadow: inset 3px 0 0 var(--accent); }
+.codeblock .line.flash { background: color-mix(in srgb, var(--accent-2) 22%, transparent); }
+.tk-k { color: var(--tk-k); } .tk-s { color: var(--tk-s); } .tk-n { color: var(--tk-n); } .tk-c { color: var(--tk-c); font-style: italic; }
+.tk-f { color: var(--tk-f); } .tk-t { color: var(--tk-t); } .tk-p { color: var(--tk-p); } .tk-lib { color: var(--tk-lib); font-weight: 600; }
+a.ref { text-decoration: none; }
+a.ref code { color: var(--accent-2); }
+.lnref { font: 600 12px var(--mono); color: var(--panel); background: var(--accent-2); border-radius: 5px; padding: 1px 6px; cursor: pointer; white-space: nowrap; }
+.annot { list-style: none; padding: 0; margin: 8px 0 22px; }
+.annot li { margin: 8px 0; padding-left: 4px; }
+.build-error { color: #fff; background: #c43c3c; padding: 4px 8px; border-radius: 6px; font: 13px var(--mono); }
+
+/* ---------- callouts ---------- */
+.callout { --c: var(--note); margin: 18px 0; padding: 12px 16px 12px 18px; border: 1px solid color-mix(in srgb, var(--c) 40%, var(--border)); border-left: 4px solid var(--c); border-radius: var(--radius); background: color-mix(in srgb, var(--c) 8%, var(--panel)); }
+.callout > .label { margin: 0 0 4px; font-weight: 800; font-size: 13px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--c); }
+.callout > :last-child { margin-bottom: 0; }
+.callout.key { --c: var(--key); } .callout.warn { --c: var(--warn); } .callout.try { --c: var(--try); } .callout.why { --c: var(--why); }
+.callout.bug { --c: var(--bug); } .callout.analogy { --c: var(--analogy); } .callout.alt { --c: var(--alt); }
+.callout.key .label::before { content: '💡 '; } .callout.warn .label::before { content: '⚠️ '; } .callout.try .label::before { content: '🧪 '; }
+.callout.why .label::before { content: '🤔 '; } .callout.bug .label::before { content: '🐞 '; } .callout.analogy .label::before { content: '🔭 '; }
+.callout.alt .label::before { content: '⚖️ '; }
+
+/* ---------- diagrams & figures ---------- */
+.diagram { margin: 18px 0 24px; padding: 14px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); box-shadow: var(--shadow); overflow-x: auto; }
+.diagram figcaption, .diagram .cap { font-size: 14px; color: var(--muted); margin-top: 8px; text-align: center; }
+pre.mermaid { background: transparent; border: 0; margin: 0; text-align: center; font-family: var(--font); }
+/* game screenshots: <figure class="shot"><img src="img/x.webp" alt="..."><figcaption>...</figcaption></figure>; .pair = two side by side */
+.shot { margin: 18px 0 24px; }
+.shot img { display: block; width: 100%; height: auto; border-radius: 10px; border: 1px solid var(--border); box-shadow: var(--shadow); background: #02050b; }
+.shot figcaption { font-size: 14px; color: var(--muted); margin-top: 8px; line-height: 1.5; }
+.shot figcaption b { color: var(--text); }
+.shot.small { max-width: 560px; margin-inline: auto; }
+.shot.small img { width: auto; max-width: 100%; margin-inline: auto; } /* crops: natural size, never stretched */
+.shot.small figcaption { text-align: center; }
+.shot.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; align-items: start; }
+.shot.pair > figcaption { grid-column: 1 / -1; margin-top: 0; }
+@media (max-width: 720px) { .shot.pair { grid-template-columns: 1fr; } }
+pre.mermaid:not([data-processed]) { color: var(--muted); font: 13px var(--mono); white-space: pre; text-align: left; }
+.viz { margin: 18px 0 24px; padding: 16px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); box-shadow: var(--shadow); }
+.viz canvas { width: 100%; display: block; border-radius: 8px; background: var(--code-bg); }
+.viz .controls { display: flex; flex-wrap: wrap; gap: 10px 20px; align-items: center; margin-top: 12px; font-size: 14px; }
+.viz label { display: inline-flex; align-items: center; gap: 8px; }
+.viz input[type=range] { width: 160px; accent-color: var(--accent); }
+.viz output, .viz .val { font: 13px var(--mono); color: var(--accent-2); min-width: 4ch; display: inline-block; }
+.viz button, .demo button, .quiz button.reset { font: 14px var(--font); background: var(--panel-2); color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 5px 12px; cursor: pointer; }
+.viz button:hover, .demo button:hover { border-color: var(--accent); }
+.viz .readout { font: 13px var(--mono); color: var(--muted); white-space: pre-wrap; margin-top: 8px; }
+
+/* ---------- live three.js demos ---------- */
+.demo { margin: 18px 0 26px; border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; background: var(--panel); box-shadow: var(--shadow); }
+.demo .demo-bar { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--border); background: var(--panel-2); font-size: 14px; flex-wrap: wrap; }
+.demo .demo-title { font-weight: 700; }
+.demo .demo-body { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); }
+.demo textarea { width: 100%; min-height: 300px; resize: vertical; border: 0; border-right: 1px solid var(--border); padding: 12px; font: 13px/1.5 var(--mono); background: var(--code-bg); color: var(--code-text); tab-size: 2; }
+.demo iframe { width: 100%; height: 100%; min-height: 300px; border: 0; background: #05070d; display: block; }
+.demo .demo-err { display: none; padding: 8px 12px; background: color-mix(in srgb, var(--bug) 15%, var(--panel)); color: var(--bug); font: 13px var(--mono); border-top: 1px solid var(--border); }
+.demo .demo-err.show { display: block; }
+.demo .demo-note { color: var(--muted); font-size: 13px; }
+
+/* ---------- details / exercises ---------- */
+details { margin: 10px 0; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); }
+details > summary { cursor: pointer; padding: 9px 14px; font-weight: 600; list-style: none; }
+details > summary::before { content: '▸ '; color: var(--accent); }
+details[open] > summary::before { content: '▾ '; }
+details > :not(summary) { margin-left: 14px; margin-right: 14px; }
+details[open] { padding-bottom: 6px; }
+details.solution > summary { color: var(--try); }
+.exercise { border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); padding: 4px 18px 14px; margin: 18px 0; box-shadow: var(--shadow); }
+.exercise h3 { margin-top: 14px; }
+.exercise .tag { font-size: 12px; font-weight: 600; text-decoration: none; border: 1px solid var(--border); border-radius: 999px; padding: 2px 8px; margin-right: 6px; vertical-align: middle; }
+.lvl { font-size: 14px; border-radius: 999px; padding: 3px 12px; vertical-align: middle; color: #fff; }
+.lvl-easy { background: #2e9e5b; } .lvl-medium { background: #c98a00; } .lvl-hard { background: #c84141; }
+.ex-level h2 small { font-size: 15px; color: var(--muted); font-weight: 400; margin-left: 8px; }
+
+/* ---------- quizzes ---------- */
+.quiz { margin: 10px 0 30px; }
+.quiz-q { border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); padding: 12px 16px; margin: 14px 0; box-shadow: var(--shadow); }
+.quiz-q .prompt { font-weight: 650; margin: 0 0 8px; }
+.quiz-q .choices { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; }
+.quiz-q .choices button { width: 100%; text-align: left; font: 15px/1.45 var(--font); color: var(--text); background: var(--panel-2); border: 1px solid var(--border); border-radius: 8px; padding: 8px 12px; cursor: pointer; }
+.quiz-q .choices button:hover:not(:disabled) { border-color: var(--accent); }
+.quiz-q .choices button.correct { border-color: var(--try); background: color-mix(in srgb, var(--try) 16%, var(--panel)); }
+.quiz-q .choices button.wrong { border-color: var(--bug); background: color-mix(in srgb, var(--bug) 14%, var(--panel)); }
+.quiz-q .explain { display: none; margin-top: 10px; padding: 8px 12px; border-left: 3px solid var(--accent-2); background: var(--panel-2); border-radius: 6px; font-size: 15px; }
+.quiz-q.answered .explain { display: block; }
+.quiz-score { font-weight: 700; color: var(--accent); min-height: 1.2em; }
+
+/* ---------- index ---------- */
+.lesson-grid { list-style: none; padding: 0; margin: 10px 0 24px; display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 12px; }
+.lesson-card { position: relative; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); box-shadow: var(--shadow); }
+.lesson-card a { display: grid; grid-template-columns: auto 1fr; grid-template-areas: 'num t' 'num sub' 'num mins'; column-gap: 12px; padding: 14px 40px 14px 14px; text-decoration: none; color: var(--text); height: 100%; }
+.lesson-card .num { grid-area: num; font: 700 20px var(--mono); color: var(--accent); }
+.lesson-card .t { grid-area: t; font-weight: 700; line-height: 1.3; }
+.lesson-card .sub { grid-area: sub; color: var(--muted); font-size: 14px; line-height: 1.4; margin-top: 3px; }
+.lesson-card .mins { grid-area: mins; color: var(--muted); font-size: 12px; margin-top: 6px; }
+.lesson-card .check { position: absolute; top: 12px; right: 12px; z-index: 2; }
+.lesson-card input { width: 18px; height: 18px; accent-color: var(--try); cursor: pointer; }
+.lesson-card.done { border-color: color-mix(in srgb, var(--try) 50%, var(--border)); }
+h3.group { margin-top: 28px; }
+.path-steps { counter-reset: step; list-style: none; padding: 0; }
+.path-steps li { counter-increment: step; position: relative; padding: 4px 0 10px 44px; }
+.path-steps li::before { content: counter(step); position: absolute; left: 0; top: 2px; width: 30px; height: 30px; border-radius: 50%; background: var(--accent); color: #111; font-weight: 800; display: grid; place-items: center; }
+.hero { border: 1px solid var(--border); border-radius: 14px; padding: 18px 20px; background: linear-gradient(135deg, color-mix(in srgb, var(--accent) 12%, var(--panel)), color-mix(in srgb, var(--accent-2) 10%, var(--panel))); box-shadow: var(--shadow); }
+
+/* ---------- glossary ---------- */
+.az { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 14px; position: sticky; top: 60px; background: var(--bg); padding: 6px 0; z-index: 5; }
+.az a { font: 700 14px var(--mono); text-decoration: none; border: 1px solid var(--border); border-radius: 6px; padding: 2px 8px; background: var(--panel); }
+.glossary-filter input { width: 100%; max-width: 420px; padding: 8px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--panel); color: var(--text); font: 15px var(--font); }
+dl.glossary { margin: 0; }
+.letter { color: var(--accent); }
+.gentry { border-bottom: 1px solid var(--border); padding: 10px 0; }
+.gentry:target { background: var(--hl-bg); border-radius: 8px; padding-left: 8px; }
+.gentry dt { font-weight: 750; }
+.gentry dd { margin: 2px 0 0; }
+.gentry .seen { font-size: 13px; color: var(--muted); margin-top: 4px; }
+a.term { color: inherit; text-decoration: underline dotted var(--accent-2); text-underline-offset: 3px; }
+
+/* ---------- footer, pager ---------- */
+.complete-row { margin: 40px 0 10px; text-align: center; }
+.mark-complete { font: 600 15px var(--font); padding: 10px 20px; border-radius: 999px; border: 1px solid var(--try); background: transparent; color: var(--try); cursor: pointer; }
+.mark-complete.done { background: var(--try); color: #fff; }
+.pager { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 24px; }
+.pager a { display: block; padding: 12px 16px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); text-decoration: none; color: var(--text); font-weight: 650; }
+.pager a small { display: block; color: var(--muted); font-weight: 400; font-size: 12px; text-transform: uppercase; letter-spacing: 0.1em; }
+.pager .next { text-align: right; }
+.pager a:hover { border-color: var(--accent); }
+.foot { margin-top: 40px; color: var(--muted); font-size: 13px; text-align: center; }
+
+/* ---------- small screens ---------- */
+@media (max-width: 960px) {
+  .layout { grid-template-columns: 1fr; }
+  .sb-toggle { display: inline-block; }
+  .sidebar { position: fixed; left: 0; top: 56px; width: min(86vw, 320px); z-index: 25; transform: translateX(-105%); transition: transform 0.2s; box-shadow: var(--shadow); }
+  body.sb-open .sidebar { transform: none; }
+  .crumb { display: none; }
+  .demo .demo-body { grid-template-columns: 1fr; }
+  .demo textarea { border-right: 0; border-bottom: 1px solid var(--border); }
+  .toc ol { columns: 1; }
+  .page { padding: 22px 16px 50px; }
+}
+@media print {
+  .topbar, .sidebar, .pager, .complete-row, .toc { display: none; }
+  .layout { display: block; }
+}
+
+.small-btn { font-size: 12px; background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 2px 9px; cursor: pointer; margin-left: 6px; }
+</style>
+</head>
+<body data-slug="16-leaderboards">
+<a class="skip" href="#main">Skip to content</a>
+<header class="topbar">
+  <button class="sb-toggle" type="button" aria-label="Toggle course menu" aria-expanded="false">☰</button>
+  <a class="brand" href="index.html"><span class="logo" aria-hidden="true">✦</span> Starfighter Academy</a>
+  <span class="crumb">Leaderboards &amp; the Server</span>
+  <span class="spacer"></span>
+  <span class="progress-pill" title="Pages marked complete"><span class="pp-n">0</span>/22</span>
+  <button class="theme-toggle" type="button" aria-label="Switch light/dark mode">◐</button>
+</header>
+<div class="layout">
+<aside class="sidebar" aria-label="Course navigation"><ul><li><a href="index.html" data-slug="index"><span class="sb-num"></span>Course Home<span class="sb-done" aria-hidden="true">✓</span></a></li></ul><p class="sb-group">Foundations</p><ul><li><a href="00-big-picture.html" data-slug="00-big-picture"><span class="sb-num">00</span>The Big Picture<span class="sb-done" aria-hidden="true">✓</span></a></li><li><a href="01-web-and-js-foundations.html" data-slug="01-web-and-js-foundations"><span class="sb-num">01</span>Web &amp; JavaScript Foundations<span class="sb-done" aria-hidden="true">✓</span></a></li><li><a href="02-threejs-fundamentals.html" data-slug="02-threejs-fundamentals"><span class="sb-num">02</span>Three.js Fundamentals<span class="sb-done" aria-hidden="true">✓</span></a></li><li><a href="3d-math-primer.html" data-slug="3d-math-primer"><span class="sb-num"></span>3D Math Primer<span class="sb-done" aria-hidden="true">✓</span></a></li><li><a href="03-game-loop.html" data-slug="03-game-loop"><span class="sb-num">03</span>The Game Loop<span class="sb-done" aria-hidden="true">✓</span></a></li></ul><p class="sb-group">Systems</p><ul><li><a href="04-player-flight-and-camera.html" data-slug="04-player-flight-and-camera"><span class="sb-num">04</span>Player Flight &amp; Camera<span class="sb-done" aria-hidden="true">✓</span></a></li><li><a href="05-input-and-controls.html" data-slug="05-input-and-controls"><span class="sb-num">05</span>Input &amp; Controls<span class="sb-done" aria-hidden="true">✓</span></a></li><li><a href="06-enemies-and-ai.html" data-slug="06-enemies-and-ai"><span class="sb-num">06</span>Enemies &amp; AI<span class="sb-done" aria-hidden="true">✓</span></a></li><li><a href="07-weapons-and-collisions.html" data-slug="07-weapons-and-collisions"><span class="sb-num">07</span>Weapons &amp; Collisions<span class="sb-done" aria-hidden="true">✓</span></a></li><li><a href="08-procedural-models.html" data-slug="08-procedural-models"><span class="sb-num">08</span>Procedural Models<span class="sb-done" aria-hidden="true">✓</span></a></li><li><a href="09-environment-and-sky.html" data-slug="09-environment-and-sky"><span class="sb-num">09</span>Environment &amp; Sky<span class="sb-done" aria-hidden="true">✓</span></a></li><li><a href="10-visual-effects.html" data-slug="10-visual-effects"><span class="sb-num">10</span>Visual Effects<span class="sb-done" aria-hidden="true">✓</span></a></li><li><a href="11-hud-and-cockpit.html" data-slug="11-hud-and-cockpit"><span class="sb-num">11</span>HUD &amp; Cockpit<span class="sb-done" aria-hidden="true">✓</span></a></li><li><a href="12-audio.html" data-slug="12-audio"><span class="sb-num">12</span>Audio<span class="sb-done" aria-hidden="true">✓</span></a></li><li><a href="13-game-flow-and-levels.html" data-slug="13-game-flow-and-levels"><span class="sb-num">13</span>Game Flow &amp; Levels<span class="sb-done" aria-hidden="true">✓</span></a></li><li><a href="14-performance.html" data-slug="14-performance"><span class="sb-num">14</span>Performance &amp; Quality<span class="sb-done" aria-hidden="true">✓</span></a></li><li><a href="15-world-simulator.html" data-slug="15-world-simulator"><span class="sb-num">15</span>World Simulator &amp; Builder<span class="sb-done" aria-hidden="true">✓</span></a></li><li><a href="16-leaderboards.html" aria-current="page" data-slug="16-leaderboards"><span class="sb-num">16</span>Leaderboards &amp; the Server<span class="sb-done" aria-hidden="true">✓</span></a></li></ul><p class="sb-group">Practice</p><ul><li><a href="exercises.html" data-slug="exercises"><span class="sb-num"></span>Exercises<span class="sb-done" aria-hidden="true">✓</span></a></li><li><a href="quizzes.html" data-slug="quizzes"><span class="sb-num"></span>Quizzes<span class="sb-done" aria-hidden="true">✓</span></a></li></ul><p class="sb-group">Reference</p><ul><li><a href="glossary.html" data-slug="glossary"><span class="sb-num"></span>Glossary<span class="sb-done" aria-hidden="true">✓</span></a></li><li><a href="next-steps.html" data-slug="next-steps"><span class="sb-num"></span>Next Steps<span class="sb-done" aria-hidden="true">✓</span></a></li></ul></aside>
+<main id="main">
+<article class="page">
+<header class="page-head">
+  <p class="eyebrow">Lesson 16 · 40 min</p>
+  <h1>Leaderboards &amp; the Server</h1>
+  <p class="lede">How "Rebel Pilot Wedge" gets from the launch screen onto a board that every player sees: the game's first server-side code, a signed run ticket, SQL rankings, live WebSockets and the honest limits of anti-cheat.</p>
+</header>
+<nav class="toc" aria-label="On this page"><p class="toc-title">On this page</p><ol><li><a href="#what-this-system-does">What this system does</a></li><li><a href="#why-a-server-at-all">Why a server at all?</a></li><li><a href="#step-1-the-pilot-name">Step 1: the pilot name</a></li><li><a href="#step-2-launching-asks-for-a-run-ticket">Step 2: launching asks for a run ticket</a></li><li><a href="#step-3-the-first-game-over-sends-the-run">Step 3: the first game over sends the run</a></li><li><a href="#step-4-ranking-each-pilot-s-best-run-sql">Step 4: ranking each pilot's best run (SQL)</a></li><li><a href="#step-5-fetching-the-boards-without-wasting-requests">Step 5: fetching the boards without wasting requests</a></li><li><a href="#step-6-live-presence-with-websockets">Step 6: live presence with WebSockets</a></li><li><a href="#step-7-rivalry-one-comparison-per-score-change">Step 7: rivalry, one comparison per score change</a></li><li><a href="#the-board-on-l-and-the-hall-of-fame">The board on L, and the Hall of Fame</a></li><li><a href="#security-and-privacy-in-one-table">Security and privacy in one table</a></li><li><a href="#try-it-run-the-leaderboard-on-your-machine">Try it: run the leaderboard on your machine</a></li><li><a href="#pitfalls-and-weak-spots">Pitfalls and weak spots</a></li><li><a href="#recap">Recap</a></li><li><a href="#where-to-look-next">Where to look next</a></li></ol></nav>
+<div class="content">
+
+<h2 id="what-this-system-does">What this system does</h2>
+<p>Everything else in this course runs inside one browser tab. The leaderboards are different: they need to remember scores from
+<em>everyone</em>, so part of them runs on a server. From the player's side it looks like this:</p>
+<figure class="shot small"><img src="img/pilot-live.webp" alt="The launch screen pilot row: PILOT, REBEL PILOT Wedge, CLEAR and LEADERBOARD L, with 0 pilots in flight underneath" loading="lazy" width="788" height="58"><figcaption>You type a pilot name once on the launch screen; the game calls you "Rebel Pilot Wedge" from then on and remembers it.</figcaption></figure>
+<figure class="shot"><img src="img/score-to-beat.webp" alt="Launching on ACE over Tatooine with the callout SCORE TO BEAT: 30,000 — REBEL PILOT LEIA" loading="lazy" width="1280" height="720"><figcaption>Launching on ACE, the first callout tells you whose record to chase: "SCORE TO BEAT: 30,000 — REBEL PILOT LEIA".</figcaption></figure>
+<figure class="shot pair"><img src="img/leaderboard-panel.webp" alt="Holding L mid-flight: the ACE leaderboard with all-time and this-week top 5 over the running game" loading="lazy" width="1280" height="720"><img src="img/rival-pass.webp" alt="Mid-flight callout: PASSED REBEL PILOT PORKINS — NOW #5" loading="lazy" width="1280" height="720"><figcaption><b>Left:</b> holding <kbd>L</kbd> shows the board while the fight keeps running; the footer says where the flight in progress would place. <b>Right:</b> as your score climbs you overtake real pilots, one callout at a time.</figcaption></figure>
+<figure class="shot"><img src="img/gameover-record.webp" alt="Game over: Congratulations, Rebel Pilot Wedge! New ACE record: 36,573, with stats and the ACE top 5 showing Wedge first" loading="lazy" width="1280" height="720"><figcaption>The payoff: the first game over of the mission is sent to the server, which answers with your rank and the fresh top 5. (These screenshots were taken against a local test server with made-up pilots, which is exactly how you will run it yourself at the end of this lesson.)</figcaption></figure>
+<p>Behind those four pictures: a pilot name kept in <code>localStorage</code>, a "run ticket" signed by the server when you launch, one
+submission at your first game over, SQL that ranks each pilot's best run, a WebSocket that carries "pilots in flight" and other players' records,
+and a showcase page that reads the same boards.</p>
+
+<h2 id="why-a-server-at-all">Why a server at all?</h2>
+<p>GitHub Pages, where the game is hosted, serves <em>files</em>: HTML, JavaScript, images. It runs no code of its own and has nowhere to
+store anything a player sends. Each browser could keep its own scores (the game already keeps a personal best per level in
+<code>localStorage</code>), but a <em>shared</em> board needs one place that every browser talks to.</p>
+<p>That place is a small <a class="term" href="glossary.html#serverless">serverless</a> program on Cloudflare: a
+<b>Worker</b> (JavaScript that runs when a request arrives), a <b>D1</b> database (SQLite in the cloud) for the scores, and one
+<b>Durable Object</b> for the live part. It all lives in the repository's <code>leaderboard/</code> folder and fits in Cloudflare's free tier.</p>
+<figure class="diagram"><pre class="mermaid">
+flowchart LR
+  G["The game (browser)\nleaderboard-ui.js / leaderboard.js"] -- "POST /api/runs\nPOST /api/scores\nGET /api/boards" --> W["Worker\nleaderboard/src/worker.js"]
+  S["Showcase page\nsite/hall-of-fame.js"] -- "GET /api/boards" --> W
+  W --> D[("D1 database\nscores, rate")]
+  W --> L["Durable Object 'lobby'"]
+  G <-. "WebSocket /api/live" .-> L
+  S <-. "WebSocket (watch)" .-> L
+</pre><figcaption>Solid arrows are ordinary HTTP requests; dotted ones are long-lived WebSockets that the lobby pushes events down.</figcaption></figure>
+<aside class="callout key"><p class="label">Key idea</p><p><b>The client can't be trusted; the server can.</b> Anything that runs in the browser can be read and changed by
+the player (open DevTools and type <code>starfighter.score = 9e9</code>). So the browser never <em>decides</em> anything that matters for the
+board: it asks, and the server checks.</p></aside>
+
+<h2 id="step-1-the-pilot-name">Step 1: the pilot name</h2>
+<p>The name lives in the browser only. It is cleaned the same way on both sides (trimmed, inner spaces collapsed, 1–15 letters, digits,
+spaces, <code>.</code> <code>_</code> <code>-</code>):</p>
+<figure class="codeblock" data-lang="js"><figcaption><span class="path">src/leaderboard.js</span><span class="range">lines 16–19</span><span class="spacer"></span><a class="ext" href="vscode://file/C:/Code/star-wars-starfighter/src/leaderboard.js:16" title="Open this line in VS Code">VS Code</a><a class="ext" href="https://github.com/accessallow/star-wars-starfighter/blob/106683de679f1afdbd100758519210f8e0684aa2/src/leaderboard.js#L16-L19" target="_blank" rel="noopener" title="View on GitHub at the course commit">GitHub</a><button class="copy" type="button">Copy</button></figcaption><pre><code><span class="line" data-file="src/leaderboard.js" data-n="16"><span class="ln">16</span><span class="src"><span class="tk-k">export</span> <span class="tk-k">function</span> <span class="tk-f">cleanPilotName</span>(raw) {</span></span><span class="line" data-file="src/leaderboard.js" data-n="17"><span class="ln">17</span><span class="src">  <span class="tk-k">const</span> name = <span class="tk-t">String</span>(raw ?? <span class="tk-s">''</span>).<span class="tk-p">replace</span>(/\s+/g, <span class="tk-s">' '</span>).<span class="tk-p">trim</span>();</span></span><span class="line" data-file="src/leaderboard.js" data-n="18"><span class="ln">18</span><span class="src">  <span class="tk-k">return</span> <span class="tk-t">NAME_RE</span>.<span class="tk-p">test</span>(name) ? name : <span class="tk-s">''</span>;</span></span><span class="line" data-file="src/leaderboard.js" data-n="19"><span class="ln">19</span><span class="src">}</span></span></code></pre></figure>
+<p>The launch-screen field strips illegal characters as you type, saves on <kbd>Enter</kbd> or when it loses focus, and CLEAR empties it for the
+next player (<a class="ref" href="vscode://file/C:/Code/star-wars-starfighter/src/leaderboard-ui.js:54" data-file="src/leaderboard-ui.js" data-n="54" title="Open src/leaderboard-ui.js at line 54 in VS Code (GitHub link: hover menu)" data-gh="https://github.com/accessallow/star-wars-starfighter/blob/106683de679f1afdbd100758519210f8e0684aa2/src/leaderboard-ui.js#L54"><code>src/leaderboard-ui.js:54</code></a>). Typing in it doesn't fly the ship thanks to the typing guard in
+<a href="05-input-and-controls.html">Input &amp; Controls</a>. No name, no problem: you can still fly, and scores stay local.</p>
+
+<h2 id="step-2-launching-asks-for-a-run-ticket">Step 2: launching asks for a run ticket</h2>
+<p>When a mission starts, the game asks the server for a <em>run token</em> in the background (<a class="ref" href="vscode://file/C:/Code/star-wars-starfighter/src/leaderboard-ui.js:118" data-file="src/leaderboard-ui.js" data-n="118" title="Open src/leaderboard-ui.js at line 118 in VS Code (GitHub link: hover menu)" data-gh="https://github.com/accessallow/star-wars-starfighter/blob/106683de679f1afdbd100758519210f8e0684aa2/src/leaderboard-ui.js#L118"><code>src/leaderboard-ui.js:118</code></a>):</p>
+<figure class="codeblock" data-lang="js"><figcaption><span class="path">leaderboard/src/worker.js</span><span class="range">lines 44–52</span><span class="spacer"></span><a class="ext" href="vscode://file/C:/Code/star-wars-starfighter/leaderboard/src/worker.js:44" title="Open this line in VS Code">VS Code</a><a class="ext" href="https://github.com/accessallow/star-wars-starfighter/blob/106683de679f1afdbd100758519210f8e0684aa2/leaderboard/src/worker.js#L44-L52" target="_blank" rel="noopener" title="View on GitHub at the course commit">GitHub</a><button class="copy" type="button">Copy</button></figcaption><pre><code><span class="line" data-file="leaderboard/src/worker.js" data-n="44"><span class="ln">44</span><span class="src"><span class="tk-k">async</span> <span class="tk-k">function</span> <span class="tk-f">startRun</span>(request, env) {</span></span><span class="line" data-file="leaderboard/src/worker.js" data-n="45"><span class="ln">45</span><span class="src">  <span class="tk-k">const</span> body = <span class="tk-k">await</span> <span class="tk-f">readJson</span>(request);</span></span><span class="line" data-file="leaderboard/src/worker.js" data-n="46"><span class="ln">46</span><span class="src">  <span class="tk-k">const</span> difficulty = <span class="tk-t">String</span>(body.<span class="tk-p">difficulty</span> || <span class="tk-s">''</span>);</span></span><span class="line" data-file="leaderboard/src/worker.js" data-n="47"><span class="ln">47</span><span class="src">  <span class="tk-k">if</span> (!<span class="tk-t">DIFFICULTIES</span>.<span class="tk-p">includes</span>(difficulty)) <span class="tk-k">return</span> <span class="tk-f">json</span>({ error: <span class="tk-s">'bad_difficulty'</span> }, <span class="tk-n">400</span>);</span></span><span class="line" data-file="leaderboard/src/worker.js" data-n="48"><span class="ln">48</span><span class="src">  <span class="tk-k">const</span> ipHash = <span class="tk-k">await</span> <span class="tk-f">deviceHash</span>(request, env);</span></span><span class="line" data-file="leaderboard/src/worker.js" data-n="49"><span class="ln">49</span><span class="src">  <span class="tk-k">if</span> (!(<span class="tk-k">await</span> <span class="tk-f">allow</span>(env, ipHash, <span class="tk-s">'run'</span>))) <span class="tk-k">return</span> <span class="tk-f">json</span>({ error: <span class="tk-s">'rate_limited'</span> }, <span class="tk-n">429</span>);</span></span><span class="line" data-file="leaderboard/src/worker.js" data-n="50"><span class="ln">50</span><span class="src">  <span class="tk-k">const</span> payload = { r: crypto.<span class="tk-p">randomUUID</span>(), d: difficulty, t: <span class="tk-t">Date</span>.<span class="tk-p">now</span>() };</span></span><span class="line" data-file="leaderboard/src/worker.js" data-n="51"><span class="ln">51</span><span class="src">  <span class="tk-k">return</span> <span class="tk-f">json</span>({ token: <span class="tk-k">await</span> <span class="tk-f">sign</span>(payload, env) });</span></span><span class="line" data-file="leaderboard/src/worker.js" data-n="52"><span class="ln">52</span><span class="src">}</span></span></code></pre></figure>
+<p>The token is the run's id, level and <b>the server's own clock</b> at the start, signed with a secret key that only the server knows
+(<a class="term" href="glossary.html#hmac">HMAC</a>):</p>
+<figure class="codeblock" data-lang="js"><figcaption><span class="path">leaderboard/src/worker.js</span><span class="range">lines 322–326</span><span class="spacer"></span><a class="ext" href="vscode://file/C:/Code/star-wars-starfighter/leaderboard/src/worker.js:322" title="Open this line in VS Code">VS Code</a><a class="ext" href="https://github.com/accessallow/star-wars-starfighter/blob/106683de679f1afdbd100758519210f8e0684aa2/leaderboard/src/worker.js#L322-L326" target="_blank" rel="noopener" title="View on GitHub at the course commit">GitHub</a><button class="copy" type="button">Copy</button></figcaption><pre><code><span class="line" data-file="leaderboard/src/worker.js" data-n="322"><span class="ln">322</span><span class="src"><span class="tk-k">async</span> <span class="tk-k">function</span> <span class="tk-f">sign</span>(payload, env) {</span></span><span class="line" data-file="leaderboard/src/worker.js" data-n="323"><span class="ln">323</span><span class="src">  <span class="tk-k">const</span> body = <span class="tk-f">b64url</span>(<span class="tk-k">new</span> <span class="tk-t">TextEncoder</span>().<span class="tk-p">encode</span>(<span class="tk-t">JSON</span>.<span class="tk-p">stringify</span>(payload)));</span></span><span class="line" data-file="leaderboard/src/worker.js" data-n="324"><span class="ln">324</span><span class="src">  <span class="tk-k">const</span> sig = <span class="tk-k">await</span> crypto.<span class="tk-p">subtle</span>.<span class="tk-p">sign</span>(<span class="tk-s">'HMAC'</span>, <span class="tk-k">await</span> <span class="tk-f">hmacKey</span>(env), <span class="tk-k">new</span> <span class="tk-t">TextEncoder</span>().<span class="tk-p">encode</span>(body));</span></span><span class="line" data-file="leaderboard/src/worker.js" data-n="325"><span class="ln">325</span><span class="src">  <span class="tk-k">return</span> <span class="tk-s">`${body}.${b64url(new Uint8Array(sig))}`</span>;</span></span><span class="line" data-file="leaderboard/src/worker.js" data-n="326"><span class="ln">326</span><span class="src">}</span></span></code></pre></figure>
+<ol class="annot">
+  <li><span class="lnref" data-file="leaderboard/src/worker.js" data-n="323" title="leaderboard/src/worker.js line 323">L323</span> The payload, e.g. <code>{"r":"…uuid…","d":"ace","t":1798150055210}</code>, is encoded as URL-safe base64.</li>
+  <li><span class="lnref" data-file="leaderboard/src/worker.js" data-n="324" title="leaderboard/src/worker.js line 324">L324</span> The signature is a hash of that text mixed with <code>RUN_SECRET</code>. Change one character of the payload (say, the start time) and the signature no longer matches.</li>
+</ol>
+<aside class="callout analogy"><p class="label">Analogy</p><p>It works like a cloakroom ticket with a stamp only the cloakroom has. You can read the ticket, you can even
+photocopy it, but you can't make a new one with a different number, and each ticket can only be handed in once.</p></aside>
+
+<h2 id="step-3-the-first-game-over-sends-the-run">Step 3: the first game over sends the run</h2>
+<p>Only a mission's <b>first</b> game over counts. Cadet and Pilot have unlimited continues, so if every continue could add to the board a
+patient player could grow a score forever. After a continue the game-over screen just reminds you which flight was recorded:</p>
+<figure class="codeblock" data-lang="js"><figcaption><span class="path">src/leaderboard-ui.js</span><span class="range">lines 189–189</span><span class="spacer"></span><a class="ext" href="vscode://file/C:/Code/star-wars-starfighter/src/leaderboard-ui.js:189" title="Open this line in VS Code">VS Code</a><a class="ext" href="https://github.com/accessallow/star-wars-starfighter/blob/106683de679f1afdbd100758519210f8e0684aa2/src/leaderboard-ui.js#L189-L189" target="_blank" rel="noopener" title="View on GitHub at the course commit">GitHub</a><button class="copy" type="button">Copy</button></figcaption><pre><code><span class="line" data-file="src/leaderboard-ui.js" data-n="189"><span class="ln">189</span><span class="src"><span class="tk-f">onGameOver</span>({ score, kills, wave, difficulty }) {</span></span></code></pre></figure>
+<p>On the server, <a class="ref" href="vscode://file/C:/Code/star-wars-starfighter/leaderboard/src/worker.js:54" data-file="leaderboard/src/worker.js" data-n="54" title="Open leaderboard/src/worker.js at line 54 in VS Code (GitHub link: hover menu)" data-gh="https://github.com/accessallow/star-wars-starfighter/blob/106683de679f1afdbd100758519210f8e0684aa2/leaderboard/src/worker.js#L54"><code>leaderboard/src/worker.js:54</code></a> works through a checklist before anything is stored:</p>
+<ol>
+  <li><b>Is the ticket genuine?</b> <a class="ref" href="vscode://file/C:/Code/star-wars-starfighter/leaderboard/src/worker.js:328" data-file="leaderboard/src/worker.js" data-n="328" title="Open leaderboard/src/worker.js at line 328 in VS Code (GitHub link: hover menu)" data-gh="https://github.com/accessallow/star-wars-starfighter/blob/106683de679f1afdbd100758519210f8e0684aa2/leaderboard/src/worker.js#L328"><code>leaderboard/src/worker.js:328</code></a> recomputes the signature and rejects anything tampered with.</li>
+  <li><b>Is the name allowed?</b> The same rules as the client, plus a small profanity list matched after folding look-alikes (<code>0</code>→o, <code>1</code>→i, <code>$</code>→s…).</li>
+  <li><b>Is the score plausible?</b> The server measures the run's length itself (now minus the ticket's start time) and checks it against the score, kills and wave:</li>
+</ol>
+<figure class="codeblock" data-lang="js"><figcaption><span class="path">leaderboard/src/worker.js</span><span class="range">lines 142–154</span><span class="spacer"></span><a class="ext" href="vscode://file/C:/Code/star-wars-starfighter/leaderboard/src/worker.js:142" title="Open this line in VS Code">VS Code</a><a class="ext" href="https://github.com/accessallow/star-wars-starfighter/blob/106683de679f1afdbd100758519210f8e0684aa2/leaderboard/src/worker.js#L142-L154" target="_blank" rel="noopener" title="View on GitHub at the course commit">GitHub</a><button class="copy" type="button">Copy</button></figcaption><pre><code><span class="line" data-file="leaderboard/src/worker.js" data-n="142"><span class="ln">142</span><span class="src"><span class="tk-k">function</span> <span class="tk-f">implausible</span>(difficulty, score, kills, wave, durationS) {</span></span><span class="line" data-file="leaderboard/src/worker.js" data-n="143"><span class="ln">143</span><span class="src">  <span class="tk-k">if</span> (![score, kills, wave].<span class="tk-p">every</span>(<span class="tk-t">Number</span>.<span class="tk-p">isFinite</span>)) <span class="tk-k">return</span> <span class="tk-s">'not_numbers'</span>;</span></span><span class="line" data-file="leaderboard/src/worker.js" data-n="144"><span class="ln">144</span><span class="src">  <span class="tk-k">if</span> (score &lt; <span class="tk-n">0</span> || kills &lt; <span class="tk-n">0</span> || wave &lt; <span class="tk-n">1</span>) <span class="tk-k">return</span> <span class="tk-s">'negative'</span>;</span></span><span class="line" data-file="leaderboard/src/worker.js" data-n="145"><span class="ln">145</span><span class="src">  <span class="tk-k">if</span> (wave &gt; <span class="tk-n">500</span> || kills &gt; <span class="tk-n">20000</span>) <span class="tk-k">return</span> <span class="tk-s">'too_large'</span>;</span></span><span class="line" data-file="leaderboard/src/worker.js" data-n="146"><span class="ln">146</span><span class="src">  <span class="tk-k">if</span> (durationS &lt; <span class="tk-n">5</span> || durationS &gt; <span class="tk-n">6</span> * <span class="tk-n">3600</span>) <span class="tk-k">return</span> <span class="tk-s">'duration'</span>;</span></span><span class="line" data-file="leaderboard/src/worker.js" data-n="147"><span class="ln">147</span><span class="src">  <span class="tk-k">if</span> (wave &gt; <span class="tk-n">1</span> + durationS / <span class="tk-n">5</span>) <span class="tk-k">return</span> <span class="tk-s">'waves_too_fast'</span>;</span></span><span class="line" data-file="leaderboard/src/worker.js" data-n="148"><span class="ln">148</span><span class="src">  <span class="tk-k">if</span> (kills &gt; <span class="tk-n">12</span> + durationS * <span class="tk-n">2.5</span>) <span class="tk-k">return</span> <span class="tk-s">'kills_too_fast'</span>;</span></span><span class="line" data-file="leaderboard/src/worker.js" data-n="149"><span class="ln">149</span><span class="src">  <span class="tk-k">const</span> mult = <span class="tk-t">SCORE_MULT</span>[difficulty] * <span class="tk-n">4</span> * <span class="tk-n">1.25</span>;</span></span><span class="line" data-file="leaderboard/src/worker.js" data-n="150"><span class="ln">150</span><span class="src">  <span class="tk-k">const</span> bosses = <span class="tk-t">Math</span>.<span class="tk-p">floor</span>(wave / <span class="tk-n">5</span>) + <span class="tk-n">1</span>;</span></span><span class="line" data-file="leaderboard/src/worker.js" data-n="151"><span class="ln">151</span><span class="src">  <span class="tk-k">const</span> ceiling = mult * (kills * <span class="tk-n">2400</span> + bosses * <span class="tk-n">5000</span>) + <span class="tk-t">SCORE_MULT</span>[difficulty] * <span class="tk-n">5200</span> * (wave * (wave + <span class="tk-n">1</span>)) / <span class="tk-n">2</span>;</span></span><span class="line" data-file="leaderboard/src/worker.js" data-n="152"><span class="ln">152</span><span class="src">  <span class="tk-k">if</span> (score &gt; ceiling) <span class="tk-k">return</span> <span class="tk-s">'score_too_high'</span>;</span></span><span class="line" data-file="leaderboard/src/worker.js" data-n="153"><span class="ln">153</span><span class="src">  <span class="tk-k">return</span> <span class="tk-s">''</span>;</span></span><span class="line" data-file="leaderboard/src/worker.js" data-n="154"><span class="ln">154</span><span class="src">}</span></span></code></pre></figure>
+<ol class="annot">
+  <li><span class="lnref" data-file="leaderboard/src/worker.js" data-n="147" title="leaderboard/src/worker.js line 147">L147</span> A wave takes at least the 4.4 s hyperspace jump plus some fighting, so reaching wave 40 in a minute is impossible.</li>
+  <li><span class="lnref" data-file="leaderboard/src/worker.js" data-n="148" title="leaderboard/src/worker.js line 148">L148</span> More than about 2.5 kills a second (plus a Jedi-blast allowance) doesn't happen.</li>
+  <li><span class="lnref" data-file="leaderboard/src/worker.js" data-n="151" title="leaderboard/src/worker.js line 151">L151</span> The score ceiling is built from the game's own scoring rules (<a href="13-game-flow-and-levels.html">Game Flow</a>): the best possible kill at the top streak, gunboat bounties and per-wave bonuses, all times the level's multiplier. Generous on purpose: it must never reject a real run.</li>
+</ol>
+<ol start="4">
+  <li><b>Too many from one device?</b> <a class="ref" href="vscode://file/C:/Code/star-wars-starfighter/leaderboard/src/worker.js:300" data-file="leaderboard/src/worker.js" data-n="300" title="Open leaderboard/src/worker.js at line 300 in VS Code (GitHub link: hover menu)" data-gh="https://github.com/accessallow/star-wars-starfighter/blob/106683de679f1afdbd100758519210f8e0684aa2/leaderboard/src/worker.js#L300"><code>leaderboard/src/worker.js:300</code></a> counts actions per hour per device (a salted hash of the IP address, never the address itself).</li>
+  <li><b>Has this ticket been used?</b> The <code>run_id</code> column is <code>UNIQUE</code>, so a second submission with the same ticket fails at the database: the simplest one-time check there is.</li>
+</ol>
+<p>The server answers with the rank, record flags and the fresh top 25, and the game turns that into one of five messages, from "New ACE record"
+down to "your best stands at #12 of 40" (<a class="ref" href="vscode://file/C:/Code/star-wars-starfighter/src/leaderboard-ui.js:225" data-file="src/leaderboard-ui.js" data-n="225" title="Open src/leaderboard-ui.js at line 225 in VS Code (GitHub link: hover menu)" data-gh="https://github.com/accessallow/star-wars-starfighter/blob/106683de679f1afdbd100758519210f8e0684aa2/src/leaderboard-ui.js#L225"><code>src/leaderboard-ui.js:225</code></a>).</p>
+<aside class="callout bug"><p class="label">Weak spot / possible bug</p><p><b>Be honest about anti-cheat.</b> The game is open source, so a determined player can read exactly what the
+server accepts and send a carefully faked run that passes every check. A browser game can't prevent that; it can only make it awkward, keep
+casual cheating out, and make bad rows easy to remove. <code>leaderboard/README.md</code> has the one-line SQL that hides a row. Names aren't
+owned either: anyone can type "Leia".</p></aside>
+
+<h2 id="step-4-ranking-each-pilot-s-best-run-sql">Step 4: ranking each pilot's best run (SQL)</h2>
+<p>Every accepted run is one row in the <code>scores</code> table (<a class="ref" href="vscode://file/C:/Code/star-wars-starfighter/leaderboard/schema.sql:6" data-file="leaderboard/schema.sql" data-n="6" title="Open leaderboard/schema.sql at line 6 in VS Code (GitHub link: hover menu)" data-gh="https://github.com/accessallow/star-wars-starfighter/blob/106683de679f1afdbd100758519210f8e0684aa2/leaderboard/schema.sql#L6"><code>leaderboard/schema.sql:6</code></a>).
+A board shows each pilot once, with their <em>best</em> run. That's a job for a SQL
+<a class="term" href="glossary.html#window-function">window function</a>:</p>
+<figure class="codeblock" data-lang="js"><figcaption><span class="path">leaderboard/src/worker.js</span><span class="range">lines 176–188</span><span class="spacer"></span><a class="ext" href="vscode://file/C:/Code/star-wars-starfighter/leaderboard/src/worker.js:176" title="Open this line in VS Code">VS Code</a><a class="ext" href="https://github.com/accessallow/star-wars-starfighter/blob/106683de679f1afdbd100758519210f8e0684aa2/leaderboard/src/worker.js#L176-L188" target="_blank" rel="noopener" title="View on GitHub at the course commit">GitHub</a><button class="copy" type="button">Copy</button></figcaption><pre><code><span class="line" data-file="leaderboard/src/worker.js" data-n="176"><span class="ln">176</span><span class="src"><span class="tk-k">async</span> <span class="tk-k">function</span> <span class="tk-f">boardFor</span>(env, difficulty, top, weekStart) {</span></span><span class="line" data-file="leaderboard/src/worker.js" data-n="177"><span class="ln">177</span><span class="src">  <span class="tk-k">const</span> q = (since) =&gt;</span></span><span class="line" data-file="leaderboard/src/worker.js" data-n="178"><span class="ln">178</span><span class="src">    env.<span class="tk-p">DB</span>.<span class="tk-p">prepare</span>(</span></span><span class="line" data-file="leaderboard/src/worker.js" data-n="179"><span class="ln">179</span><span class="src">      <span class="tk-s">`SELECT name, score, kills, wave, created_at AS at FROM (</span></span></span><span class="line" data-file="leaderboard/src/worker.js" data-n="180"><span class="ln">180</span><span class="src"><span class="tk-s">         SELECT name, score, kills, wave, created_at,</span></span></span><span class="line" data-file="leaderboard/src/worker.js" data-n="181"><span class="ln">181</span><span class="src"><span class="tk-s">                ROW_NUMBER() OVER (PARTITION BY name_key ORDER BY score DESC, created_at ASC) AS rn</span></span></span><span class="line" data-file="leaderboard/src/worker.js" data-n="182"><span class="ln">182</span><span class="src"><span class="tk-s">         FROM scores WHERE difficulty = ?1 AND hidden = 0 AND created_at &gt;= ?2</span></span></span><span class="line" data-file="leaderboard/src/worker.js" data-n="183"><span class="ln">183</span><span class="src"><span class="tk-s">       ) WHERE rn = 1 ORDER BY score DESC, at ASC LIMIT ?3`</span></span></span><span class="line" data-file="leaderboard/src/worker.js" data-n="184"><span class="ln">184</span><span class="src">    ).<span class="tk-p">bind</span>(difficulty, since, top);</span></span><span class="line" data-file="leaderboard/src/worker.js" data-n="185"><span class="ln">185</span><span class="src">  <span class="tk-k">const</span> count = (since) =&gt; env.<span class="tk-p">DB</span>.<span class="tk-p">prepare</span>(<span class="tk-s">'SELECT COUNT(DISTINCT name_key) AS n FROM scores WHERE difficulty = ?1 AND hidden = 0 AND created_at &gt;= ?2'</span>).<span class="tk-p">bind</span>(difficulty, since);</span></span><span class="line" data-file="leaderboard/src/worker.js" data-n="186"><span class="ln">186</span><span class="src">  <span class="tk-k">const</span> [all, week, nAll, nWeek] = <span class="tk-k">await</span> env.<span class="tk-p">DB</span>.<span class="tk-p">batch</span>([<span class="tk-f">q</span>(<span class="tk-n">0</span>), <span class="tk-f">q</span>(weekStart), <span class="tk-f">count</span>(<span class="tk-n">0</span>), <span class="tk-f">count</span>(weekStart)]);</span></span><span class="line" data-file="leaderboard/src/worker.js" data-n="187"><span class="ln">187</span><span class="src">  <span class="tk-k">return</span> { all: all.<span class="tk-p">results</span>, week: week.<span class="tk-p">results</span>, pilots: nAll.<span class="tk-p">results</span>[<span class="tk-n">0</span>].<span class="tk-p">n</span>, weekPilots: nWeek.<span class="tk-p">results</span>[<span class="tk-n">0</span>].<span class="tk-p">n</span> };</span></span><span class="line" data-file="leaderboard/src/worker.js" data-n="188"><span class="ln">188</span><span class="src">}</span></span></code></pre></figure>
+<ol class="annot">
+  <li><span class="lnref" data-file="leaderboard/src/worker.js" data-n="181" title="leaderboard/src/worker.js line 181">L181</span> For every pilot (<code>name_key</code> is the lower-cased name, so "Wedge" and "wedge" are one pilot), number their runs from best to worst. A tie goes to the earlier run.</li>
+  <li><span class="lnref" data-file="leaderboard/src/worker.js" data-n="183" title="leaderboard/src/worker.js line 183">L183</span> Keep each pilot's run #1, sort the survivors and take the top N.</li>
+  <li><span class="lnref" data-file="leaderboard/src/worker.js" data-n="186" title="leaderboard/src/worker.js line 186">L186</span> The weekly board is the same query with a start time (Monday 00:00 UTC, <a class="ref" href="vscode://file/C:/Code/star-wars-starfighter/leaderboard/src/worker.js:294" data-file="leaderboard/src/worker.js" data-n="294" title="Open leaderboard/src/worker.js at line 294 in VS Code (GitHub link: hover menu)" data-gh="https://github.com/accessallow/star-wars-starfighter/blob/106683de679f1afdbd100758519210f8e0684aa2/leaderboard/src/worker.js#L294"><code>leaderboard/src/worker.js:294</code></a>). <code>batch</code> sends all four queries in one round trip to the database.</li>
+</ol>
+<p>Your rank is "how many <em>other</em> pilots have a best above mine, plus one": the <code>rankQuery</code> helper groups by pilot,
+takes each one's <code>MAX(score)</code> and counts those higher.</p>
+
+<h2 id="step-5-fetching-the-boards-without-wasting-requests">Step 5: fetching the boards without wasting requests</h2>
+<p>Players look at the boards often (every L press, every game over), but boards change rarely. Two layers of caching keep that cheap:</p>
+<figure class="codeblock" data-lang="js"><figcaption><span class="path">src/leaderboard.js</span><span class="range">lines 90–115</span><span class="spacer"></span><a class="ext" href="vscode://file/C:/Code/star-wars-starfighter/src/leaderboard.js:90" title="Open this line in VS Code">VS Code</a><a class="ext" href="https://github.com/accessallow/star-wars-starfighter/blob/106683de679f1afdbd100758519210f8e0684aa2/src/leaderboard.js#L90-L115" target="_blank" rel="noopener" title="View on GitHub at the course commit">GitHub</a><button class="copy" type="button">Copy</button></figcaption><pre><code><span class="line" data-file="src/leaderboard.js" data-n="90"><span class="ln">90</span><span class="src"><span class="tk-f">refresh</span>(maxAgeMs = <span class="tk-n">60000</span>) {</span></span><span class="line" data-file="src/leaderboard.js" data-n="91"><span class="ln">91</span><span class="src">  <span class="tk-k">if</span> (!<span class="tk-k">this</span>.<span class="tk-p">enabled</span>) <span class="tk-k">return</span> <span class="tk-t">Promise</span>.<span class="tk-p">resolve</span>(<span class="tk-k">null</span>);</span></span><span class="line" data-file="src/leaderboard.js" data-n="92"><span class="ln">92</span><span class="src">  <span class="tk-k">if</span> (<span class="tk-k">this</span>.<span class="tk-p">boards</span> &amp;&amp; <span class="tk-t">Date</span>.<span class="tk-p">now</span>() - <span class="tk-k">this</span>.<span class="tk-p">fetchedAt</span> &lt; maxAgeMs) <span class="tk-k">return</span> <span class="tk-t">Promise</span>.<span class="tk-p">resolve</span>(<span class="tk-k">this</span>.<span class="tk-p">boards</span>);</span></span><span class="line" data-file="src/leaderboard.js" data-n="93"><span class="ln">93</span><span class="src">  <span class="tk-k">if</span> (<span class="tk-k">this</span>.<span class="tk-p">_inflight</span>) <span class="tk-k">return</span> <span class="tk-k">this</span>.<span class="tk-p">_inflight</span>;</span></span><span class="line" data-file="src/leaderboard.js" data-n="94"><span class="ln">94</span><span class="src">  <span class="tk-k">this</span>.<span class="tk-p">status</span> = <span class="tk-k">this</span>.<span class="tk-p">boards</span> ? <span class="tk-k">this</span>.<span class="tk-p">status</span> : <span class="tk-s">'loading'</span>;</span></span><span class="line" data-file="src/leaderboard.js" data-n="95"><span class="ln">95</span><span class="src">  <span class="tk-k">this</span>.<span class="tk-p">_emit</span>(<span class="tk-s">'status'</span>, <span class="tk-k">this</span>.<span class="tk-p">status</span>);</span></span><span class="line" data-file="src/leaderboard.js" data-n="96"><span class="ln">96</span><span class="src">  <span class="tk-k">this</span>.<span class="tk-p">_inflight</span> = <span class="tk-k">this</span>.<span class="tk-p">_request</span>(<span class="tk-s">'/api/boards?top=25'</span>)</span></span><span class="line" data-file="src/leaderboard.js" data-n="97"><span class="ln">97</span><span class="src">    .<span class="tk-p">then</span>((data) =&gt; {</span></span><span class="line" data-file="src/leaderboard.js" data-n="98"><span class="ln">98</span><span class="src">      <span class="tk-k">this</span>.<span class="tk-p">boards</span> = data;</span></span><span class="line" data-file="src/leaderboard.js" data-n="99"><span class="ln">99</span><span class="src">      <span class="tk-k">this</span>.<span class="tk-p">fetchedAt</span> = <span class="tk-t">Date</span>.<span class="tk-p">now</span>();</span></span><span class="line" data-file="src/leaderboard.js" data-n="100"><span class="ln">100</span><span class="src">      <span class="tk-k">if</span> (data.<span class="tk-p">online</span> != <span class="tk-k">null</span> &amp;&amp; <span class="tk-k">this</span>.<span class="tk-p">online</span> == <span class="tk-k">null</span>) <span class="tk-k">this</span>.<span class="tk-p">online</span> = data.<span class="tk-p">online</span>;</span></span><span class="line" data-file="src/leaderboard.js" data-n="101"><span class="ln">101</span><span class="src">      <span class="tk-k">this</span>.<span class="tk-p">status</span> = <span class="tk-s">'ok'</span>;</span></span><span class="line" data-file="src/leaderboard.js" data-n="102"><span class="ln">102</span><span class="src">      <span class="tk-k">this</span>.<span class="tk-p">_emit</span>(<span class="tk-s">'boards'</span>, data);</span></span><span class="line" data-file="src/leaderboard.js" data-n="103"><span class="ln">103</span><span class="src">      <span class="tk-k">this</span>.<span class="tk-p">_emit</span>(<span class="tk-s">'status'</span>, <span class="tk-k">this</span>.<span class="tk-p">status</span>);</span></span><span class="line" data-file="src/leaderboard.js" data-n="104"><span class="ln">104</span><span class="src">      <span class="tk-k">return</span> data;</span></span><span class="line" data-file="src/leaderboard.js" data-n="105"><span class="ln">105</span><span class="src">    })</span></span><span class="line" data-file="src/leaderboard.js" data-n="106"><span class="ln">106</span><span class="src">    .<span class="tk-k">catch</span>(() =&gt; {</span></span><span class="line" data-file="src/leaderboard.js" data-n="107"><span class="ln">107</span><span class="src">      <span class="tk-k">this</span>.<span class="tk-p">status</span> = <span class="tk-s">'error'</span>;</span></span><span class="line" data-file="src/leaderboard.js" data-n="108"><span class="ln">108</span><span class="src">      <span class="tk-k">this</span>.<span class="tk-p">_emit</span>(<span class="tk-s">'status'</span>, <span class="tk-k">this</span>.<span class="tk-p">status</span>);</span></span><span class="line" data-file="src/leaderboard.js" data-n="109"><span class="ln">109</span><span class="src">      <span class="tk-k">return</span> <span class="tk-k">this</span>.<span class="tk-p">boards</span>;</span></span><span class="line" data-file="src/leaderboard.js" data-n="110"><span class="ln">110</span><span class="src">    })</span></span><span class="line" data-file="src/leaderboard.js" data-n="111"><span class="ln">111</span><span class="src">    .<span class="tk-k">finally</span>(() =&gt; {</span></span><span class="line" data-file="src/leaderboard.js" data-n="112"><span class="ln">112</span><span class="src">      <span class="tk-k">this</span>.<span class="tk-p">_inflight</span> = <span class="tk-k">null</span>;</span></span><span class="line" data-file="src/leaderboard.js" data-n="113"><span class="ln">113</span><span class="src">    });</span></span><span class="line" data-file="src/leaderboard.js" data-n="114"><span class="ln">114</span><span class="src">  <span class="tk-k">return</span> <span class="tk-k">this</span>.<span class="tk-p">_inflight</span>;</span></span><span class="line" data-file="src/leaderboard.js" data-n="115"><span class="ln">115</span><span class="src">}</span></span></code></pre></figure>
+<ol class="annot">
+  <li><span class="lnref" data-file="src/leaderboard.js" data-n="92" title="src/leaderboard.js line 92">L92</span> <b>In the game:</b> boards younger than a minute are reused as they are.</li>
+  <li><span class="lnref" data-file="src/leaderboard.js" data-n="93" title="src/leaderboard.js line 93">L93</span> Holding L twice quickly doesn't send two requests: callers share the one already on its way.</li>
+</ol>
+<p><b>On the server:</b> <a class="ref" href="vscode://file/C:/Code/star-wars-starfighter/leaderboard/src/worker.js:158" data-file="leaderboard/src/worker.js" data-n="158" title="Open leaderboard/src/worker.js at line 158 in VS Code (GitHub link: hover menu)" data-gh="https://github.com/accessallow/star-wars-starfighter/blob/106683de679f1afdbd100758519210f8e0684aa2/leaderboard/src/worker.js#L158"><code>leaderboard/src/worker.js:158</code></a> keeps the answer in Cloudflare's edge cache for 15 seconds, so a
+crowd of players opening the board costs the database one query set every 15 s. After you submit, you don't wait for that cache: the submit
+response carries your level's fresh board, which the client folds straight in.</p>
+
+<h2 id="step-6-live-presence-with-websockets">Step 6: live presence with WebSockets</h2>
+<p>"2 IN FLIGHT" and "REBEL PILOT LEIA TOOK #1 ON ACE" can't come from asking every few seconds; they arrive the moment they happen, over a
+<a class="term" href="glossary.html#websocket">WebSocket</a>: one connection that stays open so the server can <em>push</em>.</p>
+<p>All sockets meet in a single <a class="term" href="glossary.html#durable-object">Durable Object</a> called the lobby. A Durable Object is
+one instance with one address, so every game and every website visitor reaches the <em>same</em> lobby and it can count them:</p>
+<figure class="codeblock" data-lang="js"><figcaption><span class="path">leaderboard/src/worker.js</span><span class="range">lines 217–276</span><span class="spacer"></span><a class="ext" href="vscode://file/C:/Code/star-wars-starfighter/leaderboard/src/worker.js:217" title="Open this line in VS Code">VS Code</a><a class="ext" href="https://github.com/accessallow/star-wars-starfighter/blob/106683de679f1afdbd100758519210f8e0684aa2/leaderboard/src/worker.js#L217-L256" target="_blank" rel="noopener" title="View on GitHub at the course commit">GitHub</a><button class="copy" type="button">Copy</button></figcaption><pre><code><span class="line" data-file="leaderboard/src/worker.js" data-n="217"><span class="ln">217</span><span class="src"><span class="tk-k">export</span> <span class="tk-k">class</span> <span class="tk-t">Lobby</span> {</span></span><span class="line" data-file="leaderboard/src/worker.js" data-n="218"><span class="ln">218</span><span class="src">  <span class="tk-f">constructor</span>(state) {</span></span><span class="line" data-file="leaderboard/src/worker.js" data-n="219"><span class="ln">219</span><span class="src">    <span class="tk-k">this</span>.<span class="tk-p">state</span> = state;</span></span><span class="line" data-file="leaderboard/src/worker.js" data-n="220"><span class="ln">220</span><span class="src">    <span class="tk-k">this</span>.<span class="tk-p">state</span>.<span class="tk-p">setWebSocketAutoResponse</span>(<span class="tk-k">new</span> <span class="tk-t">WebSocketRequestResponsePair</span>(<span class="tk-s">'ping'</span>, <span class="tk-s">'pong'</span>));</span></span><span class="line" data-file="leaderboard/src/worker.js" data-n="221"><span class="ln">221</span><span class="src">  }</span></span><span class="line" data-file="leaderboard/src/worker.js" data-n="222"><span class="ln">222</span><span class="src"> </span></span><span class="line" data-file="leaderboard/src/worker.js" data-n="223"><span class="ln">223</span><span class="src">  <span class="tk-k">async</span> <span class="tk-f">fetch</span>(request) {</span></span><span class="line" data-file="leaderboard/src/worker.js" data-n="224"><span class="ln">224</span><span class="src">    <span class="tk-k">const</span> url = <span class="tk-k">new</span> <span class="tk-t">URL</span>(request.<span class="tk-p">url</span>);</span></span><span class="line" data-file="leaderboard/src/worker.js" data-n="225"><span class="ln">225</span><span class="src">    <span class="tk-k">if</span> (url.<span class="tk-p">pathname</span> === <span class="tk-s">'/count'</span>) <span class="tk-k">return</span> <span class="tk-f">json</span>({ pilots: <span class="tk-k">this</span>.<span class="tk-p">state</span>.<span class="tk-p">getWebSockets</span>(<span class="tk-s">'pilot'</span>).<span class="tk-p">length</span> });</span></span><span class="line" data-file="leaderboard/src/worker.js" data-n="226"><span class="ln">226</span><span class="src">    <span class="tk-k">if</span> (url.<span class="tk-p">pathname</span> === <span class="tk-s">'/broadcast'</span>) {</span></span><span class="line" data-file="leaderboard/src/worker.js" data-n="227"><span class="ln">227</span><span class="src">      <span class="tk-k">this</span>.<span class="tk-p">broadcast</span>(<span class="tk-k">await</span> request.<span class="tk-p">text</span>());</span></span><span class="line" data-file="leaderboard/src/worker.js" data-n="228"><span class="ln">228</span><span class="src">      <span class="tk-k">return</span> <span class="tk-f">json</span>({ ok: <span class="tk-k">true</span> });</span></span><span class="line" data-file="leaderboard/src/worker.js" data-n="229"><span class="ln">229</span><span class="src">    }</span></span><span class="line" data-file="leaderboard/src/worker.js" data-n="230"><span class="ln">230</span><span class="src">    <span class="tk-k">if</span> (url.<span class="tk-p">pathname</span> === <span class="tk-s">'/socket'</span>) {</span></span><span class="line" data-file="leaderboard/src/worker.js" data-n="231"><span class="ln">231</span><span class="src">      <span class="tk-k">const</span> role = url.<span class="tk-p">searchParams</span>.<span class="tk-k">get</span>(<span class="tk-s">'role'</span>) === <span class="tk-s">'pilot'</span> ? <span class="tk-s">'pilot'</span> : <span class="tk-s">'watch'</span>;</span></span><span class="line" data-file="leaderboard/src/worker.js" data-n="232"><span class="ln">232</span><span class="src">      <span class="tk-k">const</span> pair = <span class="tk-k">new</span> <span class="tk-t">WebSocketPair</span>();</span></span><span class="line" data-file="leaderboard/src/worker.js" data-n="233"><span class="ln">233</span><span class="src">      <span class="tk-k">this</span>.<span class="tk-p">state</span>.<span class="tk-p">acceptWebSocket</span>(pair[<span class="tk-n">1</span>], [role]);</span></span><span class="line" data-file="leaderboard/src/worker.js" data-n="234"><span class="ln">234</span><span class="src">      pair[<span class="tk-n">1</span>].<span class="tk-p">send</span>(<span class="tk-t">JSON</span>.<span class="tk-p">stringify</span>({ type: <span class="tk-s">'online'</span>, pilots: <span class="tk-k">this</span>.<span class="tk-p">state</span>.<span class="tk-p">getWebSockets</span>(<span class="tk-s">'pilot'</span>).<span class="tk-p">length</span> }));</span></span><span class="line" data-file="leaderboard/src/worker.js" data-n="235"><span class="ln">235</span><span class="src">      <span class="tk-k">await</span> <span class="tk-k">this</span>.<span class="tk-p">scheduleCount</span>();</span></span><span class="line" data-file="leaderboard/src/worker.js" data-n="236"><span class="ln">236</span><span class="src">      <span class="tk-k">return</span> <span class="tk-k">new</span> <span class="tk-t">Response</span>(<span class="tk-k">null</span>, { status: <span class="tk-n">101</span>, webSocket: pair[<span class="tk-n">0</span>] });</span></span><span class="line" data-file="leaderboard/src/worker.js" data-n="237"><span class="ln">237</span><span class="src">    }</span></span><span class="line" data-file="leaderboard/src/worker.js" data-n="238"><span class="ln">238</span><span class="src">    <span class="tk-k">return</span> <span class="tk-f">json</span>({ error: <span class="tk-s">'not_found'</span> }, <span class="tk-n">404</span>);</span></span><span class="line" data-file="leaderboard/src/worker.js" data-n="239"><span class="ln">239</span><span class="src">  }</span></span><span class="line" data-file="leaderboard/src/worker.js" data-n="240"><span class="ln">240</span><span class="src"> </span></span><span class="line" data-file="leaderboard/src/worker.js" data-n="241"><span class="ln">241</span><span class="src">  <span class="tk-k">async</span> <span class="tk-f">webSocketClose</span>(ws) {</span></span><span class="line" data-file="leaderboard/src/worker.js" data-n="242"><span class="ln">242</span><span class="src">    <span class="tk-k">try</span> {</span></span><span class="line" data-file="leaderboard/src/worker.js" data-n="243"><span class="ln">243</span><span class="src">      ws.<span class="tk-p">close</span>();</span></span><span class="line" data-file="leaderboard/src/worker.js" data-n="244"><span class="ln">244</span><span class="src">    } <span class="tk-k">catch</span> {</span></span><span class="line" data-file="leaderboard/src/worker.js" data-n="245"><span class="ln">245</span><span class="src">      <span class="tk-c">/* already closed */</span></span></span><span class="line" data-file="leaderboard/src/worker.js" data-n="246"><span class="ln">246</span><span class="src">    }</span></span><span class="line" data-file="leaderboard/src/worker.js" data-n="247"><span class="ln">247</span><span class="src">    <span class="tk-k">await</span> <span class="tk-k">this</span>.<span class="tk-p">scheduleCount</span>();</span></span><span class="line" data-file="leaderboard/src/worker.js" data-n="248"><span class="ln">248</span><span class="src">  }</span></span><span class="line" data-file="leaderboard/src/worker.js" data-n="249"><span class="ln">249</span><span class="src"> </span></span><span class="line" data-file="leaderboard/src/worker.js" data-n="250"><span class="ln">250</span><span class="src">  <span class="tk-k">async</span> <span class="tk-f">webSocketError</span>() {</span></span><span class="line" data-file="leaderboard/src/worker.js" data-n="251"><span class="ln">251</span><span class="src">    <span class="tk-k">await</span> <span class="tk-k">this</span>.<span class="tk-p">scheduleCount</span>();</span></span><span class="line" data-file="leaderboard/src/worker.js" data-n="252"><span class="ln">252</span><span class="src">  }</span></span><span class="line" data-file="leaderboard/src/worker.js" data-n="253"><span class="ln">253</span><span class="src"> </span></span><span class="line" data-file="leaderboard/src/worker.js" data-n="254"><span class="ln">254</span><span class="src">  <span class="tk-k">async</span> <span class="tk-f">webSocketMessage</span>() {</span></span><span class="line" data-file="leaderboard/src/worker.js" data-n="255"><span class="ln">255</span><span class="src">    <span class="tk-c">/* clients only ping (auto-answered); nothing else is accepted */</span></span></span><span class="line" data-file="leaderboard/src/worker.js" data-n="256"><span class="ln">256</span><span class="src">  }</span></span><span class="line more"><span class="ln">…</span><span class="src tk-c">// … continues to line 276</span></span></code></pre></figure>
+<ol class="annot">
+  <li><span class="lnref" data-file="leaderboard/src/worker.js" data-n="220" title="leaderboard/src/worker.js line 220">L220</span> Clients send "ping" every 45 s so networks don't drop the idle connection. Cloudflare answers "pong" itself, without waking the lobby up.</li>
+  <li><span class="lnref" data-file="leaderboard/src/worker.js" data-n="233" title="leaderboard/src/worker.js line 233">L233</span> <b>Hibernation:</b> accepted this way, sockets stay open while the lobby sleeps, which is why thousands of quiet connections cost nothing. The tag (<code>pilot</code> or <code>watch</code>) separates games in a mission from menus and the website.</li>
+  <li><span class="lnref" data-file="leaderboard/src/worker.js" data-n="260" title="leaderboard/src/worker.js line 260">L260</span> When ten games open at once, the count is broadcast once, two seconds later, by an alarm, not ten times.</li>
+</ol>
+<p>The client side (<a class="ref" href="vscode://file/C:/Code/star-wars-starfighter/src/leaderboard.js:194" data-file="src/leaderboard.js" data-n="194" title="Open src/leaderboard.js at line 194 in VS Code (GitHub link: hover menu)" data-gh="https://github.com/accessallow/star-wars-starfighter/blob/106683de679f1afdbd100758519210f8e0684aa2/src/leaderboard.js#L194"><code>src/leaderboard.js:194</code></a>) reconnects with growing delays (3 s, 6 s, 12 s… up to a minute) if the
+connection drops. It switches its role to <code>pilot</code> at launch and back to <code>watch</code> on the menu.</p>
+<h3 id="never-interrupt-a-dogfight">Never interrupt a dogfight</h3>
+<p>Other pilots' records arrive whenever they happen, but they are only <em>shown</em> at calm moments: in hyperspace or with no hostiles left.
+A timer checks twice a second; there is no per-frame cost:</p>
+<figure class="codeblock" data-lang="js"><figcaption><span class="path">src/leaderboard-ui.js</span><span class="range">lines 374–389</span><span class="spacer"></span><a class="ext" href="vscode://file/C:/Code/star-wars-starfighter/src/leaderboard-ui.js:374" title="Open this line in VS Code">VS Code</a><a class="ext" href="https://github.com/accessallow/star-wars-starfighter/blob/106683de679f1afdbd100758519210f8e0684aa2/src/leaderboard-ui.js#L374-L389" target="_blank" rel="noopener" title="View on GitHub at the course commit">GitHub</a><button class="copy" type="button">Copy</button></figcaption><pre><code><span class="line" data-file="src/leaderboard-ui.js" data-n="374"><span class="ln">374</span><span class="src"><span class="tk-f">_tick</span>() {</span></span><span class="line" data-file="src/leaderboard-ui.js" data-n="375"><span class="ln">375</span><span class="src">  <span class="tk-k">const</span> g = <span class="tk-k">this</span>.<span class="tk-p">game</span>;</span></span><span class="line" data-file="src/leaderboard-ui.js" data-n="376"><span class="ln">376</span><span class="src">  <span class="tk-k">if</span> (g.<span class="tk-p">mode</span> !== <span class="tk-s">'playing'</span>) <span class="tk-k">return</span>;</span></span><span class="line" data-file="src/leaderboard-ui.js" data-n="377"><span class="ln">377</span><span class="src">  <span class="tk-k">const</span> now = performance.<span class="tk-p">now</span>();</span></span><span class="line" data-file="src/leaderboard-ui.js" data-n="378"><span class="ln">378</span><span class="src">  <span class="tk-k">if</span> (now - <span class="tk-k">this</span>.<span class="tk-p">_lastCalloutAt</span> &lt; <span class="tk-t">FEED_GAP_MS</span>) <span class="tk-k">return</span>;</span></span><span class="line" data-file="src/leaderboard-ui.js" data-n="379"><span class="ln">379</span><span class="src">  <span class="tk-k">if</span> (<span class="tk-k">this</span>.<span class="tk-p">_pendingPass</span>) {</span></span><span class="line" data-file="src/leaderboard-ui.js" data-n="380"><span class="ln">380</span><span class="src">    g.<span class="tk-p">hud</span>.<span class="tk-p">showCallout</span>(<span class="tk-k">this</span>.<span class="tk-p">_pendingPass</span>, <span class="tk-s">'good'</span>, <span class="tk-n">2.6</span>);</span></span><span class="line" data-file="src/leaderboard-ui.js" data-n="381"><span class="ln">381</span><span class="src">    <span class="tk-k">this</span>.<span class="tk-p">_pendingPass</span> = <span class="tk-k">null</span>;</span></span><span class="line" data-file="src/leaderboard-ui.js" data-n="382"><span class="ln">382</span><span class="src">    <span class="tk-k">this</span>.<span class="tk-p">_lastCalloutAt</span> = now;</span></span><span class="line" data-file="src/leaderboard-ui.js" data-n="383"><span class="ln">383</span><span class="src">    <span class="tk-k">return</span>;</span></span><span class="line" data-file="src/leaderboard-ui.js" data-n="384"><span class="ln">384</span><span class="src">  }</span></span><span class="line" data-file="src/leaderboard-ui.js" data-n="385"><span class="ln">385</span><span class="src">  <span class="tk-k">if</span> (<span class="tk-k">this</span>.<span class="tk-p">feed</span>.<span class="tk-p">length</span> &amp;&amp; (g.<span class="tk-p">isWarping</span> || g.<span class="tk-p">enemies</span>.<span class="tk-p">length</span> === <span class="tk-n">0</span>)) {</span></span><span class="line" data-file="src/leaderboard-ui.js" data-n="386"><span class="ln">386</span><span class="src">    g.<span class="tk-p">hud</span>.<span class="tk-p">showCallout</span>(<span class="tk-k">this</span>.<span class="tk-p">feed</span>.<span class="tk-p">shift</span>(), <span class="tk-s">'good'</span>, <span class="tk-n">3.5</span>);</span></span><span class="line" data-file="src/leaderboard-ui.js" data-n="387"><span class="ln">387</span><span class="src">    <span class="tk-k">this</span>.<span class="tk-p">_lastCalloutAt</span> = now;</span></span><span class="line" data-file="src/leaderboard-ui.js" data-n="388"><span class="ln">388</span><span class="src">  }</span></span><span class="line" data-file="src/leaderboard-ui.js" data-n="389"><span class="ln">389</span><span class="src">}</span></span></code></pre></figure>
+
+<h2 id="step-7-rivalry-one-comparison-per-score-change">Step 7: rivalry, one comparison per score change</h2>
+<p>"PASSED REBEL PILOT PORKINS — NOW #5" needs to know when your score crosses someone else's, and the score changes many times a minute. The
+trick: at launch, sort the other pilots' bests from <em>lowest</em> to highest and keep a pointer to the next one to beat:</p>
+<figure class="codeblock" data-lang="js"><figcaption><span class="path">src/leaderboard-ui.js</span><span class="range">lines 170–183</span><span class="spacer"></span><a class="ext" href="vscode://file/C:/Code/star-wars-starfighter/src/leaderboard-ui.js:170" title="Open this line in VS Code">VS Code</a><a class="ext" href="https://github.com/accessallow/star-wars-starfighter/blob/106683de679f1afdbd100758519210f8e0684aa2/src/leaderboard-ui.js#L170-L183" target="_blank" rel="noopener" title="View on GitHub at the course commit">GitHub</a><button class="copy" type="button">Copy</button></figcaption><pre><code><span class="line" data-file="src/leaderboard-ui.js" data-n="170"><span class="ln">170</span><span class="src"><span class="tk-f">onScore</span>(score) {</span></span><span class="line" data-file="src/leaderboard-ui.js" data-n="171"><span class="ln">171</span><span class="src">  <span class="tk-k">const</span> run = <span class="tk-k">this</span>.<span class="tk-p">run</span>;</span></span><span class="line" data-file="src/leaderboard-ui.js" data-n="172"><span class="ln">172</span><span class="src">  <span class="tk-k">if</span> (!run || run.<span class="tk-p">firstOver</span> || !run.<span class="tk-p">rivals</span>.<span class="tk-p">length</span> || run.<span class="tk-p">ptr</span> &gt;= run.<span class="tk-p">rivals</span>.<span class="tk-p">length</span> || score &lt;= run.<span class="tk-p">rivals</span>[run.<span class="tk-p">ptr</span>].<span class="tk-p">score</span>) <span class="tk-k">return</span>;</span></span><span class="line" data-file="src/leaderboard-ui.js" data-n="173"><span class="ln">173</span><span class="src">  <span class="tk-k">let</span> passed = <span class="tk-k">null</span>;</span></span><span class="line" data-file="src/leaderboard-ui.js" data-n="174"><span class="ln">174</span><span class="src">  <span class="tk-k">while</span> (run.<span class="tk-p">ptr</span> &lt; run.<span class="tk-p">rivals</span>.<span class="tk-p">length</span> &amp;&amp; score &gt; run.<span class="tk-p">rivals</span>[run.<span class="tk-p">ptr</span>].<span class="tk-p">score</span>) passed = run.<span class="tk-p">rivals</span>[run.<span class="tk-p">ptr</span>++];</span></span><span class="line" data-file="src/leaderboard-ui.js" data-n="175"><span class="ln">175</span><span class="src">  <span class="tk-k">const</span> rank = run.<span class="tk-p">rivals</span>.<span class="tk-p">length</span> - run.<span class="tk-p">ptr</span> + <span class="tk-n">1</span>;</span></span><span class="line" data-file="src/leaderboard-ui.js" data-n="176"><span class="ln">176</span><span class="src">  <span class="tk-k">let</span> text = <span class="tk-k">null</span>;</span></span><span class="line" data-file="src/leaderboard-ui.js" data-n="177"><span class="ln">177</span><span class="src">  <span class="tk-k">if</span> (!run.<span class="tk-p">onBoard</span>) {</span></span><span class="line" data-file="src/leaderboard-ui.js" data-n="178"><span class="ln">178</span><span class="src">    run.<span class="tk-p">onBoard</span> = <span class="tk-k">true</span>;</span></span><span class="line" data-file="src/leaderboard-ui.js" data-n="179"><span class="ln">179</span><span class="src">    text = <span class="tk-s">`ON THE ${level(run.difficulty)} BOARD — #${rank}`</span>;</span></span><span class="line" data-file="src/leaderboard-ui.js" data-n="180"><span class="ln">180</span><span class="src">  }</span></span><span class="line" data-file="src/leaderboard-ui.js" data-n="181"><span class="ln">181</span><span class="src">  <span class="tk-k">if</span> (rank &lt;= <span class="tk-n">10</span>) text = rank === <span class="tk-n">1</span> ? <span class="tk-s">`PASSED REBEL PILOT ${passed.name.toUpperCase()} — YOU LEAD ${level(run.difficulty)}!`</span> : <span class="tk-s">`PASSED REBEL PILOT ${passed.name.toUpperCase()} — NOW #${rank}`</span>;</span></span><span class="line" data-file="src/leaderboard-ui.js" data-n="182"><span class="ln">182</span><span class="src">  <span class="tk-k">if</span> (text) <span class="tk-k">this</span>.<span class="tk-p">_pendingPass</span> = text;</span></span><span class="line" data-file="src/leaderboard-ui.js" data-n="183"><span class="ln">183</span><span class="src">}</span></span></code></pre></figure>
+<p>Most calls stop at the first line: the score hasn't reached the next rival, which is one comparison. When it does, the pointer walks forward
+past everyone just overtaken, and your rank is simply "rivals still ahead + 1". Each callout is held until a short gap since the last one.</p>
+
+<h2 id="the-board-on-l-and-the-hall-of-fame">The board on L, and the Hall of Fame</h2>
+<p><a class="ref" href="vscode://file/C:/Code/star-wars-starfighter/src/leaderboard-ui.js:279" data-file="src/leaderboard-ui.js" data-n="279" title="Open src/leaderboard-ui.js at line 279 in VS Code (GitHub link: hover menu)" data-gh="https://github.com/accessallow/star-wars-starfighter/blob/106683de679f1afdbd100758519210f8e0684aa2/src/leaderboard-ui.js#L279"><code>src/leaderboard-ui.js:279</code></a> builds the hold-L panel from the cache: all-time and this week side by side, your row
+highlighted, the #1 of the other levels in the footer, and, mid-mission, where the current flight would place. The showcase website reads the
+very same endpoint:</p>
+<figure class="shot"><img src="img/hall-of-fame.webp" alt="The showcase page's Hall of Fame: four cards for Cadet, Pilot, Ace and Jedi Master with each level's top pilots" loading="lazy" width="1280" height="720"><figcaption>The Hall of Fame on the showcase page (<code>site/hall-of-fame.js</code>), here pointed at the local test server.</figcaption></figure>
+<p>It loads only when you scroll near it (an <code>IntersectionObserver</code>), refreshes every minute while visible, and listens on the
+lobby as a <code>watch</code>er, so a new record reloads it at once (<a class="ref" href="vscode://file/C:/Code/star-wars-starfighter/site/hall-of-fame.js:94" data-file="site/hall-of-fame.js" data-n="94" title="Open site/hall-of-fame.js at line 94 in VS Code (GitHub link: hover menu)" data-gh="https://github.com/accessallow/star-wars-starfighter/blob/106683de679f1afdbd100758519210f8e0684aa2/site/hall-of-fame.js#L94"><code>site/hall-of-fame.js:94</code></a>).</p>
+
+<h2 id="security-and-privacy-in-one-table">Security and privacy in one table</h2>
+<table>
+  <thead><tr><th>Concern</th><th>What the service does</th></tr></thead>
+  <tbody>
+    <tr><td>Forged or replayed runs</td><td>HMAC-signed tickets; one score per ticket (<code>UNIQUE run_id</code>)</td></tr>
+    <tr><td>Impossible scores</td><td>Server-measured run time; score, kill and wave ceilings from the game's rules</td></tr>
+    <tr><td>Spam</td><td>Per-device hourly limits (120 runs, 40 scores); bad rows hidden with one SQL command</td></tr>
+    <tr><td>Other websites calling the API</td><td><a class="term" href="glossary.html#cors">CORS</a>: only the game's own site (and localhost) get the browser's permission</td></tr>
+    <tr><td>Players' privacy</td><td>Only the chosen pilot name is public; IP addresses are stored as salted hashes, used for rate limits only</td></tr>
+    <tr><td>The secret key</td><td>A Cloudflare secret (<code>wrangler secret put</code>), never in the repository; locally a git-ignored <code>.dev.vars</code></td></tr>
+  </tbody>
+</table>
+
+<h2 id="try-it-run-the-leaderboard-on-your-machine">Try it: run the leaderboard on your machine</h2>
+<p>Wrangler (Cloudflare's tool) runs the Worker, D1 and the Durable Object locally, no account needed:</p>
+<figure class="codeblock snippet" data-lang="bash"><figcaption><span class="ctitle">Example</span><span class="spacer"></span><button class="copy" type="button">Copy</button></figcaption><pre><code><span class="line"><span class="src">cd leaderboard</span></span><span class="line"><span class="src">npm install</span></span><span class="line"><span class="src">echo <span class="tk-s">"RUN_SECRET=$(node -e "</span>console.<span class="tk-p">log</span>(<span class="tk-f">require</span>(<span class="tk-s">'crypto'</span>).<span class="tk-p">randomBytes</span>(<span class="tk-n">32</span>).<span class="tk-p">toString</span>(<span class="tk-s">'hex'</span>))<span class="tk-s">")"</span> &gt; .<span class="tk-p">dev</span>.<span class="tk-p">vars</span></span></span><span class="line"><span class="src">npm run db:init:local</span></span><span class="line"><span class="src">npm run dev                       # http:<span class="tk-c">//localhost:8787</span></span></span></code></pre></figure>
+<p>Then open the game as <code>http://localhost:8123/play.html?lb=http://localhost:8787</code> (the <code>?lb=</code> switch is read by
+<a class="ref" href="vscode://file/C:/Code/star-wars-starfighter/src/leaderboard-config.js:9" data-file="src/leaderboard-config.js" data-n="9" title="Open src/leaderboard-config.js at line 9 in VS Code (GitHub link: hover menu)" data-gh="https://github.com/accessallow/star-wars-starfighter/blob/106683de679f1afdbd100758519210f8e0684aa2/src/leaderboard-config.js#L9"><code>src/leaderboard-config.js:9</code></a>; <code>?lb=off</code> turns the boards off, which the footage capture uses). Open the
+game in two browser windows with different pilot names, set a record in one, and watch the callout arrive in the other at its next calm moment.</p>
+<aside class="callout try"><p class="label">Try it</p><p>Watch the checks work: in the console of a mission, run <code>starfighter._awardScore(5e6)</code> and then die.
+The game-over screen reports that the leaderboard didn't accept the flight; the server's answer was <code>implausible / score_too_high</code>.</p></aside>
+
+<h2 id="pitfalls-and-weak-spots">Pitfalls and weak spots</h2>
+<ul>
+  <li><b>Names aren't accounts.</b> Two people can both be "Luke", and the board merges them. Real accounts need sign-in, which is a big step up in complexity and privacy responsibility.</li>
+  <li><b>An offline submission can expire.</b> A run that couldn't be sent waits in <code>localStorage</code> and is retried later (<code>flushPending</code>), but the server rejects tickets older than six hours of run time, so a laptop left closed for a day loses it.</li>
+  <li><b>Rank queries scan a level's rows.</b> Fine for thousands of runs; at hundreds of thousands you would keep a separate "best per pilot" table updated on insert.</li>
+  <li><b>One lobby for the world.</b> A single Durable Object comfortably handles thousands of sockets; a hit game would shard by level or region.</li>
+  <li><b>Boards are up to 15 s stale</b> because of the edge cache (except your own result, which arrives fresh).</li>
+</ul>
+
+<h2 id="recap">Recap</h2>
+<ul>
+  <li>GitHub Pages can't run code or store data, so the shared boards live in a Cloudflare Worker with a D1 database and one Durable Object.</li>
+  <li>Launch asks for an HMAC-signed run ticket carrying the server's start time; the first game over submits it once.</li>
+  <li>The server checks the ticket, the name, the plausibility of the score against the run time, and per-device limits, then ranks with a window function.</li>
+  <li>Boards are cached in the game (1 min, shared requests) and at the edge (15 s); your own result comes back fresh with the submission.</li>
+  <li>A hibernating WebSocket lobby pushes the pilot count and new records; the game shows records only at calm moments, and tracks rivals with a sorted list and a pointer.</li>
+  <li>Anti-cheat in an open-source browser game can only be best effort; the service is built to make cheating awkward and cleanup easy.</li>
+</ul>
+
+<h2 id="where-to-look-next">Where to look next</h2>
+<ul>
+  <li><code>leaderboard/README.md</code>: endpoints, deployment and moderation commands.</li>
+  <li><a href="13-game-flow-and-levels.html">Game Flow &amp; Levels</a> for the scoring rules the ceiling is built from, and the game-over screen.</li>
+  <li><a href="05-input-and-controls.html">Input &amp; Controls</a> for the typing guard and the hold-L key.</li>
+</ul>
+
+</div>
+<div class="complete-row"><button type="button" class="mark-complete" data-slug="16-leaderboards">Mark this page complete</button></div>
+<nav class="pager"><a class="prev" href="15-world-simulator.html"><small>Previous</small>World Simulator &amp; Builder</a><a class="next" href="exercises.html"><small>Next</small>Exercises</a></nav>
+<footer class="foot">Built for the <em>star-wars-starfighter</em> codebase at commit <code>106683d</code>. Line numbers refer to that commit.</footer>
+</article>
+</main>
+</div>
+<script>(function () {
+  'use strict';
+  var PROGRESS_KEY = 'swsf-learn-progress-v1';
+  var THEME_KEY = 'swsf-learn-theme';
+  var root = document.documentElement;
+  // window.Academy (theme(), onTheme(), css()) is defined in <head> so inline page scripts can use it immediately
+  var themeListeners = window.Academy._listeners;
+
+  // ---------- theme ----------
+  function currentTheme() {
+    if (root.dataset.theme) return root.dataset.theme;
+    return window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  }
+  function setTheme(t) {
+    root.dataset.theme = t;
+    try { localStorage.setItem(THEME_KEY, t); } catch (e) {}
+    themeListeners.forEach(function (cb) { try { cb(t); } catch (e) {} });
+  }
+  document.querySelector('.theme-toggle').addEventListener('click', function () {
+    setTheme(currentTheme() === 'dark' ? 'light' : 'dark');
+  });
+  if (window.matchMedia) {
+    matchMedia('(prefers-color-scheme: dark)').addEventListener('change', function () {
+      if (!root.dataset.theme) themeListeners.forEach(function (cb) { cb(currentTheme()); });
+    });
+  }
+
+  // ---------- sidebar (small screens) ----------
+  var sbBtn = document.querySelector('.sb-toggle');
+  sbBtn.addEventListener('click', function () {
+    var open = document.body.classList.toggle('sb-open');
+    sbBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+  });
+  document.querySelector('.sidebar').addEventListener('click', function (e) {
+    if (e.target.closest('a')) document.body.classList.remove('sb-open');
+  });
+
+  // ---------- progress ----------
+  function loadProgress() {
+    try { return JSON.parse(localStorage.getItem(PROGRESS_KEY)) || {}; } catch (e) { return {}; }
+  }
+  function saveProgress(p) {
+    try { localStorage.setItem(PROGRESS_KEY, JSON.stringify(p)); } catch (e) {}
+    renderProgress();
+  }
+  function renderProgress() {
+    var p = loadProgress();
+    var n = 0;
+    Object.keys(p).forEach(function (k) { if (p[k]) n++; });
+    var pill = document.querySelector('.pp-n');
+    if (pill) pill.textContent = n;
+    document.querySelectorAll('.sidebar a[data-slug]').forEach(function (a) {
+      a.classList.toggle('done', !!p[a.dataset.slug]);
+    });
+    document.querySelectorAll('input[data-progress]').forEach(function (cb) {
+      cb.checked = !!p[cb.dataset.progress];
+      var card = cb.closest('.lesson-card');
+      if (card) card.classList.toggle('done', cb.checked);
+    });
+    document.querySelectorAll('.mark-complete').forEach(function (b) {
+      var done = !!p[b.dataset.slug];
+      b.classList.toggle('done', done);
+      b.textContent = done ? '✓ Completed (click to undo)' : 'Mark this page complete';
+    });
+  }
+  document.addEventListener('change', function (e) {
+    var cb = e.target.closest('input[data-progress]');
+    if (!cb) return;
+    var p = loadProgress();
+    p[cb.dataset.progress] = cb.checked;
+    saveProgress(p);
+  });
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest('.mark-complete');
+    if (!b) return;
+    var p = loadProgress();
+    p[b.dataset.slug] = !p[b.dataset.slug];
+    saveProgress(p);
+  });
+  var resetBtn = document.getElementById('reset-progress');
+  if (resetBtn) resetBtn.addEventListener('click', function () {
+    if (confirm('Clear all progress ticks?')) saveProgress({});
+  });
+  renderProgress();
+
+  // ---------- copy buttons ----------
+  document.addEventListener('click', function (e) {
+    var btn = e.target.closest('.copy');
+    if (!btn) return;
+    var fig = btn.closest('.codeblock');
+    var text = Array.prototype.map.call(fig.querySelectorAll('.line:not(.more) .src'), function (s) { return s.textContent; }).join('\n');
+    var done = function () { btn.textContent = 'Copied'; setTimeout(function () { btn.textContent = 'Copy'; }, 1200); };
+    if (navigator.clipboard) navigator.clipboard.writeText(text).then(done, function () {});
+    else { var ta = document.createElement('textarea'); ta.value = text; document.body.appendChild(ta); ta.select(); document.execCommand('copy'); ta.remove(); done(); }
+  });
+
+  // ---------- line badges: hover/click highlights the referenced line ----------
+  function linesFor(el) {
+    return document.querySelectorAll('.codeblock .line[data-file="' + el.dataset.file + '"][data-n="' + el.dataset.n + '"]');
+  }
+  document.addEventListener('mouseover', function (e) {
+    var b = e.target.closest('.lnref, a.ref');
+    if (b) linesFor(b).forEach(function (l) { l.classList.add('flash'); });
+  });
+  document.addEventListener('mouseout', function (e) {
+    var b = e.target.closest('.lnref, a.ref');
+    if (b) linesFor(b).forEach(function (l) { l.classList.remove('flash'); });
+  });
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest('.lnref');
+    if (!b) return;
+    var l = linesFor(b)[0];
+    if (l) l.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  });
+
+  // ---------- quizzes ----------
+  document.querySelectorAll('.quiz-q').forEach(function (q, qi) {
+    var correct = parseInt(q.dataset.correct, 10);
+    var items = q.querySelectorAll('.choices > li');
+    items.forEach(function (li, i) {
+      var btn = document.createElement('button');
+      btn.type = 'button';
+      btn.innerHTML = '<b>' + String.fromCharCode(65 + i) + '.</b> ' + li.innerHTML;
+      li.innerHTML = '';
+      li.appendChild(btn);
+      btn.addEventListener('click', function () {
+        if (q.classList.contains('answered')) return;
+        q.classList.add('answered');
+        q.dataset.result = i === correct ? 'right' : 'wrong';
+        btn.classList.add(i === correct ? 'correct' : 'wrong');
+        items[correct].querySelector('button').classList.add('correct');
+        q.querySelectorAll('.choices button').forEach(function (b) { b.disabled = true; });
+        updateScore(q.closest('.quiz'));
+      });
+    });
+  });
+  function updateScore(section) {
+    if (!section) return;
+    var qs = section.querySelectorAll('.quiz-q');
+    var answered = section.querySelectorAll('.quiz-q.answered');
+    var right = section.querySelectorAll('.quiz-q[data-result="right"]');
+    var out = section.querySelector('.quiz-score');
+    if (out) out.textContent = answered.length ? 'Score: ' + right.length + ' / ' + qs.length + (answered.length < qs.length ? ' (' + (qs.length - answered.length) + ' to go)' : '') : '';
+    if (answered.length === qs.length && out && !section.querySelector('.reset')) {
+      var r = document.createElement('button');
+      r.className = 'reset';
+      r.type = 'button';
+      r.textContent = 'Try again';
+      r.addEventListener('click', function () {
+        section.querySelectorAll('.quiz-q').forEach(function (q) {
+          q.classList.remove('answered');
+          delete q.dataset.result;
+          q.querySelectorAll('.choices button').forEach(function (b) { b.disabled = false; b.classList.remove('correct', 'wrong'); });
+        });
+        r.remove();
+        out.textContent = '';
+      });
+      out.after(r);
+    }
+  }
+
+  // ---------- live three.js demos ----------
+  var THREE_URL = 'https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js';
+  var ADDONS_URL = 'https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/';
+  document.querySelectorAll('.demo').forEach(function (demo, di) {
+    var src = demo.querySelector('textarea.demo-code');
+    if (!src) return;
+    var original = src.value.replace(/^\n/, '');
+    src.value = original;
+    var title = demo.dataset.title || 'Live demo';
+    var height = parseInt(demo.dataset.height || '320', 10);
+    var bar = document.createElement('div');
+    bar.className = 'demo-bar';
+    bar.innerHTML = '<span class="demo-title">▶ ' + title + '</span><span class="spacer"></span><span class="demo-note">Edit the code, then Run</span>';
+    var run = document.createElement('button'); run.type = 'button'; run.textContent = 'Run ▶';
+    var reset = document.createElement('button'); reset.type = 'button'; reset.textContent = 'Reset';
+    bar.appendChild(run); bar.appendChild(reset);
+    var body = document.createElement('div'); body.className = 'demo-body';
+    var frame = document.createElement('iframe');
+    frame.title = title;
+    frame.setAttribute('sandbox', 'allow-scripts');
+    frame.style.height = height + 'px';
+    src.style.height = height + 'px';
+    var errBox = document.createElement('div'); errBox.className = 'demo-err';
+    src.parentNode.insertBefore(body, src);
+    body.appendChild(src); body.appendChild(frame);
+    demo.insertBefore(bar, body);
+    demo.appendChild(errBox);
+    src.addEventListener('keydown', function (e) {
+      if (e.key === 'Tab') { e.preventDefault(); var s = src.selectionStart; src.setRangeText('  ', s, src.selectionEnd, 'end'); }
+      if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); go(); }
+    });
+    var id = 'demo' + di;
+    function go() {
+      errBox.classList.remove('show');
+      var code = src.value.replace(/<\/script/gi, '<\\/script');
+      frame.srcdoc = '<!doctype html><html><head><meta charset="utf-8"><style>html,body{margin:0;height:100%;overflow:hidden;background:#05070d;color:#cfe3ff;font:13px system-ui}</style>' +
+        '<script type="importmap">{"imports":{"three":"' + THREE_URL + '","three/addons/":"' + ADDONS_URL + '"}}<\/script>' +
+        '<script>function __r(m){parent.postMessage({demo:"' + id + '",error:String(m)},"*")}window.addEventListener("error",function(e){__r(e.message||"Script error (check the CDN / your internet connection)")});window.addEventListener("unhandledrejection",function(e){__r(e.reason&&e.reason.message||e.reason)});<\/script>' +
+        '</head><body><script type="module">\n' + code + '\n<\/script></body></html>';
+    }
+    window.addEventListener('message', function (e) {
+      if (e.data && e.data.demo === id && e.data.error) { errBox.textContent = '⚠ ' + e.data.error; errBox.classList.add('show'); }
+    });
+    run.addEventListener('click', go);
+    reset.addEventListener('click', function () { src.value = original; go(); });
+    // run when scrolled into view (saves work for pages with many demos)
+    if ('IntersectionObserver' in window) {
+      var io = new IntersectionObserver(function (entries) {
+        entries.forEach(function (en) { if (en.isIntersecting) { go(); io.disconnect(); } });
+      }, { rootMargin: '200px' });
+      io.observe(demo);
+    } else go();
+  });
+
+  // ---------- glossary filter ----------
+  var gf = document.getElementById('gfilter');
+  if (gf) gf.addEventListener('input', function () {
+    var q = gf.value.trim().toLowerCase();
+    document.querySelectorAll('.gentry').forEach(function (g) { g.style.display = !q || g.textContent.toLowerCase().indexOf(q) >= 0 ? '' : 'none'; });
+    document.querySelectorAll('h3.letter').forEach(function (h) { h.style.display = q ? 'none' : ''; });
+  });
+})();
+</script>
+<script type="module">import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs';
+const blocks = Array.from(document.querySelectorAll('pre.mermaid'));
+blocks.forEach((b) => { b.dataset.src = b.textContent; });
+async function render() {
+  const dark = window.Academy.theme() === 'dark';
+  mermaid.initialize({ startOnLoad: false, theme: dark ? 'dark' : 'default', securityLevel: 'strict', fontFamily: 'system-ui, Segoe UI, sans-serif', flowchart: { curve: 'basis' } });
+  blocks.forEach((b) => { b.removeAttribute('data-processed'); b.innerHTML = ''; b.textContent = b.dataset.src; });
+  try { await mermaid.run({ nodes: blocks }); } catch (e) { console.warn('Mermaid', e); }
+}
+render();
+window.Academy.onTheme(render);
+</script>
+</body>
+</html>

@@ -92,6 +92,8 @@ off the whiteboard ({{ln:src/game.js|find=this.keys.delete(e.code);}}).</p>
 
 <h3>The complete control map</h3>
 <p>Verified against the code (the README's table at {{ref:README.md|find=## Controls}} is close, but misses a few):</p>
+<figure class="shot"><img src="img/controls-guide.webp" alt="The launch screen controls guide: flight, weapons, bounties and the evasive manoeuvres strip" loading="lazy" width="986" height="424"><figcaption>The guide players see on the launch screen. It is plain HTML in <code>play.html</code>, and <code>src/main.js</code> copies it into the pause screen at start-up, so there is one source of truth for both.</figcaption></figure>
+
 <table>
   <tr><th>Input</th><th>Action</th><th>Style</th><th>Read in</th></tr>
   <tr><td><kbd>W</kbd> / <kbd>S</kbd></td><td>Target speed 72 (max) / 20 (min); release = cruise 46</td><td>held</td><td><code>_updatePlayer</code></td></tr>
@@ -113,12 +115,13 @@ off the whiteboard ({{ln:src/game.js|find=this.keys.delete(e.code);}}).</p>
   <tr><td><kbd>`</kbd> (backquote)</td><td>Performance overlay (any mode)</td><td>pressed</td><td>handler</td></tr>
 </table>
 <p>The README also says the mouse can "steer 360°". That is true for turning left/right, but pitch is clamped to about ±76°
-(see the <a href="04-player-flight-and-camera.html">flight lesson</a>), so you cannot loop.</p>
+(see the <a href="04-player-flight-and-camera.html">flight lesson</a>), so steering alone cannot loop. The loop manoeuvre (<kbd>4</kbd>) gets round that by
+taking over the orientation for a moment.</p>
 
 <h2>Polling: how the frame reads the keys</h2>
 <p>Once per frame, {{ref:src/game.js|symbol=_updatePlayer}} looks at the whiteboard:</p>
 {{code:src/game.js|find=_updatePlayer(dt) {|after=14|hl=this.mouseDelta.x = 0;;this.keys.has('KeyA')|title=_updatePlayer: polling the keys}}
-{{code:src/game.js|find=const isBoosting = (this.keys.has('ShiftLeft')|after=3|title=_updatePlayer: throttle keys}}
+{{code:src/game.js|find=const isBoosting = overridden ? mv.boosting|after=3|title=_updatePlayer: throttle keys}}
 {{code:src/game.js|find=const wantsFire = this.mouseDownLeft|title=_updatePlayerBeams: fire button}}
 <ol class="annot">
   <li>{{ln:src/game.js|find=const yawFromMouse = -this.mouseDelta.x;}} <b>Consume the mouse.</b> Read the movement collected since the last frame…</li>
@@ -133,6 +136,16 @@ off the whiteboard ({{ln:src/game.js|find=this.keys.delete(e.code);}}).</p>
 <aside class="callout why"><p>Polling held keys has a lovely property: the result depends only on <em>what is held</em>, not on how many events arrived.
 At 30 fps and at 144 fps, "W held for one second" means one second of acceleration, because the code multiplies by <code>dt</code>. Events
 would arrive at the keyboard's repeat rate (around 30 per second after a half-second delay), which has nothing to do with the frame rate.</p></aside>
+
+<h3>Manoeuvre keys: one press, or held</h3>
+<p>The evasive manoeuvres show both styles side by side. The key map is built from the manoeuvre table, so the top-row digits and the numpad
+both work without listing 12 key codes by hand:</p>
+{{code:src/maneuvers.js|find=export const MANEUVER_KEYS = Object.fromEntries(|after=6}}
+{{code:src/game.js|find=// evasive manoeuvres (1-6, numpad too) and decoy flares (H): see maneuvers.js|before=1|after=4}}
+<p>Keys <kbd>1</kbd>–<kbd>5</kbd> and <kbd>H</kbd> are <b>one-shot</b>: handled in <code>keydown</code>, after the <code>e.repeat</code> check, so holding
+the key does not fire the move again. The weave is <b>held</b>: <code>trigger</code> ignores it, and the manoeuvre update polls the held-keys set every
+frame instead ({{ref:src/maneuvers.js|find=const weaveHeld = g.keys.has('Digit6')}}), stopping the moment you let go. A move that is cooling down or short
+of boost is refused with a buzz and a red flash on its HUD chip, rather than silently.</p>
 
 <h2>The mouse</h2>
 {{code:src/game.js|find=window.addEventListener('mousemove', (e) => {|after=25|hl=this.mouseDelta.x += e.movementX * 0.0028;;this.mouseDelta.x += dx * 0.0038;|title=_bindEvents: mouse movement}}
@@ -388,8 +401,33 @@ initial state, once here), so a rename must be done in both places.</p>
 context is created and cannot be switched on a live renderer:</p>
 {{code:src/main.js|find=const btnQuality = document.getElementById('btn-quality');|after=12|title=main.js: quality cycles and reloads}}
 
+<h3>Typing a name without flying the ship</h3>
+<p>The launch screen has a text field (the pilot name, <a href="16-leaderboards.html">Leaderboards</a>). Keyboard events from it bubble up to
+the same <code>window</code> listener that flies the ship. Without a guard, typing "Mara" would mute the sound (<kbd>M</kbd>), and "Gold 5"
+would go fullscreen (<kbd>G</kbd>) and fire a throttle cut (<kbd>5</kbd>). One check at the top of the handler stops it:</p>
+{{code:src/game.js|symbol=isTypingTarget}}
+{{code:src/game.js|find=// typing in a text field (the pilot name) must not fly the ship|after=1}}
+<aside class="callout key"><p>Event <em>targets</em> matter. A global key listener sees every key on the page, including ones meant for a form
+field. Checking <code>e.target</code> (or calling <code>e.stopPropagation()</code> in the field's own handler) is how game keys and text input
+live on one page.</p></aside>
+
+<h3>Hold to show: the leaderboard on L</h3>
+<p><kbd>L</kbd> is a "hold" key, like the weave: <code>keydown</code> (ignoring auto-repeat) opens the board, <code>keyup</code> closes it, and
+losing focus closes it too, so it can never get stuck open:</p>
+{{code:src/game.js|find=// Hold L: the leaderboard, on any screen|after=1}}
+{{code:src/game.js|find=if (e.code === 'KeyL') this.leaderboard.hidePanel();}}
+
+<h3>One setting, four switches: music</h3>
+<p>Music can be switched from four places: the <kbd>N</kbd> key, the HUD toolbar's MUSIC button, and MUSIC buttons on the main menu and the
+pause screen. They all call one method, which also remembers the choice and relabels every switch, so they can never disagree:</p>
+{{code:src/game.js|symbol=setMusicMuted}}
+<p>The menu buttons are found by an attribute, <code>data-music-toggle</code>, rather than by id: add a fifth button anywhere with that
+attribute and it joins in without touching the code.</p>
+
 <h2>Focus loss, pauses and stale input</h2>
 <p>The hardest input bugs are not about reading keys but about <em>forgetting</em> them at the right moment. Here is everything the game does about it:</p>
+<figure class="shot"><img src="img/pause-screen.webp" alt="The pause screen: the same controls guide plus RESUME FLIGHT, RESTART MISSION and MUSIC ON buttons" loading="lazy" width="1280" height="720"><figcaption>Pausing shows the same guide (the copy made in <code>main.js</code>, with its SVG ids renamed so they don't clash) and three buttons; MUSIC: ON is one of the switches described below.</figcaption></figure>
+
 {{code:src/game.js|find=document.addEventListener('visibilitychange', () => {|after=4|title=_bindEvents: tab hidden / shown}}
 {{code:src/game.js|find=// Stabilize ship controls cleanly|after=10|hl=this.keys.clear();|title=continueGame: wiping input}}
 <p>When the tab becomes visible again the game resets its clock (so <code>dt</code> doesn't explode), and the held keys are also

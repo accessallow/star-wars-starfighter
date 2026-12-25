@@ -1,0 +1,60 @@
+<div class="quiz-q" data-correct="1">
+  <p class="prompt">Why does the leaderboard need code outside GitHub Pages?</p>
+  <ul class="choices">
+    <li>GitHub Pages is too slow for JSON</li>
+    <li>GitHub Pages only serves files: it can't run code or store what players send, and a shared board needs one place every browser writes to</li>
+    <li>GitHub Pages blocks WebSockets but allows databases</li>
+    <li>localStorage can't hold numbers</li>
+  </ul>
+  <div class="explain">Static hosting means files in, files out. Personal bests can stay in each browser's localStorage, but a board everyone shares needs a server and storage: here a Cloudflare Worker with a D1 database.</div>
+</div>
+<div class="quiz-q" data-correct="2">
+  <p class="prompt">The run ticket contains the start time. Why can't a player just edit it to make the run look longer?</p>
+  <ul class="choices">
+    <li>The ticket is encrypted so it can't be read</li>
+    <li>The browser hides the ticket from DevTools</li>
+    <li>The ticket is signed with a secret only the server has (HMAC); changing any part breaks the signature, and verify() rejects it</li>
+    <li>The server ignores the start time</li>
+  </ul>
+  <div class="explain">The payload is only base64, so anyone can read it. What they can't do is produce a valid signature for a changed payload without RUN_SECRET. And the UNIQUE run_id means each genuine ticket scores once.</div>
+</div>
+<div class="quiz-q" data-correct="0">
+  <p class="prompt">Why does only a mission's first game over count for the leaderboard?</p>
+  <ul class="choices">
+    <li>Cadet and Pilot have unlimited continues, so counting later game overs would let a patient player grow a score without limit</li>
+    <li>The server can only store one score per pilot</li>
+    <li>Continues reset the score to zero</li>
+    <li>The run ticket expires after the first submission request is sent</li>
+  </ul>
+  <div class="explain">Continues are a comfort feature. Ranking the flight up to the first time you're shot down keeps all levels comparable; the game-over screen says so after a continue.</div>
+</div>
+<div class="quiz-q" data-correct="3">
+  <p class="prompt">What does <code>ROW_NUMBER() OVER (PARTITION BY name_key ORDER BY score DESC)</code> do in boardFor?</p>
+  <ul class="choices">
+    <li>Deletes all but each pilot's best row</li>
+    <li>Counts how many runs each pilot has</li>
+    <li>Sorts the whole table once by score</li>
+    <li>Numbers each pilot's runs from best to worst, so keeping rn = 1 leaves exactly one (best) row per pilot</li>
+  </ul>
+  <div class="explain">A window function computes a value per row within a group without collapsing the rows. Filtering on rn = 1 afterwards keeps each pilot's top run; ties go to the earlier run because of the second sort key.</div>
+</div>
+<div class="quiz-q" data-correct="1">
+  <p class="prompt">Another pilot sets a record while you're mid-dogfight with six TIEs around you. What does the game do?</p>
+  <ul class="choices">
+    <li>Pauses the game and shows a dialog</li>
+    <li>Queues the callout and shows it at the next calm moment: in hyperspace or when no hostiles are left</li>
+    <li>Drops the event; you only see records on the website</li>
+    <li>Shows it immediately in the centre of the screen</li>
+  </ul>
+  <div class="explain">Live events arrive at once over the WebSocket, but _tick (twice a second) only shows other pilots' records when the game is calm, so they never distract you in a fight.</div>
+</div>
+<div class="quiz-q" data-correct="2">
+  <p class="prompt">Why does the Durable Object use acceptWebSocket (the hibernation API) and an automatic ping/pong response?</p>
+  <ul class="choices">
+    <li>To encrypt the connection</li>
+    <li>To let each game talk directly to other games</li>
+    <li>So idle connections stay open while the object sleeps, and keep-alive pings are answered without waking it, which keeps thousands of quiet sockets almost free</li>
+    <li>Because WebSockets can't carry JSON otherwise</li>
+  </ul>
+  <div class="explain">Most of the time nothing happens on a lobby socket. Hibernation means the object isn't kept running (and billed) just to hold them, and setWebSocketAutoResponse answers "ping" with "pong" at the platform level.</div>
+</div>

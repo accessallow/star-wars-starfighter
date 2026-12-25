@@ -136,6 +136,8 @@ The <a class="term" href="glossary.html#geometry">geometry</a> is the shape (a l
 and the triangles between them). The <a class="term" href="glossary.html#material">material</a> decides how its
 surface looks. One geometry and one material can be shared by any number of meshes, which saves memory and GPU
 uploads.</p>
+<figure class="shot"><img src="img/wireframe.webp" alt="The game in wireframe: the X-Wing, a TIE and the backdrop drawn as cyan triangle edges" loading="lazy" width="1280" height="720"><figcaption>The same scene with <code>scene.overrideMaterial</code> set to a wireframe material: every mesh is just triangles. The X-Wing in the middle is a few hundred of them, the TIEs a few dozen, and the huge curved shell around everything is the sky dome. Paste <code>starfighter.scene.overrideMaterial = new (await import('three')).MeshBasicMaterial({ wireframe: true })</code> into the console in a running game to see it yourself (set it back to <code>null</code> to undo).</figcaption></figure>
+
 <p>The game builds every ship from built-in shapes: <code>BoxGeometry</code>, <code>CylinderGeometry</code>,
 <code>SphereGeometry</code>, <code>TorusGeometry</code>, and <code>ExtrudeGeometry</code> for the X-Wing's hexagonal
 fuselage (a 2D outline pushed along Z, {{ref:src/models.js|find=const bodyGeo = new THREE.ExtrudeGeometry(hullShape, {}}).

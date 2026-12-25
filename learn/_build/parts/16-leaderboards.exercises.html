@@ -1,0 +1,41 @@
+<article class="exercise" data-level="easy">
+  <h3>Allow 20-character pilot names</h3>
+  <p>Raise the name limit from 15 to 20 characters. The rule lives in three places that must agree: the client
+  ({{ref:src/leaderboard.js|find=export const PILOT_NAME_MAX = 15;}}), its pattern ({{ref:src/leaderboard.js|find=const NAME_RE =}}), and the server
+  ({{ref:leaderboard/src/worker.js|find=const NAME_RE =}}).</p>
+  <details class="hint"><summary>Hint</summary><p>Change both regular expressions' <code>{1,15}</code> to <code>{1,20}</code>, the constant, and the <code>maxlength</code> attribute on <code>#pilot-name</code> in <code>play.html</code>. Then widen the input (<code>#pilot-name { width: 15ch }</code> in <code>styles.css</code>).</p></details>
+  <details class="solution"><summary>Show solution</summary>
+    <p>Client: <code>PILOT_NAME_MAX = 20</code> and <code>/^[A-Za-z0-9 ._-]{1,20}$/</code>; server: the same pattern in <code>worker.js</code>; markup: <code>maxlength="20"</code>; CSS: <code>width: 20ch</code>. Redeploy the worker (<code>npm run deploy</code>) before shipping the game, or longer names will be refused with <code>bad_name</code>.
+    Why two copies of the rule? The client's copy is for a nice typing experience; the server's is the one that's enforced, because the client can't be trusted.</p>
+  </details>
+</article>
+
+<article class="exercise" data-level="medium">
+  <h3>Show your live rank in the HUD</h3>
+  <p>During a mission, show "#3 ON ACE" (the rank this flight would have right now) under the score. The rivalry code already knows it:
+  {{ref:src/leaderboard-ui.js|symbol=onScore}} keeps a pointer into the sorted rival list.</p>
+  <details class="hint"><summary>Hint 1</summary><p>Add an element next to <code>#hud-online</code> in <code>play.html</code>, and in <code>onScore</code> compute <code>run.rivals.length - run.ptr + 1</code>.</p></details>
+  <details class="hint"><summary>Hint 2</summary><p>Only write to the DOM when the rank changes (cache the last value), like every other HUD update in <a href="11-hud-and-cockpit.html">HUD &amp; Cockpit</a>.</p></details>
+  <details class="solution"><summary>Show solution</summary>
+    <p>Markup: <code>&lt;div id="hud-rank" class="hud-online hidden"&gt;&lt;/div&gt;</code>. In <code>onScore</code>, before the early return, keep the rank up to date:</p>
+    <pre class="code" data-lang="js">const rank = run.rivals.length - run.ptr + 1;
+if (rank !== run.shownRank &amp;&amp; run.rivals.length) {
+  run.shownRank = rank;
+  const el = document.getElementById('hud-rank');
+  el.textContent = `#${rank} ON ${level(run.difficulty)}`;
+  el.classList.remove('hidden');
+}</pre>
+    <p>Move the early-return checks below it (they skip work when no rival was passed, but the rank text must still be set once at launch; calling <code>onScore(0)</code> from <code>_setupRivals</code> does that). Hide the element in <code>onGameOver</code>.</p>
+  </details>
+</article>
+
+<article class="exercise" data-level="hard">
+  <h3>Add a "Today" board</h3>
+  <p>Add a third period next to all-time and this week: today (since 00:00 UTC). Start in {{ref:leaderboard/src/worker.js|symbol=boardFor}} and
+  {{ref:leaderboard/src/worker.js|symbol=startOfWeek}}; then show it in the hold-L panel and the Hall of Fame tabs.</p>
+  <details class="hint"><summary>Hint 1</summary><p>Today's start is <code>Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate())</code>. <code>boardFor</code> already takes the start time as a parameter: add <code>q(dayStart)</code> and a count to the batch.</p></details>
+  <details class="hint"><summary>Hint 2</summary><p>The weekly index <code>idx_scores_time</code> on <code>(difficulty, hidden, created_at)</code> serves the daily query too: no schema change needed.</p></details>
+  <details class="solution"><summary>Show solution</summary>
+    <p>Server: compute <code>dayStart</code>, extend the batch to <code>[q(0), q(weekStart), q(dayStart), count(0), count(weekStart), count(dayStart)]</code> and return <code>day</code> and <code>dayPilots</code>. Client: add a third column in <code>_renderPanel</code> (or swap the week column for today on narrow screens) and a third tab button in <code>index.html</code> with <code>data-period="day"</code>; <code>hall-of-fame.js</code> then picks <code>b.day</code> when that tab is active. Deploy the worker first; old clients simply ignore the new fields.</p>
+  </details>
+</article>

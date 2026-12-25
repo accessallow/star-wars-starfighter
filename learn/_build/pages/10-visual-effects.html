@@ -285,6 +285,8 @@ result = rgb × a  +  dst × (1 − a × occlusion)
 
 <h2>CombatVfx: a whole explosion from one call</h2>
 <p><code>CombatVfx</code> owns eight batches, each with its own kind, texture, blend mode, drag and draw order:</p>
+<figure class="shot"><img src="img/explosion.webp" alt="An explosion: white-hot flash, fireball, sparks and smoke ahead of the X-Wing" loading="lazy" width="1280" height="720"><figcaption>One call, many layers: flash, fireball, smoke, streak sparks, embers, debris and a shockwave ring, all drawn by a handful of instanced meshes.</figcaption></figure>
+
 {{code:src/fx.js|find=this.batches = {|after=11|title=The eight particle batches}}
 <p>Capacities come from the quality tier (<code>quality.js</code>). On HIGH, for example, sparks get 1,400 slots and puffs 420, and <code>fxScale</code> scales how many particles each explosion spawns (1.0 / 0.75 / 0.5). The class comment sums it up: "zero GPU-resource allocation after construction; ~9 draw calls regardless of explosion count".</p>
 {{code:src/fx.js|find=spawnExplosion(pos, scale = 1, blueWhite = false) {|after=4}}
@@ -420,6 +422,8 @@ result = rgb × a  +  dst × (1 − a × occlusion)
 
 <h2>The shield bubble: a fresnel shader with an array of hits</h2>
 <p>When a shot hits the X-Wing while shields are up, a bubble flares at the impact point, a ripple spreads across it, and the rim glows. <code>ShieldBubble</code> is an ellipsoid fitted to the ship's bounding box and parented to the ship, invisible until hit. Its shader can show up to four overlapping hits, stored in uniform <b>arrays</b>:</p>
+<figure class="shot"><img src="img/shield-hit.webp" alt="The shield bubble lit up where a bolt struck it" loading="lazy" width="1280" height="720"><figcaption>The bubble is invisible until something hits it; the shader brightens the edges (fresnel) and each recent hit adds a fading ripple.</figcaption></figure>
+
 {{code:src/fx.js|find=for (int i = 0; i < MAX_HITS; i++) {|before=4|after=17|hl=float rim = pow(1.0 - facing, 2.2);float d = acos(clamp(dot(dir, uHitDir[i]), -1.0, 1.0))}}
 <ol class="annot">
   <li>{{ln:src/fx.js|find=float rim = pow(1.0 - facing, 2.2);}} <b><a class="term" href="glossary.html#fresnel">Fresnel</a> rim.</b> <code>facing</code> is 1 where the surface faces the camera and 0 at the silhouette edge. <code>1 − facing</code> raised to a power is bright only at the edges, like a soap bubble that is clear in the middle and bright at the rim.</li>
@@ -439,6 +443,8 @@ result = rgb × a  +  dst × (1 − a × occlusion)
 
 <h2>The Jedi blast rig</h2>
 <p>The Jedi Blast Wave is a growing, glowing front-hemisphere orb with shockwave rings and sparkling "Force dust". Like everything else here, it's <b>built once</b> at start-up and reused:</p>
+<figure class="shot"><img src="img/jedi-blast.webp" alt="The Jedi Blast Wave: a huge sky-blue ring expanding from the X-Wing over the Kessel Maelstrom" loading="lazy" width="1280" height="720"><figcaption>Three quarters of a second after pressing <kbd>J</kbd>: the expanding shell and rings, and the bright mist, all from one rig built once.</figcaption></figure>
+
 {{code:src/game.js|symbol=_buildJediRig|max=26|title=Two shells and two rings, sharing geometry}}
 <p>Every piece uses a custom additive <code>ShaderMaterial</code>. The orb's fragment shader discards the half of the sphere behind the ship (so no "rear wall" ever sweeps through the chase camera), then combines a strong fresnel glow, animated "mist" bands made of sines, and wave arcs:</p>
 {{code:src/game.js|find=float frontMask = smoothstep(0.04, -0.14, vLocalPos.z);|before=1|after=10}}

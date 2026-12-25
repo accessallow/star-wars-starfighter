@@ -264,6 +264,8 @@ function frame(now) {
 and the GPU then draws. If both finish before the next refresh, you get a smooth 60 FPS and some idle time. If a frame overruns, the screen shows the
 old picture again and you've dropped a frame. Measured on an Intel Iris Xe laptop during the performance work, the game spends roughly 4 ms of JavaScript and 3 ms of GPU
 time per frame in a fight: comfortably inside the 16.7 ms budget.</p>
+<figure class="shot"><img src="img/perf-overlay.webp" alt="The performance overlay in the top-left corner during a fight: FPS, frame time, draw calls and particles" loading="lazy" width="1280" height="720"><figcaption>Press <kbd>`</kbd> (backquote) in flight for this overlay: frames per second, the frame time in milliseconds, draw calls, triangles and live particles. 60 FPS means every frame, all of <code>_animate</code> and the GPU's work, fits in 16.7 ms.</figcaption></figure>
+
 <div class="viz" id="viz-timeline">
   <canvas width="860" height="250"></canvas>
   <div class="controls">

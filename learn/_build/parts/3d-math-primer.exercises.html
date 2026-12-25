@@ -17,7 +17,7 @@ if (aimDot &gt; 0.966 &amp;&amp; this._hasClearLineOfSight(e.mesh.position, toPl
   <h3>Make the throttle and TIE turning exactly frame-rate independent</h3>
   <p>Goal: replace the approximate <code>Math.min(1, dt * k)</code> smoothing factors with the exponential form the
   chase camera uses, so speed changes and TIE turns are identical at 30 and 144 FPS. Where:
-  {{ref:src/game.js|find=this.speed = THREE.MathUtils.lerp(this.speed, targetSpeed, Math.min(1, dt * 4.5));}} and
+  {{ref:src/game.js|find=this.speed = THREE.MathUtils.lerp(this.speed, targetSpeed,}} and
   {{ref:src/game.js|find=e.mesh.quaternion.slerp(targetQuat, Math.min(1, dt * e.turnRate));}}; reference:
   {{ref:src/game.js|find=this._camOffset.lerp(desiredOffset, 1 - Math.exp(-30 * dt));}}.</p>
   <details class="hint"><summary>Hint 1</summary><p>The rate constant stays the same: <code>dt * k</code> becomes <code>1 - Math.exp(-k * dt)</code>. For small <code>dt</code> the two are almost equal, so the feel won't change at 60 FPS.</p></details>

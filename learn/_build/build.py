@@ -56,6 +56,7 @@ PAGES = [
     ('13-game-flow-and-levels', 'Game Flow & Levels', 'system'),
     ('14-performance', 'Performance & Quality', 'system'),
     ('15-world-simulator', 'World Simulator & Builder', 'system'),
+    ('16-leaderboards', 'Leaderboards & the Server', 'system'),
     ('exercises', 'Exercises', 'practice'),
     ('quizzes', 'Quizzes', 'practice'),
     ('glossary', 'Glossary', 'reference'),

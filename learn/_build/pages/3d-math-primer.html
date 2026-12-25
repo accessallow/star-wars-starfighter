@@ -237,6 +237,8 @@ press "pitch = 90°" and wiggle yaw and roll: identical motion. That's gimbal lo
 <code>(x, y, z, w)</code>. You don't need the algebra. Think of it as an encoded "rotate by angle θ around axis
 <em>a</em>": <code>(x, y, z) = a · sin(θ/2)</code> and <code>w = cos(θ/2)</code>. What matters is what they're good
 at:</p>
+<figure class="shot"><img src="img/loop.webp" alt="Mid-loop: the chase camera has rotated with the X-Wing as it climbs over the top" loading="lazy" width="1280" height="720"><figcaption>This is what Euler angles can't do: mid-<b>loop</b> (key <kbd>4</kbd>), nose past straight up. The game's angles clamp pitch to ±76° to avoid gimbal lock, so the loop and the Split-S take the orientation over as a quaternion, <code>q0 × rotation(t)</code>, and hand it back as angles at the end (<a href="04-player-flight-and-camera.html">Player Flight</a>).</figcaption></figure>
+
 <ul>
   <li><b>No gimbal lock.</b> Any orientation is represented smoothly.</li>
   <li><b>Easy to combine.</b> <code>q1.multiply(q2)</code> means "rotate by q2, then by q1" in one step.</li>
@@ -437,6 +439,8 @@ called <a class="term" href="glossary.html#ndc">normalised device coordinates</a
 left edge, <code>+1</code> the right; <code>y = +1</code> the top; and <code>z</code> runs from −1 (near plane) to +1 (far
 plane). <code>vector.project(camera)</code> does it in one call. The game uses it for a fairness rule (only TIEs you
 can see may hit you):</p>
+<figure class="shot"><img src="img/target-lock.webp" alt="A locked TIE with its square bracket, label and distance, and lasers converging on it" loading="lazy" width="1280" height="720"><figcaption>Every bracket, label and the little lead pip in this frame is a 3D position run through <code>project(camera)</code>: world → camera → normalised screen coordinates → pixels. The radar does the same job differently: it un-rotates positions into the ship's frame and flattens them onto a disc.</figcaption></figure>
+
 {{code:src/game.js|symbol=_isOnScreen}}
 <p>Inside the frame means <code>|x| ≤ 1</code> and <code>|y| ≤ 1</code>; in front of the camera means <code>z &lt; 1</code>
 (points <em>behind</em> the camera come out with <code>z &gt; 1</code>, a side effect of the perspective divide). The HUD
@@ -514,8 +518,8 @@ Fundamentals</a>: most of the depth range is spent close to the camera.</p></asi
 <code>lerp(a, b, t) = a + (b − a) × t</code>. <code>t = 0</code> gives <code>a</code>, <code>t = 1</code> gives
 <code>b</code>, <code>0.5</code> the midpoint. Games use it every frame to chase a target smoothly: "move a fraction of
 the remaining way". The speed, the FOV, the wing angles and the bank all do this, for example:</p>
-{{code:src/game.js|find=this.speed = THREE.MathUtils.lerp(this.speed, targetSpeed, Math.min(1, dt * 4.5));}}
-<p>The fraction is <code>dt × 4.5</code>, capped at 1. Multiplying by <code>dt</code> makes it <em>roughly</em>
+{{code:src/game.js|find=this.speed = THREE.MathUtils.lerp(this.speed, targetSpeed,}}
+<p>The fraction is <code>dt × 4.5</code> (6 while an evasive manoeuvre sets the speed), capped at 1. Multiplying by <code>dt</code> makes it <em>roughly</em>
 frame-rate independent, but not exactly: at 30 FPS one step of 0.15 is not the same as two steps of 0.075 at 60 FPS
 (the 30 FPS version actually ends up slightly ahead: 0.85 of the gap left versus 0.925 × 0.925 ≈ 0.856). For speed and FOV nobody can tell. For the chase camera, people could: the old
 camera lerped its world position with <code>dt × 24</code>, so its lag behind the ship changed with every frame-time

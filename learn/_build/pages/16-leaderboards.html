@@ -1,0 +1,192 @@
+<!--
+title: Leaderboards & the Server
+subtitle: How "Rebel Pilot Wedge" gets from the launch screen onto a board that every player sees: the game's first server-side code, a signed run ticket, SQL rankings, live WebSockets and the honest limits of anti-cheat.
+minutes: 40
+-->
+<h2>What this system does</h2>
+<p>Everything else in this course runs inside one browser tab. The leaderboards are different: they need to remember scores from
+<em>everyone</em>, so part of them runs on a server. From the player's side it looks like this:</p>
+<figure class="shot small"><img src="img/pilot-live.webp" alt="The launch screen pilot row: PILOT, REBEL PILOT Wedge, CLEAR and LEADERBOARD L, with 0 pilots in flight underneath" loading="lazy" width="788" height="58"><figcaption>You type a pilot name once on the launch screen; the game calls you "Rebel Pilot Wedge" from then on and remembers it.</figcaption></figure>
+<figure class="shot"><img src="img/score-to-beat.webp" alt="Launching on ACE over Tatooine with the callout SCORE TO BEAT: 30,000 — REBEL PILOT LEIA" loading="lazy" width="1280" height="720"><figcaption>Launching on ACE, the first callout tells you whose record to chase: "SCORE TO BEAT: 30,000 — REBEL PILOT LEIA".</figcaption></figure>
+<figure class="shot pair"><img src="img/leaderboard-panel.webp" alt="Holding L mid-flight: the ACE leaderboard with all-time and this-week top 5 over the running game" loading="lazy" width="1280" height="720"><img src="img/rival-pass.webp" alt="Mid-flight callout: PASSED REBEL PILOT PORKINS — NOW #5" loading="lazy" width="1280" height="720"><figcaption><b>Left:</b> holding <kbd>L</kbd> shows the board while the fight keeps running; the footer says where the flight in progress would place. <b>Right:</b> as your score climbs you overtake real pilots, one callout at a time.</figcaption></figure>
+<figure class="shot"><img src="img/gameover-record.webp" alt="Game over: Congratulations, Rebel Pilot Wedge! New ACE record: 36,573, with stats and the ACE top 5 showing Wedge first" loading="lazy" width="1280" height="720"><figcaption>The payoff: the first game over of the mission is sent to the server, which answers with your rank and the fresh top 5. (These screenshots were taken against a local test server with made-up pilots, which is exactly how you will run it yourself at the end of this lesson.)</figcaption></figure>
+<p>Behind those four pictures: a pilot name kept in <code>localStorage</code>, a "run ticket" signed by the server when you launch, one
+submission at your first game over, SQL that ranks each pilot's best run, a WebSocket that carries "pilots in flight" and other players' records,
+and a showcase page that reads the same boards.</p>
+
+<h2>Why a server at all?</h2>
+<p>GitHub Pages, where the game is hosted, serves <em>files</em>: HTML, JavaScript, images. It runs no code of its own and has nowhere to
+store anything a player sends. Each browser could keep its own scores (the game already keeps a personal best per level in
+<code>localStorage</code>), but a <em>shared</em> board needs one place that every browser talks to.</p>
+<p>That place is a small <a class="term" href="glossary.html#serverless">serverless</a> program on Cloudflare: a
+<b>Worker</b> (JavaScript that runs when a request arrives), a <b>D1</b> database (SQLite in the cloud) for the scores, and one
+<b>Durable Object</b> for the live part. It all lives in the repository's <code>leaderboard/</code> folder and fits in Cloudflare's free tier.</p>
+<figure class="diagram"><pre class="mermaid">
+flowchart LR
+  G["The game (browser)\nleaderboard-ui.js / leaderboard.js"] -- "POST /api/runs\nPOST /api/scores\nGET /api/boards" --> W["Worker\nleaderboard/src/worker.js"]
+  S["Showcase page\nsite/hall-of-fame.js"] -- "GET /api/boards" --> W
+  W --> D[("D1 database\nscores, rate")]
+  W --> L["Durable Object 'lobby'"]
+  G <-. "WebSocket /api/live" .-> L
+  S <-. "WebSocket (watch)" .-> L
+</pre><figcaption>Solid arrows are ordinary HTTP requests; dotted ones are long-lived WebSockets that the lobby pushes events down.</figcaption></figure>
+<aside class="callout key"><p><b>The client can't be trusted; the server can.</b> Anything that runs in the browser can be read and changed by
+the player (open DevTools and type <code>starfighter.score = 9e9</code>). So the browser never <em>decides</em> anything that matters for the
+board: it asks, and the server checks.</p></aside>
+
+<h2>Step 1: the pilot name</h2>
+<p>The name lives in the browser only. It is cleaned the same way on both sides (trimmed, inner spaces collapsed, 1–15 letters, digits,
+spaces, <code>.</code> <code>_</code> <code>-</code>):</p>
+{{code:src/leaderboard.js|symbol=cleanPilotName}}
+<p>The launch-screen field strips illegal characters as you type, saves on <kbd>Enter</kbd> or when it loses focus, and CLEAR empties it for the
+next player ({{ref:src/leaderboard-ui.js|symbol=_bindLaunchScreen}}). Typing in it doesn't fly the ship thanks to the typing guard in
+<a href="05-input-and-controls.html">Input &amp; Controls</a>. No name, no problem: you can still fly, and scores stay local.</p>
+
+<h2>Step 2: launching asks for a run ticket</h2>
+<p>When a mission starts, the game asks the server for a <em>run token</em> in the background ({{ref:src/leaderboard-ui.js|symbol=onRunStart}}):</p>
+{{code:leaderboard/src/worker.js|symbol=startRun}}
+<p>The token is the run's id, level and <b>the server's own clock</b> at the start, signed with a secret key that only the server knows
+(<a class="term" href="glossary.html#hmac">HMAC</a>):</p>
+{{code:leaderboard/src/worker.js|symbol=sign}}
+<ol class="annot">
+  <li>{{ln:leaderboard/src/worker.js|find=const body = b64url(new TextEncoder().encode(JSON.stringify(payload)));}} The payload, e.g. <code>{"r":"…uuid…","d":"ace","t":1798150055210}</code>, is encoded as URL-safe base64.</li>
+  <li>{{ln:leaderboard/src/worker.js|find=const sig = await crypto.subtle.sign('HMAC', await hmacKey(env), new TextEncoder().encode(body));}} The signature is a hash of that text mixed with <code>RUN_SECRET</code>. Change one character of the payload (say, the start time) and the signature no longer matches.</li>
+</ol>
+<aside class="callout analogy"><p>It works like a cloakroom ticket with a stamp only the cloakroom has. You can read the ticket, you can even
+photocopy it, but you can't make a new one with a different number, and each ticket can only be handed in once.</p></aside>
+
+<h2>Step 3: the first game over sends the run</h2>
+<p>Only a mission's <b>first</b> game over counts. Cadet and Pilot have unlimited continues, so if every continue could add to the board a
+patient player could grow a score forever. After a continue the game-over screen just reminds you which flight was recorded:</p>
+{{code:src/leaderboard-ui.js|symbol=onGameOver|max=34}}
+<p>On the server, {{ref:leaderboard/src/worker.js|symbol=submitScore}} works through a checklist before anything is stored:</p>
+<ol>
+  <li><b>Is the ticket genuine?</b> {{ref:leaderboard/src/worker.js|symbol=verify}} recomputes the signature and rejects anything tampered with.</li>
+  <li><b>Is the name allowed?</b> The same rules as the client, plus a small profanity list matched after folding look-alikes (<code>0</code>→o, <code>1</code>→i, <code>$</code>→s…).</li>
+  <li><b>Is the score plausible?</b> The server measures the run's length itself (now minus the ticket's start time) and checks it against the score, kills and wave:</li>
+</ol>
+{{code:leaderboard/src/worker.js|symbol=implausible}}
+<ol class="annot">
+  <li>{{ln:leaderboard/src/worker.js|find=if (wave > 1 + durationS / 5) return 'waves_too_fast';}} A wave takes at least the 4.4 s hyperspace jump plus some fighting, so reaching wave 40 in a minute is impossible.</li>
+  <li>{{ln:leaderboard/src/worker.js|find=if (kills > 12 + durationS * 2.5) return 'kills_too_fast';}} More than about 2.5 kills a second (plus a Jedi-blast allowance) doesn't happen.</li>
+  <li>{{ln:leaderboard/src/worker.js|find=const ceiling = mult * (kills * 2400 + bosses * 5000)}} The score ceiling is built from the game's own scoring rules (<a href="13-game-flow-and-levels.html">Game Flow</a>): the best possible kill at the top streak, gunboat bounties and per-wave bonuses, all times the level's multiplier. Generous on purpose: it must never reject a real run.</li>
+</ol>
+<ol start="4">
+  <li><b>Too many from one device?</b> {{ref:leaderboard/src/worker.js|symbol=allow}} counts actions per hour per device (a salted hash of the IP address, never the address itself).</li>
+  <li><b>Has this ticket been used?</b> The <code>run_id</code> column is <code>UNIQUE</code>, so a second submission with the same ticket fails at the database: the simplest one-time check there is.</li>
+</ol>
+<p>The server answers with the rank, record flags and the fresh top 25, and the game turns that into one of five messages, from "New ACE record"
+down to "your best stands at #12 of 40" ({{ref:src/leaderboard-ui.js|symbol=_resultMessage}}).</p>
+<aside class="callout bug"><p><b>Be honest about anti-cheat.</b> The game is open source, so a determined player can read exactly what the
+server accepts and send a carefully faked run that passes every check. A browser game can't prevent that; it can only make it awkward, keep
+casual cheating out, and make bad rows easy to remove. <code>leaderboard/README.md</code> has the one-line SQL that hides a row. Names aren't
+owned either: anyone can type "Leia".</p></aside>
+
+<h2>Step 4: ranking each pilot's best run (SQL)</h2>
+<p>Every accepted run is one row in the <code>scores</code> table ({{ref:leaderboard/schema.sql|find=CREATE TABLE IF NOT EXISTS scores (}}).
+A board shows each pilot once, with their <em>best</em> run. That's a job for a SQL
+<a class="term" href="glossary.html#window-function">window function</a>:</p>
+{{code:leaderboard/src/worker.js|symbol=boardFor}}
+<ol class="annot">
+  <li>{{ln:leaderboard/src/worker.js|find=ROW_NUMBER() OVER (PARTITION BY name_key ORDER BY score DESC, created_at ASC) AS rn}} For every pilot (<code>name_key</code> is the lower-cased name, so "Wedge" and "wedge" are one pilot), number their runs from best to worst. A tie goes to the earlier run.</li>
+  <li>{{ln:leaderboard/src/worker.js|find=) WHERE rn = 1 ORDER BY score DESC, at ASC LIMIT ?3}} Keep each pilot's run #1, sort the survivors and take the top N.</li>
+  <li>{{ln:leaderboard/src/worker.js|find=const [all, week, nAll, nWeek] = await env.DB.batch([q(0), q(weekStart), count(0), count(weekStart)]);}} The weekly board is the same query with a start time (Monday 00:00 UTC, {{ref:leaderboard/src/worker.js|symbol=startOfWeek}}). <code>batch</code> sends all four queries in one round trip to the database.</li>
+</ol>
+<p>Your rank is "how many <em>other</em> pilots have a best above mine, plus one": the <code>rankQuery</code> helper groups by pilot,
+takes each one's <code>MAX(score)</code> and counts those higher.</p>
+
+<h2>Step 5: fetching the boards without wasting requests</h2>
+<p>Players look at the boards often (every L press, every game over), but boards change rarely. Two layers of caching keep that cheap:</p>
+{{code:src/leaderboard.js|symbol=refresh}}
+<ol class="annot">
+  <li>{{ln:src/leaderboard.js|find=if (this.boards && Date.now() - this.fetchedAt < maxAgeMs) return Promise.resolve(this.boards);}} <b>In the game:</b> boards younger than a minute are reused as they are.</li>
+  <li>{{ln:src/leaderboard.js|find=if (this._inflight) return this._inflight;}} Holding L twice quickly doesn't send two requests: callers share the one already on its way.</li>
+</ol>
+<p><b>On the server:</b> {{ref:leaderboard/src/worker.js|symbol=getBoards}} keeps the answer in Cloudflare's edge cache for 15 seconds, so a
+crowd of players opening the board costs the database one query set every 15 s. After you submit, you don't wait for that cache: the submit
+response carries your level's fresh board, which the client folds straight in.</p>
+
+<h2>Step 6: live presence with WebSockets</h2>
+<p>"2 IN FLIGHT" and "REBEL PILOT LEIA TOOK #1 ON ACE" can't come from asking every few seconds; they arrive the moment they happen, over a
+<a class="term" href="glossary.html#websocket">WebSocket</a>: one connection that stays open so the server can <em>push</em>.</p>
+<p>All sockets meet in a single <a class="term" href="glossary.html#durable-object">Durable Object</a> called the lobby. A Durable Object is
+one instance with one address, so every game and every website visitor reaches the <em>same</em> lobby and it can count them:</p>
+{{code:leaderboard/src/worker.js|symbol=Lobby|max=40}}
+<ol class="annot">
+  <li>{{ln:leaderboard/src/worker.js|find=this.state.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'));}} Clients send "ping" every 45 s so networks don't drop the idle connection. Cloudflare answers "pong" itself, without waking the lobby up.</li>
+  <li>{{ln:leaderboard/src/worker.js|find=this.state.acceptWebSocket(pair[1], [role]);}} <b>Hibernation:</b> accepted this way, sockets stay open while the lobby sleeps, which is why thousands of quiet connections cost nothing. The tag (<code>pilot</code> or <code>watch</code>) separates games in a mission from menus and the website.</li>
+  <li>{{ln:leaderboard/src/worker.js|find=if ((await this.state.storage.getAlarm()) == null) await this.state.storage.setAlarm(Date.now() + 2000);}} When ten games open at once, the count is broadcast once, two seconds later, by an alarm, not ten times.</li>
+</ol>
+<p>The client side ({{ref:src/leaderboard.js|symbol=connectLive}}) reconnects with growing delays (3 s, 6 s, 12 s… up to a minute) if the
+connection drops. It switches its role to <code>pilot</code> at launch and back to <code>watch</code> on the menu.</p>
+<h3>Never interrupt a dogfight</h3>
+<p>Other pilots' records arrive whenever they happen, but they are only <em>shown</em> at calm moments: in hyperspace or with no hostiles left.
+A timer checks twice a second; there is no per-frame cost:</p>
+{{code:src/leaderboard-ui.js|symbol=_tick}}
+
+<h2>Step 7: rivalry, one comparison per score change</h2>
+<p>"PASSED REBEL PILOT PORKINS — NOW #5" needs to know when your score crosses someone else's, and the score changes many times a minute. The
+trick: at launch, sort the other pilots' bests from <em>lowest</em> to highest and keep a pointer to the next one to beat:</p>
+{{code:src/leaderboard-ui.js|symbol=onScore}}
+<p>Most calls stop at the first line: the score hasn't reached the next rival, which is one comparison. When it does, the pointer walks forward
+past everyone just overtaken, and your rank is simply "rivals still ahead + 1". Each callout is held until a short gap since the last one.</p>
+
+<h2>The board on L, and the Hall of Fame</h2>
+<p>{{ref:src/leaderboard-ui.js|symbol=_renderPanel}} builds the hold-L panel from the cache: all-time and this week side by side, your row
+highlighted, the #1 of the other levels in the footer, and, mid-mission, where the current flight would place. The showcase website reads the
+very same endpoint:</p>
+<figure class="shot"><img src="img/hall-of-fame.webp" alt="The showcase page's Hall of Fame: four cards for Cadet, Pilot, Ace and Jedi Master with each level's top pilots" loading="lazy" width="1280" height="720"><figcaption>The Hall of Fame on the showcase page (<code>site/hall-of-fame.js</code>), here pointed at the local test server.</figcaption></figure>
+<p>It loads only when you scroll near it (an <code>IntersectionObserver</code>), refreshes every minute while visible, and listens on the
+lobby as a <code>watch</code>er, so a new record reloads it at once ({{ref:site/hall-of-fame.js|symbol=setVisible}}).</p>
+
+<h2>Security and privacy in one table</h2>
+<table>
+  <thead><tr><th>Concern</th><th>What the service does</th></tr></thead>
+  <tbody>
+    <tr><td>Forged or replayed runs</td><td>HMAC-signed tickets; one score per ticket (<code>UNIQUE run_id</code>)</td></tr>
+    <tr><td>Impossible scores</td><td>Server-measured run time; score, kill and wave ceilings from the game's rules</td></tr>
+    <tr><td>Spam</td><td>Per-device hourly limits (120 runs, 40 scores); bad rows hidden with one SQL command</td></tr>
+    <tr><td>Other websites calling the API</td><td><a class="term" href="glossary.html#cors">CORS</a>: only the game's own site (and localhost) get the browser's permission</td></tr>
+    <tr><td>Players' privacy</td><td>Only the chosen pilot name is public; IP addresses are stored as salted hashes, used for rate limits only</td></tr>
+    <tr><td>The secret key</td><td>A Cloudflare secret (<code>wrangler secret put</code>), never in the repository; locally a git-ignored <code>.dev.vars</code></td></tr>
+  </tbody>
+</table>
+
+<h2>Try it: run the leaderboard on your machine</h2>
+<p>Wrangler (Cloudflare's tool) runs the Worker, D1 and the Durable Object locally, no account needed:</p>
+<pre class="code" data-lang="bash">cd leaderboard
+npm install
+echo "RUN_SECRET=$(node -e "console.log(require('crypto').randomBytes(32).toString('hex'))")" &gt; .dev.vars
+npm run db:init:local
+npm run dev                       # http://localhost:8787</pre>
+<p>Then open the game as <code>http://localhost:8123/play.html?lb=http://localhost:8787</code> (the <code>?lb=</code> switch is read by
+{{ref:src/leaderboard-config.js|symbol=leaderboardApi}}; <code>?lb=off</code> turns the boards off, which the footage capture uses). Open the
+game in two browser windows with different pilot names, set a record in one, and watch the callout arrive in the other at its next calm moment.</p>
+<aside class="callout try"><p>Watch the checks work: in the console of a mission, run <code>starfighter._awardScore(5e6)</code> and then die.
+The game-over screen reports that the leaderboard didn't accept the flight; the server's answer was <code>implausible / score_too_high</code>.</p></aside>
+
+<h2>Pitfalls and weak spots</h2>
+<ul>
+  <li><b>Names aren't accounts.</b> Two people can both be "Luke", and the board merges them. Real accounts need sign-in, which is a big step up in complexity and privacy responsibility.</li>
+  <li><b>An offline submission can expire.</b> A run that couldn't be sent waits in <code>localStorage</code> and is retried later (<code>flushPending</code>), but the server rejects tickets older than six hours of run time, so a laptop left closed for a day loses it.</li>
+  <li><b>Rank queries scan a level's rows.</b> Fine for thousands of runs; at hundreds of thousands you would keep a separate "best per pilot" table updated on insert.</li>
+  <li><b>One lobby for the world.</b> A single Durable Object comfortably handles thousands of sockets; a hit game would shard by level or region.</li>
+  <li><b>Boards are up to 15 s stale</b> because of the edge cache (except your own result, which arrives fresh).</li>
+</ul>
+
+<h2>Recap</h2>
+<ul>
+  <li>GitHub Pages can't run code or store data, so the shared boards live in a Cloudflare Worker with a D1 database and one Durable Object.</li>
+  <li>Launch asks for an HMAC-signed run ticket carrying the server's start time; the first game over submits it once.</li>
+  <li>The server checks the ticket, the name, the plausibility of the score against the run time, and per-device limits, then ranks with a window function.</li>
+  <li>Boards are cached in the game (1 min, shared requests) and at the edge (15 s); your own result comes back fresh with the submission.</li>
+  <li>A hibernating WebSocket lobby pushes the pilot count and new records; the game shows records only at calm moments, and tracks rivals with a sorted list and a pointer.</li>
+  <li>Anti-cheat in an open-source browser game can only be best effort; the service is built to make cheating awkward and cleanup easy.</li>
+</ul>
+
+<h2>Where to look next</h2>
+<ul>
+  <li><code>leaderboard/README.md</code>: endpoints, deployment and moderation commands.</li>
+  <li><a href="13-game-flow-and-levels.html">Game Flow &amp; Levels</a> for the scoring rules the ceiling is built from, and the game-over screen.</li>
+  <li><a href="05-input-and-controls.html">Input &amp; Controls</a> for the typing guard and the hold-L key.</li>
+</ul>

@@ -256,6 +256,8 @@ so you can <em>see</em> what happened:</p>
 <p>Three jobs: stop anything still "live" (warp tunnel, beams, muzzle glow, engine sound), save the high score, then fill in and show the
 overlay, including the continue button and the note under the stats ({{ref:src/game.js|symbol=_renderContinueState}}), which depend on the
 difficulty level. The overlay itself is plain HTML in <code>play.html</code>; showing or hiding it is one class toggle:</p>
+<figure class="shot"><img src="img/gameover-record.webp" alt="The game-over screen: Congratulations, Rebel Pilot Wedge! New ACE record, the stats and the ACE top 5" loading="lazy" width="1280" height="720"><figcaption>Today's game-over screen also reports the <b>leaderboard</b> result for a mission's first game over, with the top 5 underneath (<a href="16-leaderboards.html">Leaderboards &amp; the Server</a>; this one was taken against a local test server).</figcaption></figure>
+
 {{code:src/game.js|symbol=_toggleOverlay}}
 <p>The <code>.hidden</code> class is <code>display: none !important</code> in <code>styles.css</code>. Using a CSS class instead of
 setting <code>style.display</code> keeps the "how it looks" decision in the stylesheet, and the <code>!important</code> wins over any
@@ -297,6 +299,8 @@ for each one. The kill streak is reset too. Then comes the clever part, how it a
 <h2>Difficulty levels</h2>
 <p>The launch screen offers four levels: CADET, PILOT, ACE and JEDI MASTER. A level is nothing but a plain object of numbers in
 <code>src/difficulty.js</code>; nothing in the game asks "which level is this?", it just reads the numbers:</p>
+<figure class="shot small"><img src="img/difficulty-select.webp" alt="The four difficulty buttons: Cadet, Pilot (selected), Ace and Jedi Master with their score multipliers" loading="lazy" width="784" height="72"><figcaption>The selector on the launch screen, rendered by <code>main.js</code> from the <code>DIFFICULTIES</code> table.</figcaption></figure>
+
 {{code:src/difficulty.js|find=  pilot: {|after=27|title=PILOT, the original balance (the other three levels have the same fields)}}
 <table>
   <thead><tr><th>Field</th><th>CADET</th><th>PILOT</th><th>ACE</th><th>JEDI MASTER</th></tr></thead>
@@ -521,9 +525,9 @@ to 1 over <code>warpDuration</code> = 4.4 s:</p>
     <tr><td>0.14 – 0.30</td><td>Starlines stretch, tunnel fades in</td></tr>
     <tr><td>0.30 – 0.74</td><td>Deep hyperspace: full tunnel</td></tr>
     <tr><td><b>0.5</b></td><td><b><code>_relocateSector()</code></b>: hidden by the tunnel, the ship is moved, the sector swapped</td></tr>
-    <tr><td>0.70</td><td>Loading hold, if needed</td></tr>
+    <tr><td>0.70</td><td>Hold point: waits here if the next backdrop is still loading, and for one extra second if the player opened the galaxy map</td></tr>
     <tr><td>0.74 – 1.0</td><td>Tunnel collapses, new world expands into view</td></tr>
-    <tr><td><b>0.86</b></td><td>Exit flash and <b><code>_spawnWave(this.wave + 1)</code></b>: enemies start at 35% scale and grow</td></tr>
+    <tr><td><b>0.86</b></td><td>Exit flash and <b><code>_spawnWave(this.wave + 1)</code></b>: enemies start at 35% scale and grow; the galaxy map hides</td></tr>
     <tr><td>1.0</td><td><code>isWarping = false</code>, back to normal play</td></tr>
   </tbody>
 </table>
@@ -537,6 +541,36 @@ to tune as a timeline than as a chain of timers. Every effect asks "where are we
 in one function. It also makes the warp <em>scrubbable</em>: the World Simulator literally has a slider that sets <code>progress</code>
 (see <a href="15-world-simulator.html">World Simulator</a>). The cost is a very long function (<code>_updateHyperspace</code> is about
 200 lines) mixing camera, audio, VFX and gameplay.</p></aside>
+
+<h3>The galaxy map during a jump</h3>
+<p>While the ship is in hyperspace, the tactical scanner turns into a small galaxy map: every sector is a dot, the one you are leaving is
+green, the destination red and pulsing, with a flashing line between them, and the sectors you visited earlier this run are cyan, joined by
+a dotted trail. Holding <kbd>SPACE</kbd> grows it into a large hologram with every sector named ({{ref:src/galaxy-map.js|symbol=GalaxyMap}}).</p>
+<figure class="shot pair"><img src="img/galaxy-scanner.webp" alt="Hyperspace with the scanner turned into a small round galaxy map and MON CALA to KESSEL underneath" loading="lazy" width="1280" height="720"><img src="img/galaxy-hologram.webp" alt="The galaxy hologram over the dimmed HUD: every sector named, FROM MON CALA REEF ORBIT to KESSEL MAELSTROM" loading="lazy" width="1280" height="720"><figcaption><b>Left:</b> every jump, the scanner becomes the map (here Mon Cala → Kessel). <b>Right:</b> holding <kbd>SPACE</kbd> grows it into the hologram; the flashing line runs from the green dot you left to the red one you are heading for.</figcaption></figure>
+
+<p>The map never guesses the jump. The environment always draws the <em>next</em> sector one jump ahead, so its backdrop can preload; the
+game reads both ends while the ship aligns, and checks again when the sector really changes:</p>
+{{code:src/game.js|find=// Galaxy map: the real jump, from the sector being left to the one the environment has already queued.|after=8}}
+<ol class="annot">
+  <li>{{ln:src/game.js|find=this._warpRoute = { from: themes[this.env.getCurrentThemeIndex()].id, to: themes[this.env.getQueuedThemeIndex()].id };}} <b>From and to</b>:
+    the sector on screen and the one queued behind it (<code>getQueuedThemeIndex</code> was added to the environment for this).</li>
+  <li>{{ln:src/game.js|find=this._buildWarpMap();|nth=1}} <b>Built early, shown at ignition.</b> The dots and labels are built during the alignment turn and only faded in
+    at ignition, so the jump's busiest moment has nothing extra to do.</li>
+  <li>{{ln:src/game.js|find=const arrivedId = this.env.getCurrentTheme().id;}} <b>Trust, but verify</b>: at the sector swap the game compares where it arrived with
+    the map's destination (and would redraw the map if they ever differed), then records the visit in <code>visitedSectors</code>, which
+    drives the cyan dots and the "SECTORS CHARTED" count.</li>
+</ol>
+{{code:src/game.js|symbol=_extendWarpForMap}}
+<p>The first time the hologram opens in a jump, the jump gets one extra second at the 0.70 hold point, the same place the loading hold
+uses, so the tunnel simply cruises a moment longer. The jump sound has to stretch with it: it is scheduled in one go when the jump
+ignites, so {{ref:src/audio.js|symbol=extendHyperspaceJump}} cancels its remaining automation and re-schedules the wind-down one second
+later, starting from the exact value each parameter has at that instant (so there is no click). A <kbd>SPACE</kbd> already held from
+firing when the jump starts sends no new <code>keydown</code>, so it doesn't open the map by accident.</p>
+<aside class="callout warn"><p><b>What the first version cost, and why.</b> Built and shown at ignition, the map dropped 2–3 frames on
+every jump, and the very first jump of a session froze for 100–500 ms while the browser decoded, laid out and uploaded the galaxy picture.
+Forcing the views onto their own compositor layers (<code>will-change</code>) made it worse. What worked: the pictures stay in the page
+permanently, the per-jump dots are built before ignition, and both views are painted once, invisibly, under the menu
+(<code>GalaxyMap.prewarm</code>, alongside the HUD's own warm-up). Measured afterwards: no long frames in any jump.</p></aside>
 
 <h2>The Jedi Blast Wave</h2>
 <figure class="diagram"><img src="../assets/jedi_blast.gif" alt="The Jedi blast wave sweeping across the sky" loading="lazy" style="width:100%;border-radius:8px"><figcaption>A Jedi Blast clearing a wave.</figcaption></figure>
@@ -612,6 +646,8 @@ That's why the multipliers are a score system and not a difficulty setting.</p><
 <h2>Objective waves</h2>
 <p>Some waves are missions rather than plain fights ({{ref:src/game.js|symbol=_objectiveForWave}}). Their state lives in
 <code>this.objective</code>, and the Rebel ships to protect in <code>this.friendlies</code>:</p>
+<figure class="shot"><img src="img/objective-defend.webp" alt="Defending the Rebel cruiser: the big faceted cruiser beside the X-Wing, with BOMBERS INBOUND callouts" loading="lazy" width="1280" height="720"><figcaption>A <b>defend</b> wave: the HUD objective line shows the cruiser's hull and the bombers left, and a callout warns that four bombers are inbound. The cruiser is a "friendly": it gets green brackets and radar marks.</figcaption></figure>
+
 <table>
   <thead><tr><th>Objective</th><th>Waves</th><th>Success</th><th>Failure</th></tr></thead>
   <tbody>

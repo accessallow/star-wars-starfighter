@@ -40,6 +40,8 @@ flowchart LR
 
 <h2>Sector themes: the world as data</h2>
 <p>Each sector is a plain object in the <code>SECTOR_THEMES</code> array. A space sector needs only a few fields:</p>
+<figure class="shot"><img src="img/sector-gallery.webp" alt="Six sectors: Hoth, Mustafar, Scarif, Kuat, Exegol and a red volcanic sky" loading="lazy" width="1260" height="472"><figcaption>Six of the 18 sectors. Each one is a single entry in <code>SECTOR_THEMES</code> (a painting, colours, lights, fog, asteroid tint); the game code is identical in all of them.</figcaption></figure>
+
 {{code:src/environment.js|find=id: 'kessel_maelstrom',|before=1|after=11|title=A space sector}}
 <p>An atmospheric sector adds a whole sky palette:</p>
 {{code:src/environment.js|find=id: 'hoth_aurora_twilight_sky',|before=1|after=23|hl=atmosphere: true;auroraStrength: 0.36|title=An atmospheric sector (Hoth) with aurora}}

@@ -114,7 +114,7 @@ targetPitchRate += pad.pitch * 1.35;
 this.padFire = pad.fire;
 if (pad.torpedo) this.fireTorpedo();
 // ...and in the boost line:
-const isBoosting = (this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || pad.boost) &amp;&amp; this.boostEnergy &gt; 4;
+const isBoosting = overridden ? mv.boosting : (this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || pad.boost) &amp;&amp; this.boostEnergy &gt; 4;
 
 // _updatePlayerBeams
 const wantsFire = this.mouseDownLeft || this.keys.has('Space') || this.padFire;</pre>

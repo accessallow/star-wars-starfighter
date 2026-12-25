@@ -56,6 +56,8 @@ player and targeting updates, and right before lasers, torpedoes and missiles mo
 <h2>The enemy catalogue: ENEMY_SPECS</h2>
 <p>All four TIE types are described by one data table at the top of the file. This is a classic, very good game-dev habit:
 <b>keep tuning numbers in data, not scattered through logic.</b></p>
+<figure class="shot"><img src="img/model-lineup.webp" alt="The X-Wing and five Imperial ships rendered on a dark background: TIE fighter, interceptor, bomber, Vader and an elite TIE" loading="lazy" width="1260" height="600"><figcaption>The cast, straight from <code>src/models.js</code>: your X-Wing and the TIE variants that <code>ENEMY_SPECS</code> describes. The elite TIE (bottom right) is a normal fighter with red-trimmed materials, more hull and better aim.</figcaption></figure>
+
 {{code:src/game.js|symbol=ENEMY_SPECS|title=Four TIE variants as plain data}}
 <table>
   <thead><tr><th>Field</th><th>Meaning</th><th>Unit</th></tr></thead>
@@ -229,7 +231,7 @@ it would be time to move each mode's logic into its own function.</p></aside>
 decides from which wave it starts (<code>dodgeFromWave</code>) and how fast the pilots react (<code>lockReaction</code>).</p>
 {{code:src/game.js|find=// 1. Torpedo & sustained target-lock evasion|after=30|hl=const canDodge;) + dt;;e.focusTime > this.diff.lockReaction;e.evadeDir.crossVectors(refDir, this._up);}}
 <ol class="annot">
-  <li>{{ln:src/game.js|find=for (const tp of this.torpedoesList) {}} <b>Torpedo radar.</b> Scan your torpedoes in flight. A torpedo counts as a
+  <li>{{ln:src/game.js|find=for (let tpIdx = 0; tpIdx < this.torpedoesList.length; tpIdx++) {}} <b>Torpedo radar.</b> Scan your torpedoes in flight. A torpedo counts as a
     threat if it is within 95 units and either homing on <em>this</em> TIE or already within 85 units. (The nested double check is a little
     awkward: a torpedo homing on this ship counts from 95 units, any other torpedo from 85.)</li>
   <li>{{ln:src/game.js|find=if (this.lockedTarget === e && this.lockProgress >= 0.85) {}} <b>"I'm being targeted" meter.</b>
@@ -290,6 +292,8 @@ The effect is subtle because the vector is normalised afterwards, but it is a fr
 <p>Everything so far is one pilot reacting on its own. Real wingmen coordinate, and that is what
 {{ref:src/game.js|symbol=_updateSquadTactics}} adds: every <code>tacticInterval</code> seconds (CADET 16, PILOT 12, ACE 9, JEDI MASTER 7,
 with some randomness) it picks <em>one</em> manoeuvre, assigns it to the ships best placed to fly it, and announces it with a HUD callout.</p>
+<figure class="shot"><img src="img/squadron-pincer.webp" alt="Four TIE fighters splitting around the X-Wing over Scarif, with a PINCER ATTACK callout" loading="lazy" width="1280" height="720"><figcaption>Caught in a real fight: the coordinator has just assigned a <b>pincer</b> ("TWO BOGEYS SPLITTING"). The two bracketed TIEs on each side are flying to points either side of you, so you can't keep both in your sights.</figcaption></figure>
+
 {{code:src/game.js|symbol=_updateSquadTactics|hl=const ahead = (e) =>;options.push('pincer');;options.push('tail');;options.push('bombing');;options.push('headon');;this.hud.showCallout}}
 <table>
   <thead><tr><th>Tactic</th><th>Who</th><th>What happens</th></tr></thead>
@@ -328,14 +332,25 @@ Multiplying the chance by <code>dt</code> keeps it frame-rate independent: at 60
 <p>Every 5th wave adds a bigger ship: an Imperial gunboat with four turrets. It is not one enemy but five entries in
 <code>this.enemies</code>: the hull (<code>kind: 'gunboat'</code>) and four turrets (<code>kind: 'turret'</code>). They skip the TIE
 logic entirely (<code>if (e.kind === 'gunboat') { …; continue; }</code>) and use {{ref:src/game.js|symbol=_updateGunboat}} and
-{{ref:src/game.js|symbol=_updateTurret}}. The hull circles you slowly, launches a TIE fighter from its hangar now and then, and pushes
-your X-Wing aside if you fly into it. After the hull moves, {{ref:src/game.js|symbol=_placeTurrets}} copies each turret's mount point
+{{ref:src/game.js|symbol=_updateTurret}}. The hull circles you slowly, launches a TIE fighter from its hangar now and then, and
+bounces your X-Wing off if you fly into it ({{ref:src/game.js|symbol=_gunboatContact}}, below). After the hull moves, {{ref:src/game.js|symbol=_placeTurrets}} copies each turret's mount point
 through the hull's world matrix, so turrets are ordinary enemies at ordinary world positions: targeting, radar, lasers and torpedoes
 all work on them without a single special case.</p>
+<figure class="shot"><img src="img/capital-ships.webp" alt="Three big ships: the Imperial gunboat with four turrets, the Rebel transport and the Rebel cruiser" loading="lazy" width="1260" height="300"><figcaption>The big ships: the <b>gunboat</b> boss with its four turret domes (each one a separate enemy), and the two Rebel ships you protect in objective waves.</figcaption></figure>
+
 <p>The hull is <code>shielded</code> until all four turrets are destroyed. That rule lives in one place,
 {{ref:src/game.js|symbol=_damageEnemy}}, which every weapon now calls (lasers, beam, torpedoes, ramming); see
 <a href="07-weapons-and-collisions.html">Weapons &amp; Collisions</a>. Auto-targeting also ranks a shielded hull lower, so it picks the
 turrets first.</p>
+<p>Flying into the hull is handled by {{ref:src/game.js|symbol=_gunboatContact}}. The hull is long and slim, so instead of a sphere it
+tests a <em>capsule</em>: the X-Wing's position is turned into the gunboat's own frame, clamped onto a line along the keel, and the
+distance to that line is compared with the hull's half-width. On contact the X-Wing is pushed back out, the part of its heading that
+points into the hull is removed (so you glance along the plating), and damage is dealt at most once a second
+(<code>boat.ramCooldown</code>).</p>
+<aside class="callout bug"><p><b>An earlier version killed you on contact.</b> It used the hull's 13 m weapon-hit sphere and pushed the
+X-Wing only 1.5 m outside it. Flying at the boss (which you must do to shoot it) re-entered the sphere two or three frames later, every
+time, for 30 damage each: about a second of contact emptied a full shield and hull. It is the same "per frame, not per collision" trap
+as TIE ramming below, and the fix is the one suggested there: push the ships apart and add a cooldown.</p></aside>
 
 <h3>Avoidance and separation</h3>
 {{code:src/game.js|find=// 4. Obstacle (asteroid) & Wingman separation steering|after=36|hl=const weight = ((safeR - ad) / safeR) * 2.2;;const weight = ((sepR - sd) / sepR)}}
@@ -626,7 +641,7 @@ missile pair at the end of its dive.</p>
 
 <h2>Aiming: lead, spread and fairness</h2>
 <p>Deciding <em>to</em> shoot is the AI's job; deciding <em>where</em> to shoot happens in {{ref:src/game.js|symbol=_fireEnemyLaser}}.</p>
-{{code:src/game.js|symbol=_fireEnemyLaser|hl=const leadScale;const spread =;if (!onScreen && Math.random() < 0.5) return;;vel: dir.clone().multiplyScalar(lSpeed),;harmless: !onScreen,}}
+{{code:src/game.js|symbol=_fireEnemyLaser|hl=const leadScale;const spread =;if (!onScreen && Math.random() < 0.5) return;;const nearMiss = !onScreen;l.vel.copy(dir).multiplyScalar(lSpeed);;l.harmless = nearMiss;}}
 <ol class="annot">
   <li>{{ln:src/game.js|find=if (this.jediInvulnerable) return; // the Jedi wave owns the sky}} After a Jedi blast, nobody fires until the next wave.</li>
   <li>{{ln:src/game.js|find=const onScreen = this._isOnScreen(enemy.mesh.position);}} <b>The fairness rule.</b>
@@ -644,9 +659,11 @@ missile pair at the end of its dive.</p>
   <li>{{ln:src/game.js|find=// Aim 9-16 units wide of the ship (its hit radius is 3.6)}} Off-screen shots are pushed 9–16 units off target and flagged
     <code>harmless</code>, so even if they pass through you, <code>_updateLasers</code> will not count them. You see and hear fire whizzing past
     from behind, but every hit came from a ship you could see.</li>
-  <li>{{ln:src/game.js|find=vel: dir.clone().multiplyScalar(lSpeed),|nth=2}} The bolt gets its <em>own</em> velocity vector. That innocent
-    <code>.clone()</code> is the fix for the biggest bug this game ever had.</li>
-  <li>{{ln:src/game.js|find=damage: enemy.damage * this.diff.enemyLaserDamage,|nth=2}} Damage is scaled by the level's balance knob
+  <li>{{ln:src/game.js|find=const nearMiss = !onScreen}} <b>Your evasive manoeuvres</b> use the same trick: while you roll, break or weave,
+    <code>evadeChance</code> (up to 80% for a roll on PILOT) of on-screen bolts are turned into near misses too.</li>
+  <li>{{ln:src/game.js|find=l.vel.copy(dir).multiplyScalar(lSpeed);|nth=2}} The bolt's <em>own</em> velocity vector receives a copy of the direction.
+    Storing the shared scratch vector itself was the biggest bug this game ever had (see <a href="01-web-and-js-foundations.html">Web &amp; JS foundations</a>).</li>
+  <li>{{ln:src/game.js|find=l.damage = enemy.damage * this.diff.enemyLaserDamage;|nth=2}} Damage is scaled by the level's balance knob
     (CADET 0.45, PILOT 0.6, ACE 0.78, JEDI MASTER 0.95).</li>
 </ol>
 <aside class="callout why"><p><b>Why the on-screen rule?</b> Being shot to death by something you never saw feels unfair, even if it is

@@ -34,6 +34,8 @@ minutes: 50
 
 <h2>Measure before optimising</h2>
 <p>Guessing about performance is usually wrong. The game includes its own measuring tool: add <code>?perf</code> to the URL, or press the <kbd>`</kbd> (backquote) key at any time.</p>
+<figure class="shot"><img src="img/perf-overlay.webp" alt="The performance overlay in a fight" loading="lazy" width="1280" height="720"><figcaption>The in-game overlay (<kbd>`</kbd>) is the first measuring tool: frame time and draw calls tell you which side, CPU or GPU, to look at first.</figcaption></figure>
+
 {{code:src/game.js|symbol=_updatePerfOverlay|hl=const info = this.renderer.info;info.render.triangles}}
 <ol class="annot">
   <li>{{ln:src/game.js|find=if (this._perfAccum < 250) return;}} <b>Averaged over 250 ms</b>: a number that updated every frame would flicker unreadably.</li>
@@ -242,10 +244,28 @@ renderer.setAnimationLoop((now) => {
 <h3>Scratch vectors, and the bug they caused</h3>
 <p>For temporary math, the game allocates a set of <a class="term" href="glossary.html#scratch-vector">scratch vectors</a> once (<code>_tmpVec</code>, <code>_tmpVec2</code>, … {{ref:src/game.js|find=this._tmpVec = new THREE.Vector3();}}) and reuses them every frame. That creates no garbage, but it has a sharp edge: a scratch vector is shared, so anything that <em>keeps</em> a reference to it will see its value change later.</p>
 <p>That is exactly what happened in the original enemy-laser code. It computed the firing direction in <code>this._tmpVec</code> and stored <em>that same vector object</em> as every new bolt's velocity. The next time anything used <code>_tmpVec</code> (later that frame, for an unrelated calculation), every bolt in flight changed direction. Bolts veered randomly, which looked like bad aim. The fixed code:</p>
-{{code:src/game.js|find=const dir = leadPos.sub(startPos).normalize();|after=12|hl=vel: dir.clone().multiplyScalar(lSpeed),}}
-<p><code>leadPos</code> <em>is</em> <code>this._tmpVec</code> (see {{ref:src/game.js|find=const leadPos = this._tmpVec}}), so <code>dir</code> is the scratch vector too. <code>dir.clone()</code> gives each bolt its own vector. The fix had a gameplay side effect worth knowing: with bolts finally flying straight, enemies became much deadlier, so balance knobs <code>ENEMY_AIM_SPREAD_SCALE</code> and <code>ENEMY_LASER_DAMAGE_SCALE</code> were added (see <a href="06-enemies-and-ai.html">Enemies &amp; AI</a>).</p>
+{{code:src/game.js|find=const dir = leadPos.sub(startPos).normalize();|after=13|hl=l.vel.copy(dir).multiplyScalar(lSpeed);}}
+<p><code>leadPos</code> <em>is</em> <code>this._tmpVec</code> (see {{ref:src/game.js|find=const leadPos = this._tmpVec}}), so <code>dir</code> is the scratch vector too. The first fix was <code>dir.clone()</code>, a new vector per bolt; today each recycled bolt owns its vectors for life and
+<code>copy</code> fills them. The fix had a gameplay side effect worth knowing: with bolts finally flying straight, enemies became much deadlier, so balance knobs <code>ENEMY_AIM_SPREAD_SCALE</code> and <code>ENEMY_LASER_DAMAGE_SCALE</code> were added (see <a href="06-enemies-and-ai.html">Enemies &amp; AI</a>).</p>
 <aside class="callout warn"><p><strong>Rule for scratch objects:</strong> use them only for values you finish with before calling anything else, and never store them. Look at <code>_updateTorpedoes</code>: <code>prevPos</code> is <code>this._tmpVec</code>, and further down the asteroid branch reuses <code>this._tmpVec</code> as <code>torpDir</code> ({{ref:src/game.js|find=const torpDir = this._tmpVec.copy(t.vel).normalize();}}). It's safe only because the code <code>break</code>s right after and <code>prevPos</code> is re-copied at the start of the next iteration. One innocent edit (using <code>prevPos</code> after that point) would reintroduce the same class of bug. Separate, well-named scratch vectors per function are safer.</p></aside>
-<aside class="callout note"><p>Some allocation remains: each enemy bolt still creates a <code>Vector3</code> and a <code>Quaternion</code> (<code>startPos</code>, <code>quat</code>), and removed bolts use <code>splice</code>. A few objects per shot is fine; it's per-frame, per-entity allocation that hurts. The exercises page has a challenge to pool them anyway.</p></aside>
+<aside class="callout note"><p>Enemy bolts are pooled now as well: {{ref:src/game.js|symbol=_newLaser}} pops a finished bolt record off
+<code>_laserFree</code> (or makes one the first time), and every removal pushes it back, so steady firing allocates nothing. The muzzle position is worked
+out in one more scratch vector, <code>_laserStart</code>, and copied in.</p></aside>
+
+<h3>How much garbage is too much?</h3>
+<p>After the evasive manoeuvres went in, a sampling heap profile (Chrome's <code>HeapProfiler</code>, through the test harness) of a JEDI MASTER boss wave
+showed about 4 MB of short-lived allocations per second. Two sources were in the game's code:</p>
+<ul>
+  <li><b><code>for…of</code> loops in very large functions.</b> Iterating the 40 asteroids once per enemy, per bolt and per missile with <code>for (const ast of …)</code>
+    allocated iterator results. V8 normally optimises these away, but <code>_updateEnemies</code> is hundreds of lines long and doesn't always get that treatment. The
+    hot loops became indexed loops ({{ref:src/game.js|find=for (let astIdx = 0; astIdx < this.env.asteroids.length; astIdx++) {|nth=1}}).</li>
+  <li><b>Strings built every frame to compare against a cache</b> (bracket labels, chip keys): now numbers are compared first and a string is built only on a change.</li>
+</ul>
+<p>Then the decision to <em>stop</em>: a trace of the same fight showed ten minor garbage collections in ten seconds, 0.75 ms per second in total, the longest
+1.06 ms, and no full collections. That is under 0.1% of the frame time, with plenty of headroom in a 16.7 ms frame. Most of what remains is V8 storing
+intermediate numbers, which only a rewrite of the giant update functions would remove. Not worth it.</p>
+<aside class="callout key"><p>A garbage problem is measured in <em>pause time</em>, not in megabytes allocated. Short-lived objects are cheap to collect; what hurts is
+collections long enough to miss a frame. Check pause times (a performance trace) before you start pooling everything.</p></aside>
 
 <h2>GPU memory: textures</h2>
 <p>A JPEG is compressed on disk, but on the GPU a texture is stored uncompressed: width × height × 4 bytes, plus about a third more for mipmaps. The 18 painted sector backdrops were all kept on the GPU at once (about 97 MB). Now only the active one and the next queued one stay resident:</p>

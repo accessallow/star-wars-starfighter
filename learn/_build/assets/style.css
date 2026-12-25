@@ -123,6 +123,17 @@ a.ref code { color: var(--accent-2); }
 .diagram { margin: 18px 0 24px; padding: 14px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); box-shadow: var(--shadow); overflow-x: auto; }
 .diagram figcaption, .diagram .cap { font-size: 14px; color: var(--muted); margin-top: 8px; text-align: center; }
 pre.mermaid { background: transparent; border: 0; margin: 0; text-align: center; font-family: var(--font); }
+/* game screenshots: <figure class="shot"><img src="img/x.webp" alt="..."><figcaption>...</figcaption></figure>; .pair = two side by side */
+.shot { margin: 18px 0 24px; }
+.shot img { display: block; width: 100%; height: auto; border-radius: 10px; border: 1px solid var(--border); box-shadow: var(--shadow); background: #02050b; }
+.shot figcaption { font-size: 14px; color: var(--muted); margin-top: 8px; line-height: 1.5; }
+.shot figcaption b { color: var(--text); }
+.shot.small { max-width: 560px; margin-inline: auto; }
+.shot.small img { width: auto; max-width: 100%; margin-inline: auto; } /* crops: natural size, never stretched */
+.shot.small figcaption { text-align: center; }
+.shot.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; align-items: start; }
+.shot.pair > figcaption { grid-column: 1 / -1; margin-top: 0; }
+@media (max-width: 720px) { .shot.pair { grid-template-columns: 1fr; } }
 pre.mermaid:not([data-processed]) { color: var(--muted); font: 13px var(--mono); white-space: pre; text-align: left; }
 .viz { margin: 18px 0 24px; padding: 16px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); box-shadow: var(--shadow); }
 .viz canvas { width: 100%; display: block; border-radius: 8px; background: var(--code-bg); }
