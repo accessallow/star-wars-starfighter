@@ -55,6 +55,14 @@ export class HudManager {
 
     this.targetIndicatorsEl = document.getElementById('target-indicators');
     this.screenFxEl = document.getElementById('screen-fx');
+    // One pre-painted layer per vignette; the state classes on #screen-fx only fade them (see styles.css)
+    if (this.screenFxEl && !this.screenFxEl.firstElementChild) {
+      for (const k of ['shield', 'hull', 'boost', 'warp', 'jedi', 'flash']) {
+        const layer = document.createElement('div');
+        layer.className = `sfx sfx-${k}`;
+        this.screenFxEl.appendChild(layer);
+      }
+    }
 
     this.radarCanvas = document.getElementById('radar-canvas');
     this.radarCtx = this.radarCanvas.getContext('2d');
@@ -97,6 +105,8 @@ export class HudManager {
     this._hudCache = {};
     this._leadPipEl = null;
     this._bracketPool = [];
+    this._metaAt = 0;
+    this._readoutAt = 0;
     this._arrowPool = [];
   }
 
@@ -218,14 +228,6 @@ export class HudManager {
     }
   }
 
-  _setWidthCached(key, el, pctNum) {
-    const rounded = Math.round(pctNum * 10) / 10;
-    if (el && this._hudCache[key] !== rounded) {
-      this._hudCache[key] = rounded;
-      el.style.width = `${rounded}%`;
-    }
-  }
-
   update(dt, state) {
     if (this._calloutTimer > 0) {
       this._calloutTimer -= dt;
@@ -293,7 +295,7 @@ export class HudManager {
         }
         const maxBoost = Math.max(5.0, state.laserBoostMax || 5.0);
         const pct = Math.max(0, Math.min(100, (state.laserBoostTimer / maxBoost) * 100));
-        this._setWidthCached('batFill', this.laserBatteryFill, pct);
+        this._setFillCached('batFill', this.laserBatteryFill, pct);
       } else if (this._hudCache.batVis !== false) {
         this._hudCache.batVis = false;
         this.laserBatteryWrap.classList.add('hidden');
@@ -533,6 +535,9 @@ export class HudManager {
 
     let bUsed = 0;
     let aUsed = 0;
+    const now = performance.now();
+    const metaTick = now - this._metaAt >= 100;
+    if (metaTick) this._metaAt = now;
 
     // Friendly ships (objective waves) get green brackets and arrows, drawn through the same pools
     // (Per-frame work here only touches the DOM for values that changed: positions are compared at the
@@ -587,9 +592,11 @@ export class HudManager {
         const hpPct = Math.round(Math.max(0, (enemy.hp / enemy.maxHp) * 100));
         if (item.prevHp !== hpPct) {
           item.prevHp = hpPct;
-          item.hpFill.style.width = `${hpPct}%`;
+          item.hpFill.style.transform = `scaleX(${hpPct / 100})`;
         }
-        if (item.prevDist !== dist || item.prevLabel !== enemy.label) {
+        // The range readout changes by a metre or more on nearly every frame for every bracket; rewriting
+        // ~18 labels each frame meant text layout and a repaint of every bracket, every frame. 10 Hz reads the same.
+        if (item.prevLabel !== enemy.label || (metaTick && item.prevDist !== dist)) {
           item.prevDist = dist;
           item.prevLabel = enemy.label;
           item.meta.textContent = `${enemy.label} • ${dist}M`;
@@ -799,6 +806,11 @@ export class HudManager {
     const headingCont = (-yawRad * 180) / Math.PI;
     const headingDeg = ((headingCont % 360) + 360) % 360;
     const layoutKey = `${w}x${h}@${dpr}`;
+    // The live numbers change on every frame in flight; each change re-lays-out and re-rasterises its readout
+    // box. At 20 Hz they still read as live.
+    const now = performance.now();
+    const readoutTick = now - this._readoutAt >= 50;
+    if (readoutTick) this._readoutAt = now;
 
     for (const strip of this._coordStrips) {
       const side = strip.side;
@@ -814,6 +826,8 @@ export class HudManager {
         strip.ruler.style.transform = g.vertical ? `translate3d(0,${g.rulerShift + off}px,0)` : `translate3d(${g.rulerShift - off}px,0,0)`;
       }
 
+      if (!readoutTick && strip.layoutKey === strip.textLayoutKey) continue;
+      strip.textLayoutKey = strip.layoutKey;
       let text;
       if (side === 'top') text = `HDG ${headingDeg.toFixed(1).padStart(5, '0')}°`;
       else {

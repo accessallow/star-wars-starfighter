@@ -48,37 +48,43 @@ body {
   display: none !important;
 }
 
-/* Screen impact & boost vignette */
+/* Screen impact & boost vignette.
+   Each look is its own full-screen layer whose blurred inset shadow is painted once; a hit or boost only fades
+   that layer's opacity, which the compositor does without repainting. (Animating the box-shadow itself, as this
+   used to, repainted the whole viewport for every frame of every shield/hull flash: in heavy combat that was
+   most frames.) The layers are created by HudManager. */
 #screen-fx {
   pointer-events: none;
   position: absolute;
   inset: 0;
   z-index: 4;
-  transition: box-shadow 0.12s ease;
 }
 
-#screen-fx.hit-shield {
-  box-shadow: inset 0 0 90px rgba(62, 230, 255, 0.75);
+#screen-fx > .sfx {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  transition: opacity 0.12s ease;
+  will-change: opacity;
 }
 
-#screen-fx.hit-hull {
-  box-shadow: inset 0 0 110px rgba(255, 45, 45, 0.85);
-}
-
-#screen-fx.boost-active {
-  box-shadow: inset 0 0 85px rgba(255, 140, 30, 0.35);
-}
-
-#screen-fx.warp-active {
-  box-shadow: inset 0 0 140px rgba(80, 210, 255, 0.72);
-}
-
-#screen-fx.warp-flash {
+#screen-fx > .sfx-shield { box-shadow: inset 0 0 90px rgba(62, 230, 255, 0.75); }
+#screen-fx > .sfx-hull { box-shadow: inset 0 0 110px rgba(255, 45, 45, 0.85); }
+#screen-fx > .sfx-boost { box-shadow: inset 0 0 85px rgba(255, 140, 30, 0.35); }
+#screen-fx > .sfx-warp { box-shadow: inset 0 0 140px rgba(80, 210, 255, 0.72); }
+#screen-fx > .sfx-jedi { box-shadow: inset 0 0 130px rgba(105, 225, 255, 0.78); }
+#screen-fx > .sfx-flash {
   background: radial-gradient(circle at center, rgba(220, 248, 255, 0.85), rgba(80, 195, 255, 0.42), transparent 75%);
+  transition: none;
 }
 
-#screen-fx.jedi-flash {
-  box-shadow: inset 0 0 130px rgba(105, 225, 255, 0.78);
+#screen-fx.hit-shield > .sfx-shield,
+#screen-fx.hit-hull > .sfx-hull,
+#screen-fx.boost-active > .sfx-boost,
+#screen-fx.warp-active > .sfx-warp,
+#screen-fx.jedi-flash > .sfx-jedi,
+#screen-fx.warp-flash > .sfx-flash {
+  opacity: 1;
 }
 
 /* HUD Container */
@@ -374,7 +380,6 @@ body {
   display: flex;
   align-items: center;
   gap: 2px;
-  filter: drop-shadow(0 0 10px rgba(70, 215, 255, 0.85));
 }
 
 .battery-body {
@@ -386,6 +391,8 @@ body {
   border-radius: 4px;
   background: rgba(8, 28, 52, 0.82);
   overflow: hidden;
+  /* static glow (a filter: drop-shadow on the wrapper re-blurred it every frame the fill moved) */
+  box-shadow: 0 0 10px rgba(70, 215, 255, 0.85);
 }
 
 .battery-fill {
@@ -394,7 +401,8 @@ body {
   border-radius: 2px;
   background: linear-gradient(90deg, #38bdf8, #e6fbff);
   box-shadow: 0 0 10px rgba(130, 235, 255, 0.95);
-  transition: width 0.05s linear;
+  transform-origin: left center;
+  will-change: transform;
 }
 
 .battery-bolt {
@@ -414,6 +422,7 @@ body {
   height: 10px;
   border-radius: 0 2px 2px 0;
   background: #9beeff;
+  box-shadow: 0 0 8px rgba(70, 215, 255, 0.85);
 }
 
 /* 3D Projected Target Indicators */
@@ -471,16 +480,19 @@ body {
 .target-hp-fill {
   height: 100%;
   background: #ff4747;
+  transform-origin: left center;
 }
 
 .offscreen-arrow {
+  /* The triangle and its glow are one pre-drawn image: a CSS filter: drop-shadow here made every arrow a
+     separate blur pass on the GPU each frame (up to 18 of them while the squadron is behind you). The box is
+     32x30 with the 16x14 triangle centred, offset by margins so the pivot stays where the old 16x14 one was. */
   position: absolute;
-  width: 0;
-  height: 0;
-  border-left: 8px solid transparent;
-  border-right: 8px solid transparent;
-  border-bottom: 14px solid rgba(255, 70, 70, 0.85);
-  filter: drop-shadow(0 0 6px rgba(255, 50, 50, 0.75));
+  width: 32px;
+  height: 30px;
+  margin: -8px 0 0 -8px;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='30' viewBox='0 0 32 30'%3E%3Cfilter id='g' x='-1' y='-1' width='3' height='3'%3E%3CfeGaussianBlur stdDeviation='3'/%3E%3C/filter%3E%3Cpath d='M16 8L24 22H8z' fill='rgb(255,50,50)' filter='url(%23g)'/%3E%3Cpath d='M16 8L24 22H8z' fill='rgb(255,70,70)'/%3E%3C/svg%3E") no-repeat;
+  opacity: 0.85;
 }
 
 /* Bottom HUD */
@@ -533,9 +545,10 @@ body {
 .bar-fill {
   height: 100%;
   /* Driven by transform: scaleX() rather than width: shields/laser/boost change every frame, and a
-     width transition re-ran layout for the whole HUD each frame; a transform animates on the compositor. */
+     width transition re-ran layout for the whole HUD each frame; a transform moves on the compositor.
+     No transition: the value is already set every frame, and a transition restarted on every change only
+     made the browser create and commit a new animation each frame. */
   transform-origin: left center;
-  transition: transform 0.08s linear;
   will-change: transform;
 }
 
@@ -921,6 +934,13 @@ body {
 .gmap-label.seen { color: #a6ecff; }
 .gmap-label.from { color: #7dffa0; font-weight: 800; font-size: 11px; }
 .gmap-label.to { color: #ff9a9a; font-weight: 800; font-size: 11px; }
+/* The map stays in the DOM between jumps (see GalaxyMap.prewarm); these looping paint animations would
+   otherwise keep repainting it, invisible, through every fight. */
+#hud:not(.gmap-on) .gmap-jump,
+#hud:not(.gmap-on) .gmap-dot.to,
+#hud:not(.gmap-on) .gmap-hint {
+  animation-play-state: paused;
+}
 @keyframes gmapFlash { 0%, 100% { opacity: 1; } 50% { opacity: 0.2; } }
 @keyframes gmapDash { from { background-position: 0 0; } to { background-position: 28px 0; } }
 @keyframes gmapPulse { 0% { box-shadow: 0 0 0 0 rgba(255, 59, 59, 0.75); } 100% { box-shadow: 0 0 0 14px rgba(255, 59, 59, 0); } }
@@ -1451,8 +1471,8 @@ kbd {
 }
 
 .offscreen-arrow.friendly {
-  border-bottom-color: rgba(68, 255, 119, 0.9);
-  filter: drop-shadow(0 0 6px rgba(68, 255, 119, 0.75));
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='30' viewBox='0 0 32 30'%3E%3Cfilter id='g' x='-1' y='-1' width='3' height='3'%3E%3CfeGaussianBlur stdDeviation='3'/%3E%3C/filter%3E%3Cpath d='M16 8L24 22H8z' fill='rgb(68,255,119)' filter='url(%23g)'/%3E%3Cpath d='M16 8L24 22H8z' fill='rgb(68,255,119)'/%3E%3C/svg%3E");
+  opacity: 0.9;
 }
 
 .hud-objective {
@@ -2313,14 +2333,9 @@ body.low-fx .overlay {
   background: radial-gradient(circle at center, rgba(6, 14, 30, 0.86), rgba(1, 3, 8, 0.96));
 }
 
-body.low-fx #screen-fx {
-  /* animating a 100px+ inset box-shadow repaints the whole viewport each transition frame */
-  transition: none;
-}
-
-body.low-fx .laser-battery-wrap,
-body.low-fx .offscreen-arrow {
-  filter: none;
+body.low-fx .battery-body,
+body.low-fx .battery-cap {
+  box-shadow: none;
 }
 
 body.low-fx .btn-primary,
