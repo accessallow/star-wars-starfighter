@@ -32,6 +32,10 @@ import { ManeuverSystem, MANEUVER_KEYS, FLARE_KEY } from './maneuvers.js';
 import { GalaxyMap } from './galaxy-map.js';
 import { LeaderboardUI } from './leaderboard-ui.js';
 
+// EXIT GAME from a paused mission: how long to wait for the leaderboard's answer, and how long to show it
+const EXIT_SUBMIT_WAIT_MS = 6000;
+const EXIT_MESSAGE_MS = 2200;
+
 const ARENA_RADIUS = 1200;
 const POWERUP_PULL_RANGE = 165;
 const MAX_LASER_BOOST_TIME = 10.0;
@@ -1180,6 +1184,48 @@ export class StarfighterGame {
 
     this.hud.setVisible(false);
     this._toggleOverlay('gameover-screen', true);
+  }
+
+  /**
+   * EXIT GAME (launch and pause screens): back to the game's website. Leaving a paused mission ends it officially,
+   * like a game over: the local high score for its level is saved, and a flight not yet on the leaderboard is
+   * submitted first. The page waits for the server's answer (at most EXIT_SUBMIT_WAIT_MS) and shows it for a moment;
+   * the request is sent with keepalive, so even a slow answer still reaches the server after the page has gone.
+   */
+  async exitToWebsite() {
+    if (this._exiting) return;
+    this._exiting = true;
+    // Back to a normal window straight away, before the score is sent: leave fullscreen (the flag stops the
+    // fullscreenchange handler from treating this as a pause) and give the mouse back.
+    if (document.fullscreenElement) {
+      this._fullscreenExitRequested = true;
+      if (navigator.keyboard && navigator.keyboard.unlock) navigator.keyboard.unlock();
+      document.exitFullscreen().catch(() => {});
+    }
+    if (document.pointerLockElement) document.exitPointerLock();
+    const status = document.getElementById('exit-status');
+    const say = (text, tone = '') => {
+      if (!status) return;
+      status.textContent = text;
+      status.className = `exit-status ${tone}`;
+    };
+    const midMission = this.mode === 'paused' || this.mode === 'playing';
+    if (midMission) {
+      document.querySelectorAll('#pause-screen button').forEach((b) => (b.disabled = true));
+      if (this.score > this.highScore) {
+        this.highScore = Math.floor(this.score);
+        writeHighScore(this.difficultyId, this.highScore);
+      }
+      if (this.leaderboard.willSubmitOnExit(this.score)) say(`Transmitting your flight log to Rebel command, ${this.leaderboard.pilotLabel}…`, 'note');
+      const stats = { score: this.score, kills: this.kills, wave: this.wave, difficulty: this.difficultyId };
+      const timeout = new Promise((resolve) => setTimeout(() => resolve('timeout'), EXIT_SUBMIT_WAIT_MS));
+      const outcome = await Promise.race([this.leaderboard.onExit(stats).catch(() => null), timeout]);
+      if (outcome && outcome !== 'timeout' && outcome.text) {
+        say(outcome.text, outcome.tone);
+        await new Promise((resolve) => setTimeout(resolve, EXIT_MESSAGE_MS));
+      }
+    }
+    window.location.href = './';
   }
 
   /** Back to the launch screen from the game-over screen (to pick another difficulty). */

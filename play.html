@@ -350,9 +350,8 @@
 
         <!-- Pilot name and live leaderboard line (src/leaderboard-ui.js) -->
         <div class="pilot-select">
-          <label class="pilot-label" for="pilot-name">PILOT</label>
+          <label class="pilot-label" for="pilot-name">REBEL PILOT</label>
           <div class="pilot-field">
-            <span class="pilot-prefix" aria-hidden="true">REBEL PILOT</span>
             <input id="pilot-name" type="text" maxlength="15" autocomplete="nickname" spellcheck="false" placeholder="YOUR NAME" aria-describedby="pilot-note" />
           </div>
           <button id="btn-pilot-clear" class="pilot-btn" type="button" title="Not you? Clear the name for another pilot">CLEAR</button>
@@ -372,8 +371,9 @@
         <div class="menu-actions">
           <button id="btn-start" class="btn-primary">LAUNCH X-WING</button>
           <button id="btn-music-menu" class="btn-secondary music-toggle" type="button" data-music-toggle aria-pressed="true" title="Music on or off (N in flight); remembered on this device">MUSIC: ON</button>
-          <button id="btn-custom-music" class="btn-secondary" title="Load your own Star Wars theme MP3/OGG/WAV">LOAD THEME MP3</button>
+          <button id="btn-custom-music" class="btn-secondary" title="Load your own Star Wars theme MP3/OGG/WAV">THEME MP3</button>
           <button id="btn-quality" class="btn-secondary" title="Graphics quality (AUTO detects low-end devices). Press ` in flight for the performance overlay.">QUALITY: AUTO</button>
+          <button id="btn-exit-menu" class="btn-secondary btn-exit" type="button" title="Leave the game and go back to its website">EXIT GAME</button>
           <input id="music-file-input" type="file" accept="audio/*" class="hidden" />
         </div>
         <a class="menu-about" href="./">&#9666; About this game: gameplay reels, sector atlas and the Starfighter Academy</a>
@@ -390,7 +390,9 @@
           <button id="btn-resume" class="btn-primary">RESUME FLIGHT</button>
           <button id="btn-restart-pause" class="btn-secondary">RESTART MISSION</button>
           <button id="btn-music-pause" class="btn-secondary music-toggle" type="button" data-music-toggle aria-pressed="true" title="Music on or off (N in flight); remembered on this device">MUSIC: ON</button>
+          <button id="btn-exit-pause" class="btn-secondary btn-exit" type="button" title="End this mission (your score goes to the leaderboard) and go back to the game's website">EXIT GAME</button>
         </div>
+        <p id="exit-status" class="exit-status hidden" aria-live="polite"></p>
       </div>
     </div>
 
@@ -423,10 +425,13 @@
         </div>
       </div>
     </div>
+
+    <!-- Leaderboard while L is held (or the launch screen's LEADERBOARD button). Inside #game-container, the element
+         that goes fullscreen: anything outside it is not drawn in fullscreen, which is why holding L once showed nothing
+         in a fullscreen mission. -->
+    <div id="lb-panel" class="lb-panel hidden" role="dialog" aria-label="Leaderboard"></div>
   </div>
 
-  <!-- Leaderboard while L is held (or the launch screen's LEADERBOARD button) -->
-  <div id="lb-panel" class="lb-panel hidden" role="dialog" aria-label="Leaderboard"></div>
 
   <script type="module" src="./src/main.js"></script>
 </body>

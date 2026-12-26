@@ -1387,6 +1387,23 @@ kbd {
   justify-content: center;
   gap: 14px;
 }
+/* Every label stays on one line. The launch screen has five buttons in a card at most 1020 px wide, so its row is a
+   little tighter than the pause screen's. */
+.menu-actions .btn-primary,
+.menu-actions .btn-secondary {
+  white-space: nowrap;
+}
+#start-screen .menu-actions { gap: 10px; }
+/* Phones and narrow windows: whole buttons move to a second row (labels still never wrap) */
+@media (max-width: 900px) {
+  .menu-actions { flex-wrap: wrap; }
+}
+#start-screen .menu-actions .btn-primary,
+#start-screen .menu-actions .btn-secondary {
+  padding: 13px 18px;
+  font-size: 13px;
+  letter-spacing: 0.1em;
+}
 
 .btn-primary,
 .btn-secondary {
@@ -1420,6 +1437,29 @@ kbd {
 .btn-secondary:hover {
   background: rgba(62, 230, 255, 0.2);
 }
+
+/* EXIT GAME on the launch and pause screens: a muted red, so it isn't mistaken for a mission action */
+.btn-secondary.btn-exit {
+  color: #ffc9c9;
+  border-color: rgba(255, 92, 92, 0.55);
+  background: rgba(52, 14, 20, 0.9);
+}
+.btn-secondary.btn-exit:hover { background: rgba(255, 92, 92, 0.22); }
+.btn-secondary.btn-exit:disabled, #pause-screen button:disabled { opacity: 0.55; cursor: default; }
+/* What happens to the mission's score while EXIT GAME leaves a paused mission */
+.exit-status {
+  margin: 14px 0 0;
+  min-height: 1.4em;
+  font-size: 15px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-align: center;
+  color: #cfe6ff;
+}
+.exit-status.hidden { display: none; }
+.exit-status.gold { color: var(--sw-gold); text-shadow: 0 0 14px rgba(255, 232, 31, 0.45); }
+.exit-status.good { color: #8fffb0; }
+.exit-status.note { font-size: 13px; font-weight: 600; color: #9fc0da; }
 
 /* Music on/off on the main and pause menus: dimmed while the music is off */
 .btn-secondary.music-toggle.off {
@@ -1602,13 +1642,9 @@ kbd {
   background: rgba(15, 35, 62, 0.75);
 }
 .pilot-field:focus-within { border-color: var(--sw-gold); box-shadow: 0 0 12px rgba(255, 232, 31, 0.25); }
-.pilot-prefix {
-  font-size: 11px;
-  font-weight: 800;
-  letter-spacing: 0.14em;
-  color: var(--sw-gold);
-  white-space: nowrap;
-}
+/* No pilot name yet (none typed, none saved on this device): the field and the note turn amber */
+.pilot-select.no-name .pilot-field { border-color: var(--sw-orange, #ff9f1c); box-shadow: 0 0 12px rgba(255, 159, 28, 0.35); }
+.pilot-note.warn { color: #ffb347; font-weight: 700; }
 #pilot-name {
   width: 15ch;
   border: 0;
@@ -1726,8 +1762,9 @@ kbd {
   padding: 16px 20px 14px;
   border: 1px solid rgba(62, 230, 255, 0.45);
   border-radius: 8px;
-  background: rgba(3, 10, 22, 0.82);
-  box-shadow: 0 0 30px rgba(0, 0, 0, 0.6), 0 0 18px rgba(62, 230, 255, 0.15);
+  /* nearly opaque: it opens over the launch and pause screens too, whose cards would show through */
+  background: rgba(3, 10, 22, 0.96);
+  box-shadow: 0 0 0 100vmax rgba(0, 0, 0, 0.35), 0 0 30px rgba(0, 0, 0, 0.6), 0 0 18px rgba(62, 230, 255, 0.15);
   color: #e2f1ff;
   pointer-events: none;
 }

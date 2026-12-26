@@ -39,6 +39,11 @@ document.getElementById('btn-restart-pause').addEventListener('click', () => {
   game.autoLockMouse();
 });
 
+// EXIT GAME (launch and pause screens): back to the showcase site; a paused mission is ended and submitted first
+for (const id of ['btn-exit-menu', 'btn-exit-pause']) {
+  document.getElementById(id)?.addEventListener('click', () => game.exitToWebsite());
+}
+
 document.getElementById('btn-continue').addEventListener('click', () => {
   game.sound.init();
   game.autoLockMouse();
@@ -103,7 +108,9 @@ if (btnCustomMusic && fileInput) {
     const file = e.target.files?.[0];
     if (file) {
       game.sound.setCustomMusicFile(file);
-      btnCustomMusic.textContent = `THEME: ${file.name.slice(0, 18)}`;
+      // short enough to keep the launch screen's buttons on one line; the full name is in the tooltip
+      btnCustomMusic.textContent = `THEME: ${file.name.length > 10 ? `${file.name.slice(0, 10)}…` : file.name}`;
+      btnCustomMusic.title = `Theme: ${file.name}`;
     }
   });
 }

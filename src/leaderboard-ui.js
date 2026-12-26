@@ -63,6 +63,7 @@ export class LeaderboardUI {
         // keep only the characters a name may have, as it is typed
         const kept = input.value.replace(/[^A-Za-z0-9 ._-]/g, '').slice(0, PILOT_NAME_MAX);
         if (kept !== input.value) input.value = kept;
+        this._renderPilotNote(cleanPilotName(input.value)); // the warning goes away as soon as a name is typed
       });
       const commit = () => {
         this.pilot = cleanPilotName(input.value);
@@ -91,12 +92,16 @@ export class LeaderboardUI {
     this._renderPilotNote();
   }
 
-  _renderPilotNote() {
+  /** The line under the name field. `typed` is the name being typed (not saved until the field loses focus). */
+  _renderPilotNote(typed = this.pilot) {
     const note = document.getElementById('pilot-note');
     if (!note) return;
+    const missing = this.client.enabled && !typed;
+    note.classList.toggle('warn', missing);
+    document.querySelector('.pilot-select')?.classList.toggle('no-name', missing);
     if (!this.client.enabled) note.textContent = 'Leaderboards are offline. Your personal bests are kept on this device.';
-    else if (!this.pilot) note.textContent = 'Enter a pilot name to join the leaderboard (letters, numbers, space . _ -, up to 15).';
-    else note.textContent = `Flying as ${this.pilotLabel}. Your pilot name and scores appear on the public leaderboard.`;
+    else if (missing) note.textContent = '⚠ No Rebel Pilot name: your flights won\'t be on the leaderboard. Enter your name above (letters, numbers, space . _ -, up to 15).';
+    else note.textContent = `Flying as Rebel Pilot ${typed}. Your pilot name and scores appear on the public leaderboard.`;
   }
 
   /** "● 7 pilots in flight · Rebel Pilot Mara took #1 on ACE — 9,000" on the launch screen. */
@@ -135,6 +140,12 @@ export class LeaderboardUI {
       if (this.run !== run) return;
       this._setupRivals(run);
       this._scoreToBeat(run);
+      // Flying without a name: remind once, after the score-to-beat line has had its moment
+      if (!this.pilot) {
+        setTimeout(() => {
+          if (this.run === run) this.game.hud.showCallout('NO PILOT NAME — THIS FLIGHT WON\'T BE RANKED', 'warn', 3.5);
+        }, 3800);
+      }
     });
   }
 
@@ -220,6 +231,32 @@ export class LeaderboardUI {
       this._say(this._resultMessage(result, L, localBest), result.record || result.weekRecord ? 'gold' : result.error ? 'note' : 'good');
       this._renderGameOverBoard(difficulty);
     })();
+  }
+
+  /**
+   * EXIT GAME on a paused mission ends it there, so a flight that hasn't been submitted yet is submitted now, by the
+   * same rule as a first game over (the server keeps it only if it beats this pilot's best, all-time or this week).
+   * Resolves with { text, tone } to show while the page leaves, or null when there is nothing to send.
+   */
+  async onExit({ score, kills, wave, difficulty }) {
+    const run = this.run;
+    if (!run || run.firstOver) return null; // no mission, or its first game over was already submitted
+    run.firstOver = true;
+    const points = Math.floor(score);
+    const localBest = points > run.localBestAtStart;
+    if (!this.client.enabled || !this.pilot || points <= 0) {
+      return localBest ? { text: this.pilot ? `New personal best, ${this.pilotLabel}!` : 'New personal best!', tone: 'gold' } : null;
+    }
+    const token = await run.tokenPromise;
+    if (!token) return { text: "Couldn't reach the leaderboard, so this flight wasn't recorded.", tone: 'note' };
+    const result = await this.client.submit({ token, name: this.pilot, score: points, kills, wave });
+    run.result = result.error ? null : result;
+    return { text: this._resultMessage(result, level(difficulty), localBest), tone: result.record || result.weekRecord ? 'gold' : result.error ? 'note' : 'good' };
+  }
+
+  /** True when leaving now would transmit a flight (so the exit shows "transmitting…" instead of leaving at once). */
+  willSubmitOnExit(score) {
+    return Boolean(this.run && !this.run.firstOver && this.client.enabled && this.pilot && Math.floor(score) > 0);
   }
 
   _resultMessage(r, L, localBest) {

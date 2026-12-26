@@ -838,6 +838,15 @@ export class CombatVfx {
   }
 
   /** A quick bright glow (muzzle flashes, torpedo launches, impacts). */
+  /**
+   * One puff of a decoy flare's smoke trail. Smoke is drawn with normal blending, so unlike the flare's additive glow
+   * it still shows against a bright daylight sky (Naboo, Crait, Vandor).
+   */
+  spawnFlareSmoke(pos) {
+    const r = Math.random;
+    this.batches.smoke.spawn(pos.x, pos.y, pos.z, (r() - 0.5) * 1.6, 0.5 + r() * 0.6, (r() - 0.5) * 1.6, 0.9 + r() * 0.5, 1.5 + r() * 0.9, 1.25, 1.2, 1.15, 1, 0, (r() - 0.5) * 0.8);
+  }
+
   spawnFlash(pos, colorHex, size, life = 0.12, delay = 0) {
     _color.setHex(colorHex);
     this.batches.flash.spawn(pos.x, pos.y, pos.z, 0, 0, 0, life, size, _color.r, _color.g, _color.b, life, delay);

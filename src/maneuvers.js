@@ -40,6 +40,9 @@ export const MANEUVER_KEYS = Object.fromEntries(
 export const FLARE_KEY = 'KeyH';
 const FLARE_COOLDOWN = 1.2;
 const FLARE_LIFE = 2.6;
+// A flare's forward speed fades slowly and its sideways push quickly (per second): see fireFlares
+const FLARE_FWD_DRAG = 0.15;
+const FLARE_SIDE_DRAG = 1.5;
 const DECOYS_PER_FLARE = 3;
 
 const TWO_PI = Math.PI * 2;
@@ -149,20 +152,23 @@ export class ManeuverSystem {
     _right.set(1, 0, 0).applyQuaternion(q);
     _up.set(0, 1, 0).applyQuaternion(q);
     for (let k = 0; k < DECOYS_PER_FLARE; k++) {
-      const d = this._decoyPool.pop() || { pos: new THREE.Vector3(), vel: new THREE.Vector3(), life: 0, emit: 0, flash: 0 };
-      // fired out left-up, right-up and down, a little slower than the ship: they fan out across the chase
-      // view (clear of the reticle) and drift back past you over about a second as they slow down (fired
-      // straight back they vanished behind the camera at once)
-      const lateral = k === 1 ? 0 : (k - 1) * 20;
-      const vertical = k === 1 ? -14 : 8;
+      const d = this._decoyPool.pop() || { pos: new THREE.Vector3(), dir: new THREE.Vector3(), side: new THREE.Vector3(), fwdSpeed: 0, life: 0, emit: 0, smoke: 0, flash: 0 };
+      // Fired out left-up, right-up and down at the ship's own speed. The sideways push settles quickly (they hang
+      // about 8 units beside you) while the forward speed fades slowly, so in the chase view they stay in frame
+      // and stay on screen for about 1.5 s at cruise (1 s at full boost). They used to leave at 85% of your speed
+      // and brake hard, which put them behind the camera within half a second: easy to miss entirely.
+      const lateral = k === 1 ? 0 : (k - 1) * 12;
+      const vertical = k === 1 ? -5 : 5;
       d.pos.copy(p).addScaledVector(_fwd, -2);
-      d.vel
-        .copy(_fwd)
-        .multiplyScalar(g.speed * 0.85)
-        .addScaledVector(_right, lateral + (Math.random() - 0.5) * 5)
-        .addScaledVector(_up, vertical + (Math.random() - 0.5) * 4);
+      d.dir.copy(_fwd);
+      d.fwdSpeed = g.speed;
+      d.side
+        .set(0, 0, 0)
+        .addScaledVector(_right, lateral + (Math.random() - 0.5) * 3)
+        .addScaledVector(_up, vertical + (Math.random() - 0.5) * 2.5);
       d.life = FLARE_LIFE;
       d.emit = 0;
+      d.smoke = 0;
       d.flash = 0;
       this.decoys.push(d);
     }
@@ -361,8 +367,10 @@ export class ManeuverSystem {
   _updateDecoys(dt) {
     if (this.decoys.length === 0) return;
     const g = this.game;
-    const drag = Math.exp(-0.5 * dt);
+    const fwdDrag = Math.exp(-FLARE_FWD_DRAG * dt);
+    const sideDrag = Math.exp(-FLARE_SIDE_DRAG * dt);
     const rate = 34 * g.quality.fxScale;
+    const smokeRate = 14 * g.quality.fxScale;
     for (let i = this.decoys.length - 1; i >= 0; i--) {
       const d = this.decoys[i];
       d.life -= dt;
@@ -371,17 +379,24 @@ export class ManeuverSystem {
         this._decoyPool.push(d);
         continue;
       }
-      d.pos.addScaledVector(d.vel, dt);
-      d.vel.multiplyScalar(drag);
+      d.pos.addScaledVector(d.dir, d.fwdSpeed * dt).addScaledVector(d.side, dt);
+      d.fwdSpeed *= fwdDrag;
+      d.side.multiplyScalar(sideDrag);
       d.emit += dt * rate;
       while (d.emit >= 1) {
         d.emit -= 1;
-        g._spawnImpactSparks(d.pos, Math.random() < 0.5 ? 0xfff4d0 : 0xffa648, 1, 0.45, 7, 0.75);
+        g._spawnImpactSparks(d.pos, Math.random() < 0.5 ? 0xfff4d0 : 0xff9a3a, 1, 0.5, 7, 0.9);
+      }
+      d.smoke += dt * smokeRate;
+      while (d.smoke >= 1) {
+        d.smoke -= 1;
+        g.vfx.spawnFlareSmoke(d.pos);
       }
       d.flash -= dt;
       if (d.flash <= 0) {
-        d.flash = 0.16;
-        g.vfx.spawnFlash(d.pos, 0xffd890, 1.5 * Math.min(1, d.life), 0.14);
+        d.flash = 0.12;
+        // a hot core that pulses: bigger and more saturated than before, so it reads over bright skies too
+        g.vfx.spawnFlash(d.pos, 0xffb24a, 2.6 * Math.min(1, d.life), 0.13);
       }
     }
   }
