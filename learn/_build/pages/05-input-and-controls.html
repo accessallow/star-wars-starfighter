@@ -421,6 +421,25 @@ live on one page.</p></aside>
 losing focus closes it too, so it can never get stuck open:</p>
 {{code:src/game.js|find=// Hold L: the leaderboard, on any screen|after=1}}
 {{code:src/game.js|find=if (e.code === 'KeyL') this.leaderboard.hidePanel();}}
+<p>For a while this worked everywhere except where it mattered most. On the launch screen it was fine; in a mission, holding <kbd>L</kbd>
+showed nothing. The key handler ran, the panel lost its <code>hidden</code> class, and a test that only checked those facts passed. What
+the test didn't do was go fullscreen, which LAUNCH does. In fullscreen the browser draws <b>only the fullscreen element and what is inside
+it</b>, and the game puts <code>#game-container</code> into fullscreen ({{ref:src/game.js|symbol=enterFullscreen}}), while the panel sat
+after it, directly in <code>&lt;body&gt;</code>:</p>
+<figure class="diagram"><pre class="mermaid">
+flowchart TB
+  B["body"] --> C["#game-container (goes fullscreen)"]
+  C --> CV["canvas, HUD, launch / pause / game-over screens"]
+  B --> P1["#lb-panel (before): outside, so never drawn in fullscreen"]
+  C --> P2["#lb-panel (now): inside, drawn on top (z-index 60)"]
+</pre><figcaption>Only the fullscreen element's subtree is drawn. The panel now lives inside <code>#game-container</code>
+({{ref:play.html|find=<div id="lb-panel" class="lb-panel hidden"}}).</figcaption></figure>
+<aside class="callout key"><p>When something "opens but can't be seen", check <em>where</em> it is in the page, not just its classes: anything
+that must show during a fullscreen game has to be a descendant of the fullscreen element. The same rule applies to toasts, dialogs and
+tooltips you add later. And test in the mode players actually use: the fix was confirmed by a test that calls
+<code>requestFullscreen()</code> first and checks <code>document.fullscreenElement.contains(panel)</code>.</p></aside>
+<p>While fixing it, the panel also became nearly opaque, because it now opens over the launch and pause screens too, whose cards showed
+through the old 82% background.</p>
 
 <h3>One setting, four switches: music</h3>
 <p>Music can be switched from four places: the <kbd>N</kbd> key, the HUD toolbar's MUSIC button, and MUSIC buttons on the main menu and the

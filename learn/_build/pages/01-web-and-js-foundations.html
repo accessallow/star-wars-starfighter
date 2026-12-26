@@ -463,6 +463,9 @@ playback in response to a real user gesture (a click or key press). That's why <
 handler, and why <code>SoundEngine.prepare()</code> creates the audio context early but leaves it suspended until
 that click. <code>requestFullscreen()</code> returns a promise that rejects if the browser refuses, hence the
 <code>.catch(() =&gt; {})</code>.</p></aside>
+<aside class="callout warn"><p><b>Fullscreen shows one element.</b> The game makes <code>#game-container</code> fullscreen, not the whole page,
+and then only that element and its children are drawn. Anything placed outside it is invisible during play, which is exactly how the
+hold-<kbd>L</kbd> leaderboard once disappeared (the story is in <a href="05-input-and-controls.html">Input &amp; Controls</a>).</p></aside>
 
 <h2>Objects are shared by reference (the bug that broke enemy lasers)</h2>
 <p>This is the most important idea on the page. It caused a real, game-changing bug in your code.</p>

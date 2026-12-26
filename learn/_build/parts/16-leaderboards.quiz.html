@@ -58,3 +58,15 @@
   </ul>
   <div class="explain">Most of the time nothing happens on a lobby socket. Hibernation means the object isn't kept running (and billed) just to hold them, and setWebSocketAutoResponse answers "ping" with "pong" at the platform level.</div>
 </div>
+
+<div class="quiz-q" data-correct="2">
+  <p class="prompt">You pause a mission and press EXIT GAME. The leaderboard answers slowly, so the 6-second timer wins and the page goes to the website. What happens to your score?</p>
+  <ul class="choices">
+    <li>It's lost: navigating away cancels every request the page started</li>
+    <li>It's saved on the device and sent the next time you open the game</li>
+    <li>The request still completes, because the client sends it with <code>keepalive: true</code>, which lets a request outlive its page</li>
+    <li>The website page submits it instead</li>
+  </ul>
+  <div class="explain"><code>_request</code> passes <code>keepalive: true</code> to <code>fetch</code> for every POST. The browser then finishes the request after the page has gone. (If the device is offline, the client queues the run in <code>localStorage</code> instead and retries it on the next visit.)</div>
+</div>
+

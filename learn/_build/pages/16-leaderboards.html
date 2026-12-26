@@ -58,7 +58,7 @@ photocopy it, but you can't make a new one with a different number, and each tic
 <h2>Step 3: the first game over sends the run</h2>
 <p>Only a mission's <b>first</b> game over counts. Cadet and Pilot have unlimited continues, so if every continue could add to the board a
 patient player could grow a score forever. After a continue the game-over screen just reminds you which flight was recorded:</p>
-{{code:src/leaderboard-ui.js|symbol=onGameOver|max=34}}
+{{code:src/leaderboard-ui.js|find=onGameOver({ score, kills, wave, difficulty }) {|after=34}}
 <p>On the server, {{ref:leaderboard/src/worker.js|symbol=submitScore}} works through a checklist before anything is stored:</p>
 <ol>
   <li><b>Is the ticket genuine?</b> {{ref:leaderboard/src/worker.js|symbol=verify}} recomputes the signature and rejects anything tampered with.</li>
@@ -81,6 +81,29 @@ down to "your best stands at #12 of 40" ({{ref:src/leaderboard-ui.js|symbol=_res
 server accepts and send a carefully faked run that passes every check. A browser game can't prevent that; it can only make it awkward, keep
 casual cheating out, and make bad rows easy to remove. <code>leaderboard/README.md</code> has the one-line SQL that hides a row. Names aren't
 owned either: anyone can type "Leia".</p></aside>
+
+<h3>Ending a mission early: EXIT GAME</h3>
+<p>The launch and pause screens have an <b>EXIT GAME</b> button that goes back to the game's website. From the launch screen it simply
+leaves. From a paused mission it <em>ends</em> the mission, so it follows the same rule as a game over: if this mission's flight hasn't been
+submitted yet, it is submitted now.</p>
+<figure class="shot"><img src="img/pause-exit.webp" alt="The pause screen during EXIT GAME: the buttons greyed out and 'New personal best!' under them" loading="lazy" width="1280" height="720"><figcaption>EXIT GAME on a paused mission: the buttons are disabled, the result appears under them for a couple of seconds, then the website opens. (Captured with the leaderboard switched off, <code>?lb=off</code>, so only the personal best on this device is reported.)</figcaption></figure>
+{{code:src/leaderboard-ui.js|find=async onExit({ score, kills, wave, difficulty }) {|after=14}}
+<ol class="annot">
+  <li>{{ln:src/leaderboard-ui.js|find=if (!run || run.firstOver) return null;}} <b>The same one-flight rule.</b> If the mission's first game over was already sent (you used a continue), exiting sends nothing more. Otherwise <code>firstOver</code> is set here, exactly as a game over would.</li>
+  <li>{{ln:src/leaderboard-ui.js|find=if (!this.client.enabled || !this.pilot || points <= 0) {}} <b>Nothing to send</b> without a pilot name, with the leaderboard off, or with zero points (a 0 would put a pointless row on the board). A personal best still gets its message.</li>
+  <li>{{ln:src/leaderboard-ui.js|find=const result = await this.client.submit({ token, name: this.pilot, score: points, kills, wave });|nth=1}} <b>The same submission</b> as a game over: the server decides whether it beats this pilot's best, all-time or this week, and the answer becomes the same five messages.</li>
+</ol>
+{{code:src/game.js|symbol=exitToWebsite}}
+<ol class="annot">
+  <li>{{ln:src/game.js|find=if (this._exiting) return;}} <b>Once only.</b> A double click must not submit twice, so the method guards itself and disables the pause screen's buttons.</li>
+  <li>{{ln:src/game.js|find=this._fullscreenExitRequested = true;|nth=2}} <b>Back to a normal window first.</b> Leaving fullscreen normally pauses the game (the player pressed Esc), so this flag tells that handler the exit was requested on purpose.</li>
+  <li>{{ln:src/game.js|find=const outcome = await Promise.race([this.leaderboard.onExit(stats).catch(() => null), timeout]);}} <b>Wait, but not forever.</b> <code>Promise.race</code> takes whichever finishes first: the server's answer or a 6-second timer. Nobody should be stuck on a pause screen because a server is slow.</li>
+  <li>{{ln:src/game.js|find=window.location.href = './';}} <b>Leave.</b> <code>./</code> is relative to <code>play.html</code>, so it reaches the showcase page wherever the game is hosted, including <code>localhost</code>.</li>
+</ol>
+<aside class="callout key"><p>What if the timer wins and the page navigates while the score is still on its way? Normally leaving a page cancels its requests.
+The client sends every POST with <code>keepalive: true</code> ({{ref:src/leaderboard.js|find=keepalive: true}}), which asks the browser to
+finish the request even after the page is gone. That's the same flag analytics use to report a page close, and it's what makes "submit,
+then leave" safe.</p></aside>
 
 <h2>Step 4: ranking each pilot's best run (SQL)</h2>
 <p>Every accepted run is one row in the <code>scores</code> table ({{ref:leaderboard/schema.sql|find=CREATE TABLE IF NOT EXISTS scores (}}).
@@ -133,8 +156,9 @@ past everyone just overtaken, and your rank is simply "rivals still ahead + 1". 
 
 <h2>The board on L, and the Hall of Fame</h2>
 <p>{{ref:src/leaderboard-ui.js|symbol=_renderPanel}} builds the hold-L panel from the cache: all-time and this week side by side, your row
-highlighted, the #1 of the other levels in the footer, and, mid-mission, where the current flight would place. The showcase website reads the
-very same endpoint:</p>
+highlighted, the #1 of the other levels in the footer, and, mid-mission, where the current flight would place. (It is held open with
+<kbd>L</kbd>; why it once showed nothing in a fullscreen mission is a story about page structure, told in
+<a href="05-input-and-controls.html">Input &amp; Controls</a>.) The showcase website reads the very same endpoint:</p>
 <figure class="shot"><img src="img/hall-of-fame.webp" alt="The showcase page's Hall of Fame: four cards for Cadet, Pilot, Ace and Jedi Master with each level's top pilots" loading="lazy" width="1280" height="720"><figcaption>The Hall of Fame on the showcase page (<code>site/hall-of-fame.js</code>), here pointed at the local test server.</figcaption></figure>
 <p>It loads only when you scroll near it (an <code>IntersectionObserver</code>), refreshes every minute while visible, and listens on the
 lobby as a <code>watch</code>er, so a new record reloads it at once ({{ref:site/hall-of-fame.js|symbol=setVisible}}).</p>
@@ -172,12 +196,15 @@ The game-over screen reports that the leaderboard didn't accept the flight; the 
   <li><b>Rank queries scan a level's rows.</b> Fine for thousands of runs; at hundreds of thousands you would keep a separate "best per pilot" table updated on insert.</li>
   <li><b>One lobby for the world.</b> A single Durable Object comfortably handles thousands of sockets; a hit game would shard by level or region.</li>
   <li><b>Boards are up to 15 s stale</b> because of the edge cache (except your own result, which arrives fresh).</li>
+  <li><b>Only EXIT GAME ends a mission.</b> Closing the tab, pressing Back or typing another address mid-mission submits nothing: the game
+    doesn't listen for <code>pagehide</code>. A <code>navigator.sendBeacon</code> there could cover it, but it would also post runs that the
+    player abandoned on purpose, so it's a design question as much as a technical one.</li>
 </ul>
 
 <h2>Recap</h2>
 <ul>
   <li>GitHub Pages can't run code or store data, so the shared boards live in a Cloudflare Worker with a D1 database and one Durable Object.</li>
-  <li>Launch asks for an HMAC-signed run ticket carrying the server's start time; the first game over submits it once.</li>
+  <li>Launch asks for an HMAC-signed run ticket carrying the server's start time; the first game over, or EXIT GAME on a paused mission, submits it once (with <code>keepalive</code>, so leaving the page doesn't cancel it).</li>
   <li>The server checks the ticket, the name, the plausibility of the score against the run time, and per-device limits, then ranks with a window function.</li>
   <li>Boards are cached in the game (1 min, shared requests) and at the edge (15 s); your own result comes back fresh with the submission.</li>
   <li>A hibernating WebSocket lobby pushes the pilot count and new records; the game shows records only at calm moments, and tracks rivals with a sorted list and a pointer.</li>
