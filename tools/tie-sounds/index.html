@@ -1,0 +1,67 @@
+<!doctype html>
+<!-- Listening page for the TIE sounds (src/tie-sounds.js). Serve the repo and open /tools/tie-sounds/. -->
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>TIE sounds</title>
+<link rel="icon" href="data:," />
+<style>
+  :root { --ink: #e4e6e6; --dim: #9aa1a6; --line: #2b3238; --mark: #d9643f; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #0b0e11; color: var(--ink); font: 16px/1.55 "Segoe UI", system-ui, sans-serif; padding: 32px 24px 48px; }
+  main { max-width: 1040px; margin: auto; }
+  h1 { font-size: 26px; margin: 0 0 6px; } h2 { font-size: 18px; margin: 36px 0 8px; }
+  p { margin: 0 0 12px; max-width: 74ch; color: var(--dim); }
+  .scroll { overflow-x: auto; } table { border-collapse: collapse; width: 100%; min-width: 480px; }
+  th, td { text-align: left; padding: 12px 14px 12px 0; border-bottom: 1px solid var(--line); vertical-align: middle; } thead th { color: var(--dim); font-weight: 400; font-size: 14px; }
+  tbody th { font-weight: 600; } tbody th small { display: block; font-weight: 400; color: var(--dim); font-size: 14px; }
+  button { font: inherit; font-size: 15px; color: var(--ink); background: #161b20; border: 1px solid #3a434a; border-radius: 4px; padding: 7px 14px; cursor: pointer; white-space: nowrap; }
+  button:hover { background: #1f262c; } button:focus-visible { outline: 2px solid var(--mark); outline-offset: 2px; } button.on { border-color: var(--mark); background: #2a1a14; }
+  .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; } label { display: flex; gap: 10px; align-items: center; color: var(--dim); } input { accent-color: var(--mark); }
+</style>
+</head>
+<body><main>
+<h1>TIE sounds</h1>
+<p>Fly-bys pass from left to right, so headphones or stereo speakers help. Every press is slightly different, as in the game.</p>
+<div class="row"><label>Volume <input id="vol" type="range" min="0" max="1" step="0.01" value="0.6" /></label><button id="stop">Stop</button></div>
+<h2>Each ship</h2>
+<div class="scroll"><table><thead><tr><th>Ship</th><th>Engine fly-by</th><th>Cannon</th></tr></thead><tbody id="ships"></tbody></table></div>
+<h2>In a fight</h2>
+<p>Eight seconds with all four ships passing and firing, to judge how it feels when it is busy.</p>
+<div class="row"><button data-fight="flyby">Play the fight</button></div>
+</main>
+<script type="module">
+import { renderFlyby, renderCannon } from '../../src/tie-sounds.js';
+const SHIPS = { fighter: ['Fighter', 'mid-pitched howl'], interceptor: ['Interceptor', 'higher, faster, sharper'], bomber: ['Bomber', 'low, slow, heavy rumble'], vader: ['Vader', 'deep growl, double shot'] };
+const NAMES = Object.keys(SHIPS), vol = document.getElementById('vol'), live = new Set(), timers = [];
+let ctx, master; const cache = {};
+const start = () => { if (!ctx) { ctx = new AudioContext(); master = ctx.createGain(); const c = ctx.createDynamicsCompressor(); master.connect(c); c.connect(ctx.destination); master.gain.value = +vol.value; } ctx.resume(); };
+vol.oninput = () => { if (master) master.gain.value = +vol.value; };
+/** Four takes of every sound are made on first use, then picked at random. */
+function take(kind, ship) {
+  const key = kind + ship + (1 + Math.floor(Math.random() * 4)); if (cache[key]) return cache[key];
+  const seed = 100 + key.charCodeAt(key.length - 1) * 37, data = kind === 'cannon' ? renderCannon(ship, ctx.sampleRate, seed) : renderFlyby(ship, ctx.sampleRate, seed);
+  const b = ctx.createBuffer(1, data.length, ctx.sampleRate); b.copyToChannel(data, 0); return (cache[key] = b);
+}
+function play(kind, ship, { at = 0, gain = 1, from = -0.85, to = 0.85, button } = {}) {
+  start(); const s = ctx.createBufferSource(), g = ctx.createGain(), p = ctx.createStereoPanner(), t = ctx.currentTime + at; s.buffer = take(kind, ship); g.gain.value = gain;
+  p.pan.setValueAtTime(kind === 'cannon' ? 0 : from, t); if (kind !== 'cannon') p.pan.linearRampToValueAtTime(to, t + s.buffer.duration);
+  s.connect(g).connect(p).connect(master); s.start(t); live.add(s); button?.classList.add('on'); s.onended = () => { live.delete(s); button?.classList.remove('on'); };
+}
+const stop = () => { for (const s of live) s.stop(); timers.splice(0).forEach(clearTimeout); }; document.getElementById('stop').onclick = stop;
+const body = document.getElementById('ships');
+for (const id of NAMES) {
+  const tr = document.createElement('tr'); tr.innerHTML = `<th scope="row">${SHIPS[id][0]}<small>${SHIPS[id][1]}</small></th>`;
+  const cell = (text, fn) => { const td = document.createElement('td'), b = document.createElement('button'); b.textContent = text; b.setAttribute('aria-label', `${SHIPS[id][0]}: ${text}`); b.onclick = () => fn(b); td.append(b); tr.append(td); };
+  cell('Fly by', (b) => play('flyby', id, { button: b })); cell('Fire', (b) => play('cannon', id, { button: b }));
+  body.append(tr);
+}
+document.querySelectorAll('[data-fight]').forEach((b) => (b.onclick = () => {
+  stop(); start(); const R = Math.random; b.classList.add('on'); timers.push(setTimeout(() => b.classList.remove('on'), 8000));
+  [[0, 'fighter'], [1.3, 'interceptor'], [2.4, 'bomber'], [3.6, 'fighter'], [4.6, 'vader'], [5.8, 'interceptor']].forEach(([at, id]) => { const d = R() < 0.5 ? 1 : -1; play(b.dataset.fight, id, { at, gain: 0.55 + R() * 0.35, from: -0.9 * d, to: 0.9 * d }); });
+  for (let t = 0.5; t < 7.2; t += 0.35 + R() * 0.7) play('cannon', NAMES[(R() * 4) | 0], { at: t, gain: 0.25 + R() * 0.3 });
+}));
+window.ready = true;
+</script>
+</body></html>

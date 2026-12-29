@@ -1,9 +1,14 @@
+import { TIE_ENGINES } from './tie-sounds.js';
+
 /**
  * Procedural Web Audio synthesizer for Star Wars starfighter sound effects.
  * Works completely offline with zero external audio assets.
  */
 const MAX_EXPLOSION_VOICES = 6;
 const MAX_TIE_LASER_VOICES = 8;
+const MAX_FLYBY_VOICES = 3;
+const TIE_LASER_LEVEL = 0.16;
+const TIE_FLYBY_LEVEL = 0.36;
 
 export class SoundEngine {
   constructor() {
@@ -60,7 +65,23 @@ export class SoundEngine {
     const AudioCtx = window.AudioContext || window.webkitAudioContext;
     if (!AudioCtx) return;
 
-    this.ctx = new AudioCtx();
+    // Opening the sound device freezes the page for 1-2 s on Windows. Browsers that can switch devices start without
+    // one and open the default device in the background; others open it here.
+    const later = 'setSinkId' in AudioCtx.prototype && !this._openDeviceNow;
+    this.ctx = later ? new AudioCtx({ sinkId: { type: 'none' } }) : new AudioCtx();
+    if (later) {
+      const ctx = this.ctx;
+      ctx.setSinkId('').catch(() => {
+        // could not switch: start again the ordinary way, or the game would stay silent
+        this._openDeviceNow = true;
+        const resume = ctx.state === 'running';
+        ctx.close().catch(() => {});
+        this.ctx = null;
+        this._building = !resume;
+        this.init();
+        this._building = false;
+      });
+    }
     if (this.ctx.state === 'suspended' && !this._building) {
       this.ctx.resume().catch(() => {});
     }
@@ -362,45 +383,83 @@ export class SoundEngine {
     sub.stop(now + 0.21);
   }
 
-  playTieLaser() {
+  /** Starts computing the TIE sounds (tie-sounds.js) in a background worker. Until one is ready it stays silent. */
+  loadTieSounds() {
+    if (this._tieBank || !this.ctx) return;
+    this._tieBank = {};
+    const rate = this.ctx.sampleRate;
+    const keep = ({ kind, ship, data }) => {
+      const buffer = this.ctx.createBuffer(1, data.length, rate);
+      buffer.copyToChannel(data, 0);
+      ((this._tieBank[kind] ??= {})[ship] ??= []).push(buffer);
+    };
+    let started = false;
+    const onMainThread = async () => { // browsers without module workers: one sound at a time, with pauses
+      if (started) return;
+      started = true;
+      this._tieBank = {};
+      const { renderAll } = await import('./tie-sounds.js');
+      for (const sound of renderAll(rate)) {
+        keep(sound);
+        await new Promise((r) => setTimeout(r, 120));
+      }
+    };
+    try {
+      const worker = new Worker(new URL('./tie-sounds-worker.js', import.meta.url), { type: 'module' });
+      worker.onmessage = ({ data }) => keep(data);
+      worker.onerror = () => { worker.terminate(); onMainThread(); };
+      worker.postMessage({ rate });
+    } catch {
+      onMainThread();
+    }
+  }
+
+  /** A random take of a TIE sound, or undefined while it is still being computed. */
+  _tieTake(kind, ship) {
+    const takes = this._tieBank?.[kind]?.[ship];
+    return takes && takes[Math.floor(Math.random() * takes.length)];
+  }
+
+  /** Cannon of a TIE. Gunboat turrets use the bomber's heavy one. */
+  playTieLaser(variant = 'fighter') {
     if (!this._ensureReady()) return;
+    const buffer = this._tieTake('cannon', variant === 'turret' ? 'bomber' : variant);
+    if (!buffer) return;
     const now = this.ctx.currentTime;
     // Cap overlapping TIE blaster voices (a full armada firing bursts can stack dozens)
     this._tieLaserEnds = (this._tieLaserEnds || []).filter((t) => t > now);
     if (this._tieLaserEnds.length >= MAX_TIE_LASER_VOICES) return;
     this._tieLaserEnds.push(now + 0.27);
-
-    // Classic TIE Fighter twin-ion laser: nasal high-Q bandpass sweep + detuned sawtooth pair
-    const osc1 = this.ctx.createOscillator();
-    const osc2 = this.ctx.createOscillator();
-    const filter = this.ctx.createBiquadFilter();
-    const gain = this.ctx.createGain();
-
-    osc1.type = 'sawtooth';
-    osc2.type = 'sawtooth';
-    osc1.frequency.setValueAtTime(920, now);
-    osc1.frequency.exponentialRampToValueAtTime(110, now + 0.25);
-    osc2.frequency.setValueAtTime(965, now);
-    osc2.frequency.exponentialRampToValueAtTime(124, now + 0.25);
-
-    filter.type = 'bandpass';
-    filter.Q.value = 5.4;
-    filter.frequency.setValueAtTime(1450, now);
-    filter.frequency.exponentialRampToValueAtTime(280, now + 0.25);
-
-    gain.gain.setValueAtTime(0.24, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.26);
-
-    osc1.connect(filter);
-    osc2.connect(filter);
-    filter.connect(gain);
-    gain.connect(this.masterGain);
+    const src = this.ctx.createBufferSource(), gain = this.ctx.createGain();
+    src.buffer = buffer;
+    src.playbackRate.value = 0.96 + Math.random() * 0.08;
+    gain.gain.value = TIE_LASER_LEVEL;
+    src.connect(gain).connect(this.masterGain);
     if (this.springBus) gain.connect(this.springBus);
+    src.start(now);
+  }
 
-    osc1.start(now);
-    osc2.start(now);
-    osc1.stop(now + 0.27);
-    osc2.stop(now + 0.27);
+  /**
+   * Howl of a TIE passing the player, started so that it peaks in `timeToPass` seconds. Returns a handle to steer it:
+   * pan(-1 left .. 1 right) and stop(); or null if it cannot play now (too many at once, or not computed yet).
+   */
+  playTieFlyby(variant, { timeToPass, level = 1, pan = 0 }) {
+    if (!this._ensureReady()) return null;
+    const ctx = this.ctx, now = ctx.currentTime, buffer = this._tieTake('flyby', variant);
+    this._flybyEnds = (this._flybyEnds || []).filter((t) => t > now);
+    if (!buffer || this._flybyEnds.length >= MAX_FLYBY_VOICES || now < (this._nextFlyby || 0)) return null;
+    this._nextFlyby = now + 0.45;
+    this._flybyEnds.push(now + buffer.duration * 0.75);
+    const src = ctx.createBufferSource(), gain = ctx.createGain(), panner = ctx.createStereoPanner?.();
+    src.buffer = buffer;
+    gain.gain.setValueAtTime(0, now);
+    gain.gain.linearRampToValueAtTime(TIE_FLYBY_LEVEL * level, now + 0.08);
+    src.connect(gain);
+    if (panner) { panner.pan.value = pan; gain.connect(panner).connect(this.masterGain); } else gain.connect(this.masterGain);
+    src.start(now, Math.max(0, TIE_ENGINES[variant].pass - timeToPass));
+    const voice = { playing: true, pan: (v) => panner?.pan.setTargetAtTime(v, ctx.currentTime, 0.05), stop: () => { gain.gain.setTargetAtTime(0, ctx.currentTime, 0.06); src.stop(ctx.currentTime + 0.35); } };
+    src.onended = () => (voice.playing = false);
+    return voice;
   }
 
   playTorpedoLaunch() {

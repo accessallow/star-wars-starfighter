@@ -1508,7 +1508,7 @@ export class WorldSimulator {
     this.playerModel.userData.wings.forEach((w, i) => {
       w.rotation.z = THREE.MathUtils.lerp(w.rotation.z, wingAngles[i], dt * 8);
     });
-    const flameScale = 0.75 + (this.speed / this.boostSpeed) * 1.2 + Math.random() * 0.2;
+    const flameScale = 0.75 + (this.speed / this.boostSpeed) * 1.2 + Math.random() * 0.05;
     for (const flame of this.playerModel.userData.engineFlames) {
       flame.scale.set(1, 1, flameScale);
     }

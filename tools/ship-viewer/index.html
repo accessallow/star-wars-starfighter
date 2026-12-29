@@ -1,0 +1,111 @@
+<!doctype html>
+<!--
+  Ship viewer: the game's detailed ships (src/ship-designs.js) one at a time, in the game's own lighting.
+  Serve the repo (python server.py 8123) and open /tools/ship-viewer/.
+  ?shot=<id>[&view=front|side|rear|top|chase][&boost] renders one ship without the interface, for still pictures.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Ship viewer</title>
+<link rel="icon" href="data:," />
+<script type="importmap">{ "imports": { "three": "../../vendor/three/three.module.min.js" } }</script>
+<style>
+  :root { --ink: #e4e6e6; --dim: #9aa1a6; --line: #2b3238; --bg: #0b0e11; --mark: #d9643f; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body { background: var(--bg); color: var(--ink); font: 15px/1.5 "Segoe UI", system-ui, sans-serif; display: grid; grid-template-rows: auto 1fr auto; overflow: hidden; }
+  nav { display: flex; flex-wrap: wrap; gap: 6px 28px; padding: 12px 20px; border-bottom: 1px solid var(--line); }
+  .group { display: flex; align-items: center; gap: 4px; }
+  .group > span { color: var(--dim); font-size: 13px; margin-right: 6px; }
+  button { font: inherit; font-size: 14px; color: var(--ink); background: none; border: 1px solid transparent; border-radius: 4px; padding: 6px 10px; cursor: pointer; }
+  button:hover { background: #1a2025; }
+  button:focus-visible { outline: 2px solid var(--mark); outline-offset: 1px; }
+  button[aria-pressed="true"] { border-color: var(--mark); background: #1d1a19; }
+  #stage { position: relative; min-height: 0; }
+  canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; cursor: grab; touch-action: none; }
+  footer { padding: 12px 20px 16px; border-top: 1px solid var(--line); display: flex; flex-wrap: wrap; gap: 8px 32px; align-items: start; justify-content: space-between; }
+  footer p { margin: 0; max-width: 78ch; } footer h1 { font-size: 17px; margin: 0 0 2px; font-weight: 600; }
+  .tools { display: flex; gap: 4px; flex-wrap: wrap; }
+  body.shot { display: block; } body.shot nav, body.shot footer { display: none; } body.shot #stage { height: 100%; }
+  @media (max-width: 700px) { nav { gap: 4px 14px; padding: 8px 12px; } footer { padding: 10px 12px; } }
+</style>
+</head>
+<body>
+<nav id="nav" aria-label="Ships"></nav>
+<main id="stage"><canvas id="c" aria-label="3D view: drag to turn, scroll to zoom"></canvas></main>
+<footer><div><h1 id="name"></h1><p id="note"></p></div>
+  <div class="tools"><button data-view="front">Front</button><button data-view="side">Side</button><button data-view="rear">Rear</button><button data-view="top">Top</button><button data-view="chase">Chase view</button><button id="spin" aria-pressed="true">Rotate</button><span id="paint" hidden></span><span id="engine"><button id="boost" aria-pressed="false">Boost</button><button id="blue" aria-pressed="false">Blue exhaust</button></span><button id="light" aria-pressed="false">Softer blue light</button></div></footer>
+<script type="module">
+import * as THREE from 'three';
+import * as MODELS from '../../src/models.js';
+
+const gunboat = (id) => { const g = MODELS.createGunboat(id); for (const p of MODELS.GUNBOAT_TURRET_MOUNTS) { const t = MODELS.createGunboatTurret(); t.position.set(...p); g.add(t); } return g; };
+const SHIPS = {
+  xwing: { set: 'Player', label: 'X-Wing', d: 11.5, make: () => MODELS.createXWing(), note: 'T-70: half-round engines that close into one circle when the wings fold.' },
+  gr75: { set: 'Rebel', label: 'GR-75 transport', d: 33, make: () => MODELS.createRebelTransport(), note: 'Escort missions.' },
+  nebulon: { set: 'Rebel', label: 'Nebulon-B', d: 138, y: -8, make: () => MODELS.createRebelCruiser('nebulon'), note: 'Defence missions; picked at random with the Mon Calamari cruiser.' },
+  moncal: { set: 'Rebel', label: 'Mon Calamari', d: 122, make: () => MODELS.createRebelCruiser('moncal'), note: 'Defence missions; picked at random with the Nebulon-B.' },
+  raider: { set: 'Imperial', label: 'Raider gunboat', d: 31, make: () => gunboat('raider'), note: 'Boss of every fifth wave; picked at random with the Gozanti.' },
+  gozanti: { set: 'Imperial', label: 'Gozanti gunboat', d: 31, make: () => gunboat('gozanti'), note: 'Boss of every fifth wave; picked at random with the Raider.' },
+  fighter: { set: 'TIE', tie: true, label: 'Fighter', d: 11.5, note: 'Tall hexagonal wings with ridged panels, eight-pane window, chin guns, engines beside a hexagonal rear window.' },
+  interceptor: { set: 'TIE', tie: true, label: 'Interceptor', d: 12.5, note: 'Dagger wings that lean inward, with a slot for the pilot\u2019s view and a gun on each of the four tips.' },
+  bomber: { set: 'TIE', tie: true, label: 'Bomber', d: 13, note: 'Two hulls: the pilot on one side, torpedo tubes on the other. Bent wings.' },
+  vader: { set: 'TIE', tie: true, label: 'Vader', d: 13, note: 'Advanced x1: bent wings, a long rear hull and darker paint.' }
+};
+const VIEWS = { front: [-0.62, 0.36, -0.72], side: [-1, 0.12, 0.02], rear: [0.42, 0.34, 0.86], top: [-0.25, 1, -0.3], chase: [0, 0.19, 1] };
+const q = new URLSearchParams(location.search), shot = q.get('shot');
+const canvas = document.getElementById('c'), stage = document.getElementById('stage');
+const r = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: !!shot });
+r.setPixelRatio(Math.min(2, devicePixelRatio)); r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 1.15;
+// The game's lights (src/environment.js); "softer" is a suggested grade with a less saturated fill
+const scene = () => { const s = new THREE.Scene(); s.background = new THREE.Color(0x0b0e11); const amb = new THREE.AmbientLight(0x5577aa, 0.95), sun = new THREE.DirectionalLight(0xfff5e0, 2.4), rim = new THREE.DirectionalLight(0x3888ff, 0.9); sun.position.set(-450, 350, -80); rim.position.set(400, -180, 350); s.add(amb, sun, rim); s.userData = { amb, sun, rim }; return s; };
+const B = scene(), cam = new THREE.PerspectiveCamera(38, 1, 0.1, 2000);
+const soften = (on) => { for (const s of [B]) { s.userData.amb.color.set(on ? 0x7d8796 : 0x5577aa); s.userData.rim.color.set(on ? 0x93b2d6 : 0x3888ff); } };
+const cache = {}; let elite = q.has('elite'); let id = shot || q.get('ship') || 'xwing', dir = new THREE.Vector3(...VIEWS[q.get('view') || 'front']).normalize(), zoom = 1, spin = !shot, dirty = true;
+function show(next) {
+  id = next; const d = SHIPS[id], o = (cache[d.tie ? `${id}|${elite}` : id] ??= d.tie ? MODELS.createTieShip(id, { elite }) : d.make());
+  document.getElementById('paint').hidden = !d.tie || id === 'vader';
+  if (B.userData.ship) B.remove(B.userData.ship); B.userData.ship = o; B.add(o);
+  document.getElementById('name').textContent = d.label; document.getElementById('note').textContent = d.note;
+  document.querySelectorAll('nav button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.id === id)); dirty = true;
+}
+const nav = document.getElementById('nav');
+for (const set of new Set(Object.values(SHIPS).map((s) => s.set))) { const g = document.createElement('div'); g.className = 'group'; g.innerHTML = `<span>${set}</span>`; for (const k in SHIPS) if (SHIPS[k].set === set) { const b = document.createElement('button'); b.textContent = SHIPS[k].label; b.dataset.id = k; b.onclick = () => show(k); g.append(b); } nav.append(g); }
+const paint = document.getElementById('paint');
+const eliteB = document.createElement('button'); eliteB.textContent = 'Elite trim'; eliteB.onclick = () => { elite = !elite; mark(); show(id); }; paint.append(eliteB);
+const mark = () => eliteB.setAttribute('aria-pressed', elite); mark();
+document.querySelectorAll('[data-view]').forEach((b) => (b.onclick = () => { dir.set(...VIEWS[b.dataset.view]).normalize(); setSpin(false); }));
+const spinB = document.getElementById('spin'), setSpin = (v) => { spin = v; spinB.setAttribute('aria-pressed', v); dirty = true; }; spinB.onclick = () => setSpin(!spin);
+const lightB = document.getElementById('light'); lightB.onclick = () => { const on = lightB.getAttribute('aria-pressed') !== 'true'; lightB.setAttribute('aria-pressed', on); soften(on); dirty = true; };
+let boostOn = q.has('boost'), boost = boostOn ? 1 : 0; const boostB = document.getElementById('boost'), blueB = document.getElementById('blue');
+boostB.onclick = () => { boostOn = !boostOn; boostB.setAttribute('aria-pressed', boostOn); };
+const paintExhaust = (name) => { cache.xwing?.userData.exhaust.setColor(name); };
+blueB.onclick = () => { const on = blueB.getAttribute('aria-pressed') !== 'true'; blueB.setAttribute('aria-pressed', on); paintExhaust(on ? 'blue' : 'red'); };
+function engines(time, dt) {
+  const u = B.userData.ship.userData, on = !!u.exhaust; document.getElementById('engine').hidden = !on; if (!on) return;
+  boost += ((boostOn ? 1 : 0) - boost) * Math.min(1, dt * 5); const k = 0.75 + (46 / 112 + (1 - 46 / 112) * boost) * 1.2;
+  for (const f of u.engineFlames) f.scale.z = k; // same throttle rule as the game
+  dirty = true;
+}
+let drag = null; canvas.onpointerdown = (e) => { drag = [e.clientX, e.clientY]; canvas.setPointerCapture(e.pointerId); setSpin(false); }; canvas.onpointerup = canvas.onpointercancel = () => (drag = null);
+const turn = (dx, dy) => { const s = new THREE.Spherical().setFromVector3(dir); s.theta -= dx; s.phi = THREE.MathUtils.clamp(s.phi - dy, 0.05, 3.09); dir.setFromSpherical(s); dirty = true; };
+canvas.onpointermove = (e) => { if (!drag) return; turn((e.clientX - drag[0]) * 0.008, (e.clientY - drag[1]) * 0.008); drag = [e.clientX, e.clientY]; };
+canvas.addEventListener('wheel', (e) => { e.preventDefault(); zoom = THREE.MathUtils.clamp(zoom * Math.exp(e.deltaY * 0.001), 0.3, 2.5); dirty = true; }, { passive: false });
+if (matchMedia('(prefers-reduced-motion: reduce)').matches) setSpin(false);
+function draw() {
+  const w = stage.clientWidth, h = stage.clientHeight; if (r.domElement.width !== Math.floor(w * r.getPixelRatio()) || r.domElement.height !== Math.floor(h * r.getPixelRatio())) r.setSize(w, h, false);
+  cam.aspect = w / h; cam.position.copy(dir).multiplyScalar(SHIPS[id].d * zoom * Math.max(1, 1.45 / cam.aspect)); cam.lookAt(0, 0, 0); cam.position.y += SHIPS[id].y || 0;
+  // same light colours and strengths as the game; the sun stays over the viewer's shoulder so every angle is readable
+  const th = Math.atan2(dir.x, dir.z); for (const s of [B]) { s.userData.sun.position.set(450 * Math.cos(th) + 380 * Math.sin(th), 350, -450 * Math.sin(th) + 380 * Math.cos(th)); s.userData.rim.position.set(-400 * Math.cos(th) - 300 * Math.sin(th), -180, 400 * Math.sin(th) - 300 * Math.cos(th)); } cam.updateProjectionMatrix();
+  r.render(B, cam);
+}
+if (q.has('soft')) soften(true);
+if (shot) document.body.classList.add('shot');
+show(id); if (q.has('blue')) paintExhaust('blue'); engines(0, 0);
+let last = performance.now(); addEventListener('resize', () => (dirty = true));
+requestAnimationFrame(function loop(t) { requestAnimationFrame(loop); if (spin && !document.hidden) { turn((t - last) * -0.00025, 0); } if (!document.hidden && !shot) engines(t / 1000, Math.min(0.05, (t - last) / 1000)); last = t; if (dirty) { dirty = false; draw(); window.ready = true; } });
+</script>
+</body>
+</html>

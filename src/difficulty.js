@@ -6,7 +6,7 @@
 // extraEnemies   ships added to (or removed from) every wave
 // shield*        how forgiving the X-Wing's own recovery is
 // dropChance     chance that a TIE fighter/interceptor drops a power-up (bombers, Vader, bosses always do)
-// continues      continues per mission; continuePenalty is the share of the score a continue costs
+// continues      continues per mission (each one resets the score to 0)
 // scoreMult      every point is worth more on a harder level
 // lockReaction   seconds of your target lock before an agile TIE breaks away (lower = twitchier)
 // dodgers        which ships dodge a lock: 'agile' (interceptors, Vader) or 'all' (fighters too)
@@ -36,7 +36,6 @@ export const DIFFICULTIES = {
     dropChance: 0.4,
     torpedoRegen: 3.0,
     continues: Infinity,
-    continuePenalty: 0,
     scoreMult: 0.75,
     missileWave: 5,
     lockReaction: 1.2,
@@ -68,7 +67,6 @@ export const DIFFICULTIES = {
     dropChance: 0.32,
     torpedoRegen: 3.5,
     continues: Infinity,
-    continuePenalty: 0,
     scoreMult: 1,
     missileWave: 4,
     lockReaction: 0.78,
@@ -86,7 +84,7 @@ export const DIFFICULTIES = {
     id: 'ace',
     label: 'ACE',
     short: 'ACE',
-    blurb: 'Sharper TIE pilots, slower shields, 2 continues that cost score',
+    blurb: 'Sharper TIE pilots, slower shields, 2 continues',
     enemyAimSpread: 1.55,
     enemyLaserDamage: 0.78,
     enemyHp: 1.15,
@@ -100,7 +98,6 @@ export const DIFFICULTIES = {
     dropChance: 0.25,
     torpedoRegen: 5.0,
     continues: 2,
-    continuePenalty: 0.25,
     scoreMult: 1.5,
     missileWave: 4,
     lockReaction: 0.6,
@@ -132,7 +129,6 @@ export const DIFFICULTIES = {
     dropChance: 0.18,
     torpedoRegen: 6.5,
     continues: 0,
-    continuePenalty: 0,
     scoreMult: 2.2,
     missileWave: 3,
     lockReaction: 0.45,

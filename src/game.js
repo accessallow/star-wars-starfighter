@@ -4,6 +4,7 @@ import { buildSpaceEnvironment } from './environment.js';
 import { HudManager } from './hud.js';
 import { CockpitOverlay } from './cockpit.js';
 import {
+  CRUISER_DESIGNS,
   createGunboat,
   createGunboatTurret,
   createPowerupMesh,
@@ -11,6 +12,7 @@ import {
   createRebelTransport,
   createTieShip,
   createXWing,
+  GUNBOAT_DESIGNS,
   GUNBOAT_TURRET_MOUNTS,
   GUNBOAT_SCALE
 } from './models.js';
@@ -30,13 +32,15 @@ import { AdaptiveResolution, rememberGpuInfo, resolveQuality } from './quality.j
 import { DIFFICULTIES, getDifficultyId, setDifficultyId, readHighScore, writeHighScore } from './difficulty.js';
 import { ManeuverSystem, MANEUVER_KEYS, FLARE_KEY } from './maneuvers.js';
 import { GalaxyMap } from './galaxy-map.js';
+import { getShipTextures, setShipDetail } from './ship-kit.js';
 import { LeaderboardUI } from './leaderboard-ui.js';
 
 // EXIT GAME from a paused mission: how long to wait for the leaderboard's answer, and how long to show it
 const EXIT_SUBMIT_WAIT_MS = 6000;
 const EXIT_MESSAGE_MS = 2200;
 
-const ARENA_RADIUS = 1200;
+const ARENA_RADIUS = 1200; // beyond this: "leaving combat zone" warning, the pilot keeps full control
+const ARENA_TURN_RADIUS = 1400; // beyond this: automatic U-turn back towards the centre
 const POWERUP_PULL_RANGE = 165;
 const MAX_LASER_BOOST_TIME = 10.0;
 const SMALL_ASTEROID_MAX_RADIUS = 10.5;
@@ -143,6 +147,7 @@ export class StarfighterGame {
       antialias: this.quality.antialias,
       powerPreference: 'high-performance'
     });
+    rememberGpuInfo(this.renderer.getContext()); // now, before there is work queued that it would have to wait for
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.15;
@@ -162,6 +167,7 @@ export class StarfighterGame {
     // Player X-Wing container (physics transform) + visual model (banks during turns)
     this.playerRoot = new THREE.Group();
     this.playerRoot.rotation.order = 'YXZ';
+    setShipDetail(this.quality.shipDetail); // before the first ship is built
     this.playerModel = createXWing({ boostLight: this.quality.boostLight });
     this.playerRoot.add(this.playerModel);
     this.scene.add(this.playerRoot);
@@ -237,6 +243,8 @@ export class StarfighterGame {
     this.lockBeepTimer = 0;
     this.manualTargetTimer = 0;
     this._focusExtend = false; // focus assist is flying out after a pass on a gunboat (see _updatePlayer)
+    this._zoneWarnTimer = 0; // seconds until the "leaving combat zone" warning may repeat
+    this._zoneTurnAt = ARENA_TURN_RADIUS; // distance of the next automatic U-turn (see _updateArenaEdge)
     this.leadWorldPos = new THREE.Vector3();
 
     // Dynamic entity pools
@@ -562,10 +570,12 @@ export class StarfighterGame {
 
     this._buildJediRig();
     this._prewarmShaders();
-    rememberGpuInfo(this.renderer.getContext());
     // Opening the audio device can take 100 ms - 1.5 s on Windows. Do it while the menu is idle
     // (the context starts suspended and is resumed by the LAUNCH click) instead of on the click.
-    setTimeout(() => this.sound.prepare(), 600);
+    setTimeout(() => {
+      this.sound.prepare();
+      this.sound.loadTieSounds();
+    }, 600);
     // Lay out, raster and GPU-compile the HUD under the menu, so the LAUNCH click doesn't pay for it.
     // Started now, it overlaps the start-up shader compiles instead of adding a stall to the menu.
     this.hud.prewarm();
@@ -582,19 +592,13 @@ export class StarfighterGame {
   }
 
   /**
-   * Compiles every shader program the game can use while the menu is showing, so the first
-   * explosion / TIE variant / powerup / Jedi Blast never stalls the frame with a shader compile.
+   * Compiles the shader programs of the menu scene and the effects, so the first explosion / powerup / Jedi Blast never
+   * stalls the frame with a shader compile. The menu's picture waits for it (_shadersReady): drawing sooner would freeze the
+   * page until the graphics driver is done. The other ships follow one by one (_prepareShips).
    */
   _prewarmShaders() {
     const warm = new THREE.Group();
     warm.position.set(0, -5000, 0);
-    for (const v of ['fighter', 'interceptor', 'bomber', 'vader']) warm.add(createTieShip(v));
-    // elite trim + gunboat materials, so the first elite or boss wave does not stall on shader compiles
-    warm.add(createTieShip('fighter', { elite: true }));
-    warm.add(createGunboat());
-    warm.add(createGunboatTurret());
-    warm.add(createRebelTransport());
-    warm.add(createRebelCruiser());
     for (const t of ['shield', 'torpedo', 'laser']) warm.add(createPowerupMesh(t));
     warm.add(new THREE.Mesh(this.enemyMissileGeo, this.enemyMissileMat));
     warm.add(new THREE.Mesh(this.shieldFx.mesh.geometry, this.shieldFx.material));
@@ -605,12 +609,17 @@ export class StarfighterGame {
     const spriteMat = new THREE.SpriteMaterial({ map: this.empSparkTex, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false });
     warm.add(new THREE.Sprite(spriteMat));
     this.scene.add(warm);
+    setTimeout(() => (this._shadersReady = true), 12000); // never wait forever
 
     const done = () => {
       this.scene.remove(warm);
       arcGeo.dispose();
       arcMat.dispose();
       spriteMat.dispose();
+      this._gpuIdle().then(() => {
+        this._shadersReady = true;
+        setTimeout(() => this._prepareShips(), 100);
+      });
     };
     try {
       if (typeof this.renderer.compileAsync === 'function') {
@@ -622,6 +631,45 @@ export class StarfighterGame {
     } catch {
       done();
     }
+  }
+
+  /** Resolves when the graphics card has finished the work queued so far, without freezing the page (5 s at most). */
+  async _gpuIdle() {
+    const gl = this.renderer.getContext();
+    const fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+    if (!fence) return; // context lost
+    gl.flush();
+    for (let i = 0; i < 300 && gl.getSyncParameter(fence, gl.SYNC_STATUS) !== gl.SIGNALED; i++) await new Promise((r) => setTimeout(r, 16));
+    gl.deleteSync(fence);
+  }
+
+  /**
+   * Builds the enemy and Rebel ships one at a time while the menu shows, uploads their textures and compiles their
+   * shaders, so no wave stalls on its first ship. Pauses during a fight; a ship needed sooner is built on the spot.
+   */
+  async _prepareShips() {
+    const jobs = [
+      ...['fighter', 'interceptor', 'bomber', 'vader'].map((v) => () => createTieShip(v)),
+      ...['fighter', 'interceptor', 'bomber'].map((v) => () => createTieShip(v, { elite: true })),
+      ...Object.keys(GUNBOAT_DESIGNS).map((id) => () => createGunboat(id)),
+      createGunboatTurret,
+      createRebelTransport,
+      ...Object.keys(CRUISER_DESIGNS).map((id) => () => createRebelCruiser(id))
+    ];
+    const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+    let uploaded = 0;
+    for (const job of jobs) {
+      while (this.mode === 'playing' && !this.isWarping) await pause(500);
+      const ship = job();
+      await pause(16);
+      for (const textures = getShipTextures(); uploaded < textures.length; uploaded++) {
+        this.renderer.initTexture(textures[uploaded]);
+        await pause(16);
+      }
+      await this.renderer.compileAsync(ship, this.camera, this.scene).catch(() => {});
+      await this._gpuIdle();
+    }
+    this.shipsReady = true;
   }
 
   togglePerfOverlay() {
@@ -1064,15 +1112,14 @@ export class StarfighterGame {
   continueGame() {
     if (this.mode !== 'gameover' || this.continuesLeft <= 0) return;
     this.continuesLeft -= 1;
-    // A continue on the harder levels costs part of the score
-    const penalty = Math.floor(this.score * this.diff.continuePenalty);
-    this.score -= penalty;
+    // A continue starts the score again from zero (the run so far was already saved and submitted by _gameOver)
+    this.score = 0;
     this.streak = 0;
     this.sound.init();
     this.sound.startMusic(this.wave);
     this.sound.setMusicIntensity(this.isWarping ? 0.45 : 1.0);
 
-    // Restore survivability while keeping wave, sector, score, kills, and remaining enemies
+    // Restore survivability while keeping wave, sector, kills, and remaining enemies
     this.shield = this.maxShield;
     this.hull = this.maxHull;
     this.laserEnergy = 100;
@@ -1127,7 +1174,7 @@ export class StarfighterGame {
     this.cockpit.setVisible(this.cameraMode === 'cockpit');
     this._toggleOverlay('gameover-screen', false);
     const left = Number.isFinite(this.continuesLeft) ? ` — ${this.continuesLeft} CONTINUE${this.continuesLeft === 1 ? '' : 'S'} LEFT` : '';
-    this.hud.showWaveBanner(`RESUMING WAVE ${this.wave}`, penalty > 0 ? `-${penalty} POINTS${left}` : `SHIELDS RESTORED — STAY ON TARGET${left}`);
+    this.hud.showWaveBanner(`RESUMING WAVE ${this.wave}`, `SHIELDS RESTORED — SCORE RESET${left}`);
   }
 
   pause() {
@@ -1322,8 +1369,8 @@ export class StarfighterGame {
       let text = `DIFFICULTY: ${this.diff.label} • BEST STREAK ${this.bestStreak}`;
       if (!canContinue) {
         text += this.diff.continues === 0 ? ' — NO SECOND CHANCES' : ' — NO CONTINUES LEFT';
-      } else if (this.diff.continuePenalty > 0) {
-        text += ` — A CONTINUE COSTS ${Math.round(this.diff.continuePenalty * 100)}% OF YOUR SCORE`;
+      } else {
+        text += ' — CONTINUING RESETS YOUR SCORE TO 0';
       }
       note.textContent = text;
     }
@@ -1899,7 +1946,7 @@ export class StarfighterGame {
     l.damage = enemy.damage * this.diff.enemyLaserDamage;
     l.life = 2.2;
     this.lasers.push(l);
-    if (startPos.distanceTo(this.playerRoot.position) < 260) this.sound.playTieLaser();
+    if (startPos.distanceTo(this.playerRoot.position) < 260) this.sound.playTieLaser(enemy.variant);
   }
 
   _damageFriendly(f, amount, pos) {
@@ -2108,6 +2155,10 @@ export class StarfighterGame {
     if (document.hidden) {
       this._lastTime = now;
       this._lastRawTime = 0;
+      return;
+    }
+    if (!this._shadersReady) { // drawing now would freeze the page; an early launch simply starts when they are
+      this._lastTime = now;
       return;
     }
     const rawMs = this._lastRawTime ? now - this._lastRawTime : 16.7;
@@ -2744,6 +2795,44 @@ export class StarfighterGame {
     }
   }
 
+  /**
+   * Digital steering axis from the held keys: +1, -1 or 0. With both directions held the one pressed last wins
+   * (this.keys is a Set, which keeps press order), so rolling from A to D never stalls the turn in between.
+   */
+  _heldAxis(plusA, plusB, minusA, minusB) {
+    let dir = 0;
+    for (const code of this.keys) {
+      if (code === plusA || code === plusB) dir = 1;
+      else if (code === minusA || code === minusB) dir = -1;
+    }
+    return dir;
+  }
+
+  /** Edge of the sector: a warning first, then (still flying outward) an automatic U-turn towards the centre. */
+  _updateArenaEdge(dt) {
+    this._zoneWarnTimer = Math.max(0, this._zoneWarnTimer - dt);
+    const pos = this.playerRoot.position;
+    const dist = pos.length();
+    if (dist <= ARENA_RADIUS) {
+      this._zoneTurnAt = ARENA_TURN_RADIUS;
+      return;
+    }
+    const fwd = this._tmpVec.set(0, 0, -1).applyQuaternion(this.playerRoot.quaternion);
+    if (fwd.dot(pos) <= 0) return; // already on the way back in
+    if (dist > this._zoneTurnAt) {
+      if (this.maneuvers.startReturn()) {
+        // Until the ship has been back inside, the next turn comes only 200 further out: circling at the edge
+        // (a turn key held) would otherwise lose the controls again every few seconds.
+        this._zoneTurnAt = dist + 200;
+        this._zoneWarnTimer = 3;
+        this.hud.showCallout('RETURNING TO COMBAT ZONE', 'warn', 2);
+      }
+    } else if (this._zoneWarnTimer <= 0 && !this.maneuvers.active) {
+      this._zoneWarnTimer = 3;
+      this.hud.showCallout('LEAVING COMBAT ZONE — TURN BACK', 'danger', 2.2);
+    }
+  }
+
   _updatePlayer(dt) {
     // 1) Pure delta-based mouse steering (zero world rotation when mouse stops) + keyboard steering
     const yawFromMouse = -this.mouseDelta.x;
@@ -2755,30 +2844,34 @@ export class StarfighterGame {
     let targetPitchRate = 0;
 
     // A/D and Arrow keys turn cleanly and stop immediately on keyup
-    if (this.keys.has('KeyA') || this.keys.has('ArrowLeft')) targetYawRate += 1.65;
-    if (this.keys.has('KeyD') || this.keys.has('ArrowRight')) targetYawRate -= 1.65;
-    if (this.keys.has('ArrowUp')) targetPitchRate += 1.35;
-    if (this.keys.has('ArrowDown')) targetPitchRate -= 1.35;
+    const yawKey = this._heldAxis('KeyA', 'ArrowLeft', 'KeyD', 'ArrowRight');
+    const pitchKey = this._heldAxis('ArrowUp', null, 'ArrowDown', null);
+    targetYawRate += yawKey * 1.65;
+    targetPitchRate += pitchKey * 1.35;
 
-    // Target Focus Assist: hold Z or Control to smoothly track the auto-targeted enemy
-    if ((this.keys.has('KeyZ') || this.keys.has('ControlLeft') || this.keys.has('ControlRight')) && this.lockedTarget) {
+    // Target Focus Assist: hold Z or Control to smoothly track the auto-targeted enemy. A steering key always
+    // wins: the assist lets go while one is held, and picks the same target up again on release.
+    let focusSpeedCap = Infinity;
+    if (yawKey === 0 && pitchKey === 0 && (this.keys.has('KeyZ') || this.keys.has('ControlLeft') || this.keys.has('ControlRight')) && this.lockedTarget) {
       const aimDir = this._tmpVec.copy(this.leadWorldPos).sub(this.playerRoot.position).normalize();
       // Against a gunboat (the target itself or one of its turrets) the assist flies attack runs. Aiming
       // straight at the hull flew the X-Wing into it (the contact then shoved the nose away and cost hull),
       // and turning back at point-blank range only circled the hull with the guns never on target.
-      //  - on a course that would hit the hull within ~1.3 s, it bends just enough to skim the edge;
+      //  - it eases the throttle off as the hull gets close, for a long steady shot (Shift overrides this);
+      //  - on a course that would hit the hull within ~1 s, it bends just enough to skim the edge;
       //  - once it has overshot (close, target well off the nose) it extends away, then turns in again.
       const hull = this.lockedTarget.kind === 'gunboat' ? this.lockedTarget : this.lockedTarget.kind === 'turret' ? this.lockedTarget.parent : null;
       if (hull) {
         const fwd = this._tmpVec2.set(0, 0, -1).applyQuaternion(this.playerRoot.quaternion);
         const rel = this._tmpVec3.copy(hull.mesh.position).sub(this.playerRoot.position);
         const clear = rel.length() - hull.hitRadius;
-        if (this._focusExtend ? clear > 110 : clear < 45 && fwd.dot(aimDir) < 0.6) this._focusExtend = !this._focusExtend;
+        if (this._focusExtend ? clear > 80 : clear < 45 && fwd.dot(aimDir) < 0.6) this._focusExtend = !this._focusExtend;
         if (this._focusExtend) {
           aimDir.copy(rel).normalize().negate().addScaledVector(fwd, 0.6).normalize();
         } else {
+          focusSpeedCap = Math.max(this.minSpeed, clear * 0.35);
           const along = rel.dot(fwd); // distance ahead to the point of closest approach
-          if (along > 0 && along < Math.max(40, this.speed * 1.3)) {
+          if (along > 0 && along < Math.max(34, this.speed * 1.05)) {
             const miss = rel.addScaledVector(fwd, -along).negate(); // hull centre -> closest point of the path
             const missDist = miss.length();
             const safe = hull.hitRadius + 10;
@@ -2837,16 +2930,8 @@ export class StarfighterGame {
       this.noPitchTimer = 0;
     }
 
-    // Soft arena boundary leash: gently turn back if far outside combat zone
-    const distFromOrigin = this.playerRoot.position.length();
-    if (distFromOrigin > ARENA_RADIUS) {
-      const toCenter = this._tmpVec.copy(this.playerRoot.position).negate().normalize();
-      const targetYaw = Math.atan2(-toCenter.x, -toCenter.z);
-      let diff = targetYaw - this.yaw;
-      while (diff > Math.PI) diff -= Math.PI * 2;
-      while (diff < -Math.PI) diff += Math.PI * 2;
-      this.yaw += diff * dt * 1.5;
-    }
+    // Edge of the combat zone: warning, then an automatic U-turn (flown by the manoeuvre system below)
+    this._updateArenaEdge(dt);
 
     // Evasive manoeuvres: a loop or Split-S owns the orientation while it runs; the others nudge yaw/position
     const mv = this.maneuvers;
@@ -2865,6 +2950,7 @@ export class StarfighterGame {
     let targetSpeed = this.cruiseSpeed;
     if (this.keys.has('KeyW')) targetSpeed = this.maxSpeed;
     if (this.keys.has('KeyS')) targetSpeed = this.minSpeed;
+    targetSpeed = Math.min(targetSpeed, focusSpeedCap);
 
     if (overridden) {
       targetSpeed = mv.speedTarget;
@@ -2883,7 +2969,7 @@ export class StarfighterGame {
     this.playerRoot.position.addScaledVector(this._forward, this.speed * dt);
 
     // Engine flame flicker + S-foil slight tuck when boosting
-    const flameScale = 0.75 + (this.speed / this.boostSpeed) * 1.2 + Math.random() * 0.25;
+    const flameScale = 0.75 + (this.speed / this.boostSpeed) * 1.2 + Math.random() * 0.05; // the gas itself animates (exhaust.js)
     for (const flame of this.playerModel.userData.engineFlames) {
       flame.scale.set(1, 1, flameScale);
     }
@@ -3907,6 +3993,23 @@ export class StarfighterGame {
     return true;
   }
 
+  /** Starts a TIE's howl shortly before it passes close by, and keeps it on the side where the ship is. */
+  _updateFlybySound(e, enemyForward, playerForward, dt) {
+    const rel = this._sndVec.copy(e.mesh.position).sub(this.playerRoot.position);
+    const side = () => (rel.dot(this._eRight) / Math.max(8, rel.length())) * 0.85;
+    if (e.flyby?.playing) return e.flyby.pan(side());
+    e.flybyCooldown = (e.flybyCooldown || 0) - dt;
+    if (e.flybyCooldown > 0 || this.isWarping || rel.lengthSq() > 260 * 260) return;
+    // closest approach if both keep their course
+    const vel = this._sndRight.copy(enemyForward).multiplyScalar(e.speed * e.tacticSpeed).addScaledVector(playerForward, -this.speed);
+    const closing = -rel.dot(vel), v2 = vel.lengthSq(), time = closing / v2;
+    if (v2 < 20 * 20 || time < 0.15 || time > 0.7) return; // any earlier and it may still turn away
+    const miss = Math.sqrt(Math.max(0, rel.lengthSq() - closing * time));
+    if (miss > 75) return;
+    e.flyby = this.sound.playTieFlyby(e.variant, { timeToPass: time, level: 1 / (1 + (miss / 45) ** 2), pan: side() });
+    if (e.flyby) e.flybyCooldown = 4;
+  }
+
   _updateEnemies(dt) {
     this._updateSquadTactics(dt);
     const playerFwdNow = this._ePlayerFwd.set(0, 0, -1).applyQuaternion(this.playerRoot.quaternion);
@@ -4175,6 +4278,7 @@ export class StarfighterGame {
 
       enemyForward.set(0, 0, -1).applyQuaternion(e.mesh.quaternion);
       e.mesh.position.addScaledVector(enemyForward, e.speed * e.tacticSpeed * dt);
+      this._updateFlybySound(e, enemyForward, playerFwdNow, dt);
 
       // Fire green TIE lasers (holding fire if an asteroid blocks line of sight)
       e.fireTimer -= dt;
@@ -4268,7 +4372,7 @@ export class StarfighterGame {
     l.life = 2.2;
     this.lasers.push(l);
 
-    this.sound.playTieLaser();
+    this.sound.playTieLaser(enemy.variant);
   }
 
   _fireEnemyMissile(enemy) {
@@ -4497,6 +4601,7 @@ export class StarfighterGame {
   _destroyEnemy(index, blueBlast = false) {
     const e = this.enemies[index];
     const pos = e.mesh.position.clone();
+    if (e.flyby?.playing) e.flyby.stop();
 
     this._scoreKill(e.score);
     this.kills += 1;

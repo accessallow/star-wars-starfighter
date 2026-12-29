@@ -12,6 +12,7 @@ export const QUALITY_OPTIONS = ['auto', 'high', 'medium', 'low'];
 const TIERS = {
   high: {
     tier: 'high',
+    shipDetail: { textures: 1, greebles: 1, bump: true, farTies: 90 }, // see ship-kit.js
     antialias: true,
     maxPixelRatio: 1.5,
     minPixelRatio: 0.85,
@@ -37,6 +38,7 @@ const TIERS = {
   },
   medium: {
     tier: 'medium',
+    shipDetail: { textures: 1, greebles: 0.75, bump: true, farTies: 70 }, // see ship-kit.js
     antialias: true,
     maxPixelRatio: 1.25,
     minPixelRatio: 0.75,
@@ -60,6 +62,7 @@ const TIERS = {
   },
   low: {
     tier: 'low',
+    shipDetail: { textures: 0.5, greebles: 0.4, bump: false, farTies: 45 }, // see ship-kit.js
     antialias: false,
     maxPixelRatio: 1.0,
     minPixelRatio: 0.6,

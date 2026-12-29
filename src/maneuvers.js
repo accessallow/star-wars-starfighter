@@ -14,6 +14,9 @@ import * as THREE from 'three';
  * as a quaternion while they run and hand it back to the game's yaw/pitch/roll angles when they finish. The roll
  * and the break turn's bank only spin the X-Wing model, so the camera stays level.
  *
+ * RETURN is not on a key: the game starts it when you fly out of the combat zone (startReturn). It is a banked
+ * U-turn that ends with the nose on the sector's centre, then hands control straight back.
+ *
  * What makes them defensive (all tuned per difficulty in difficulty.js: maneuverCooldown, evadeMult, flares):
  *   - while one runs, enemy bolts fired at you are likely to be near misses (evade x evadeMult), and when it
  *     starts, bolts already in flight close to you can be dodged the same way
@@ -29,6 +32,8 @@ export const MANEUVERS = [
   { id: 'cut', key: '5', label: 'CUT', dur: 1.7, cooldown: 7, boost: 15, evade: 0.35, missiles: 'none', overshoot: 2.0 },
   { id: 'weave', key: '6', label: 'WEAVE', hold: true, dur: Infinity, cooldown: 1.5, boost: 10, drain: 14, evade: 0.5, missiles: 'none', overshoot: 0 }
 ];
+/** The automatic U-turn at the edge of the combat zone: no key, no cost, no cooldown (so not in the list above). */
+const RETURN = { id: 'return', dur: 1.5, evade: 0.6, missiles: 'near', overshoot: 0 };
 const BY_ID = Object.fromEntries(MANEUVERS.map((m) => [m.id, m]));
 /** KeyboardEvent.code -> manoeuvre id (top row and numpad). */
 export const MANEUVER_KEYS = Object.fromEntries(
@@ -137,6 +142,25 @@ export class ManeuverSystem {
     return true;
   }
 
+  /** Leaving the combat zone: turn back to the centre. False if a manoeuvre is running (it finishes first). */
+  startReturn() {
+    const g = this.game;
+    if (this.active && !this.active.def.hold) return false;
+    if (this.active) this._finish(true);
+    this._start(RETURN);
+    const a = this.active;
+    _to.copy(g.playerRoot.position).negate().normalize();
+    const yaw = Math.atan2(-_to.x, -_to.z) - g.yaw;
+    a.dyaw = Math.atan2(Math.sin(yaw), Math.cos(yaw));
+    // the short way round; when it is close to a full U-turn either way will do, so go the way you are steering
+    if (Math.abs(a.dyaw) > 2.6 && Math.sign(a.dyaw) !== a.side) a.dyaw += a.side * TWO_PI;
+    a.side = Math.sign(a.dyaw) || 1;
+    a.yaw0 = g.yaw;
+    a.pitch0 = g.pitch;
+    a.pitch1 = Math.asin(THREE.MathUtils.clamp(_to.y, -0.96, 0.96));
+    return true;
+  }
+
   fireFlares() {
     const g = this.game;
     if (g.mode !== 'playing' || g.isWarping || this.flareCooldown > 0) return;
@@ -218,6 +242,15 @@ export class ManeuverSystem {
           this.speedTarget = g.boostSpeed;
           this.boosting = true;
           break;
+        case 'return':
+          // absolute angles, so held keys and the mouse cannot fight the turn or leave a kick behind
+          g.yaw = a.yaw0 + a.dyaw * e;
+          g.pitch = THREE.MathUtils.lerp(a.pitch0, a.pitch1, e);
+          g.yawVel = 0;
+          g.pitchVel = 0;
+          this.modelRoll = a.side * 1.1 * Math.sin(Math.PI * u);
+          this.speedTarget = g.cruiseSpeed;
+          break;
         case 'splits': {
           // first a third of the time rolling inverted, then pulling "up" (towards the ground) through a half loop
           const e1 = ease(Math.min(1, u / 0.32));
@@ -257,7 +290,7 @@ export class ManeuverSystem {
         }
       }
       a.prevE = e;
-      if (this.active === a && u >= 1) this._finish(true);
+      if (this.active === a && u >= 1) this._finish(def !== RETURN);
     }
 
     this._updateDecoys(dt);
@@ -316,9 +349,8 @@ export class ManeuverSystem {
   /** Left (+1) or right (-1): the way you are steering, else away from the nearest threat, else alternating. */
   _pickSide() {
     const g = this.game;
-    const left = g.keys.has('KeyA') || g.keys.has('ArrowLeft');
-    const right = g.keys.has('KeyD') || g.keys.has('ArrowRight');
-    if (left !== right) return left ? 1 : -1;
+    const steering = g._heldAxis('KeyA', 'ArrowLeft', 'KeyD', 'ArrowRight');
+    if (steering) return steering;
     const p = g.playerRoot.position;
     let best = null;
     let bestD = 300 * 300;
