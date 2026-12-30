@@ -693,7 +693,7 @@ export class StarfighterGame {
     el.style.cssText =
       'position:fixed;left:8px;bottom:8px;z-index:60;padding:6px 9px;font:11px/1.35 Consolas,monospace;' +
       'color:#9effc8;background:rgba(0,10,20,0.78);border:1px solid rgba(80,255,170,0.35);pointer-events:none;white-space:pre';
-    document.body.appendChild(el);
+    (document.getElementById('game-container') || document.body).appendChild(el); // the element that goes fullscreen
     this._perfOverlay = el;
   }
 

@@ -321,11 +321,7 @@ const LESSON_SCENES = {
     }, four);
     await step(page, 10);
     await shot('squadron-pincer', 6, 10);
-    await page.evaluate(() => {
-      window.starfighter.togglePerfOverlay();
-      // the overlay lives in <body>, which a fullscreen game covers
-      document.fullscreenElement?.appendChild(document.getElementById('perf-overlay'));
-    });
+    await page.evaluate(() => window.starfighter.togglePerfOverlay());
     await wave(page, 2, [[-22, 8, 160], [20, 10, 170], [-6, 16, 190]]);
     await sector(page, 'scarif_shield_atoll_sky');
     await sleep(700);
