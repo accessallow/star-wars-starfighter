@@ -26,7 +26,8 @@ Scenes (edit `SCENES` in `capture.mjs` to change them):
 | `hyperspace_jump` | Wave cleared over Mon Cala, jump, drop-out in a random 360° sector |
 | `jedi_blast` | Jedi Blast Wave over Kessel |
 | `cockpit_assault` | Cockpit view over Corellia's shipyards (360°): instruments, boost, torpedoes |
-| `stills` | Title screen, then HUD-free shots in ten sectors plus one cockpit shot, 3 frames each |
+| `stills` | Title screen, then HUD-free shots in eleven sectors, one cockpit shot and a second angle on three sectors, 5 frames each |
+| `lessons-fight`, `lessons-sky`, `lessons-menu` | Pictures for the course (`learn/img/`), written to `.frames/lessons/<picture>-<n>.png`. Recorded only when named. `lessons-menu` answers leaderboard requests itself with made-up pilots. Pick the best frame of each and convert it to WebP by hand |
 
 Every capture starts as a browser that has already flown the 16:9 sectors (`FLAT_SECTOR_IDS`), so the game's
 least-visited-first sector order sends each hyperspace jump to a 360° sector.

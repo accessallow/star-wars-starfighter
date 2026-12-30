@@ -22,10 +22,12 @@ const FPS = 15;
 // Hyperspace streaks and the detailed 360° backdrops compress badly, so those GIFs are a little smaller
 // (keeps each GIF near 5 MB)
 const GIF_SIZE = { default: [640, 360], gameplay: [576, 324], hyperspace_jump: [480, 270], cockpit_assault: [512, 288] };
+// Poster frame (fraction of the clip), where one third in is not the best moment
+const POSTER_AT = { default: 1 / 3, gameplay: 0.2, jedi_blast: 0.17, hyperspace_jump: 0.6 };
 const WEBP_W = 960, WEBP_H = 540;
 const kb = (f) => (fs.statSync(f).size / 1024).toFixed(0) + ' KB';
 
-const clips = fs.readdirSync(framesDir).filter((d) => d !== 'stills' && fs.statSync(path.join(framesDir, d)).isDirectory());
+const clips = fs.readdirSync(framesDir).filter((d) => d !== 'stills' && d !== 'lessons' && fs.statSync(path.join(framesDir, d)).isDirectory());
 for (const clip of clips) {
   if (only.length && !only.includes(clip)) continue;
   const dir = path.join(framesDir, clip);
@@ -52,7 +54,7 @@ for (const clip of clips) {
   await sharp(big, { join: { animated: true } })
     .webp({ quality: 70, effort: 5, loop: 0, delay: files.map(() => delay) })
     .toFile(webpPath);
-  await sharp(files[Math.floor(files.length / 3)]).resize(WEBP_W, WEBP_H).webp({ quality: 80 }).toFile(path.join(MEDIA, clip + '-poster.webp'));
+  await sharp(files[Math.floor(files.length * (POSTER_AT[clip] ?? POSTER_AT.default))]).resize(WEBP_W, WEBP_H).webp({ quality: 80 }).toFile(path.join(MEDIA, clip + '-poster.webp'));
   console.log(`${clip}: ${files.length} frames  gif ${kb(gifPath)}  webp ${kb(webpPath)}`);
 }
 

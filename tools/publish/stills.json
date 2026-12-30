@@ -1,18 +1,18 @@
 {
   "stills": {
-    "hoth": "hoth-0",
-    "aurora": "hoth-1",
-    "mustafar": "mustafar-0",
-    "inferno": "mustafar-1",
-    "kuat": "kuat-0",
-    "scarif": "scarif-0",
-    "atoll": "scarif-2",
-    "exegol": "exegol-1",
-    "cockpit": "cockpit-0",
-    "naboo": "naboo-0",
-    "jedha": "jedha-0",
-    "felucia": "felucia-2",
-    "crait": "crait-0"
+    "hoth": "hoth-4",
+    "aurora": "aurora-4",
+    "mustafar": "mustafar-4",
+    "inferno": "inferno-2",
+    "kuat": "kuat-3",
+    "scarif": "scarif-4",
+    "atoll": "atoll-3",
+    "exegol": "exegol-3",
+    "cockpit": "cockpit-2",
+    "naboo": "naboo-4",
+    "jedha": "jedha-3",
+    "felucia": "felucia-4",
+    "crait": "crait-3"
   },
-  "ogCard": "hoth-0"
+  "ogCard": "hoth-4"
 }

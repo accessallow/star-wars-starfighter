@@ -259,7 +259,7 @@ re-setting the same style every frame). The pool only ever grows to the largest 
 <h2>Manoeuvre chips</h2>
 <p>Under the Jedi pips, a row of seven chips shows the evasive manoeuvres (<a href="04-player-flight-and-camera.html">Player flight</a>) and the flare rack.
 They are built once from the same <code>MANEUVERS</code> table the game uses, so adding a manoeuvre adds its chip:</p>
-<figure class="shot small"><img src="img/evasive-chips.webp" alt="The bottom-right HUD panel: boost bar, torpedo pips, Jedi blast pips and seven EVASIVE chips" loading="lazy" width="356" height="195"><figcaption>The chips in a calm moment: all green (ready). A move cooling down turns grey with a bar refilling along its bottom edge.</figcaption></figure>
+<figure class="shot small"><img src="img/evasive-chips.webp" alt="The bottom-right HUD panel: boost bar, torpedo pips, Jedi blast pips and seven EVASIVE chips" loading="lazy" width="360" height="199"><figcaption>The chips in a calm moment: all green (ready). A move cooling down turns grey with a bar refilling along its bottom edge.</figcaption></figure>
 
 {{code:src/hud.js|symbol=_renderManeuvers|max=40}}
 <p>Each chip is in one of five states (ready, cooling, short of boost, running, refused), shown purely by a CSS class, plus a cooldown bar along its bottom edge
@@ -268,7 +268,7 @@ most frames it writes nothing and allocates nothing.</p>
 
 <h2>The tactical radar (canvas 2D)</h2>
 <p>The radar is a 156×156 <code>&lt;canvas&gt;</code>. Each update it is cleared and fully redrawn: rings, crosshair, a faint forward cone, power-up squares, enemy dots, the Jedi wave ring, and the yellow player chevron in the middle. The key step is turning a world position into a <em>ship-relative</em> one.</p>
-<figure class="shot small"><img src="img/radar.webp" alt="The circular tactical scanner with enemy dots, a power-up and the player arrow in the middle" loading="lazy" width="176" height="194"><figcaption>The radar canvas: you are the yellow arrow, the dots are ships rotated into your frame (red enemies, cyan power-ups), and the faint cone is your field of view.</figcaption></figure>
+<figure class="shot small"><img src="img/radar.webp" alt="The circular tactical scanner with red enemy dots around the player arrow in the middle" loading="lazy" width="176" height="194"><figcaption>The radar canvas: you are the yellow arrow, the dots are ships rotated into your frame (red enemies, cyan power-ups), and the faint cone is your field of view.</figcaption></figure>
 
 {{code:src/hud.js|find=this._invQuat.copy(playerMesh.quaternion).invert();|after=37|hl=applyQuaternion(this._invQuat);if (mag > 0.9) {}}
 <ol class="annot">

@@ -249,7 +249,7 @@ you can never get stuck inside a rock. The <a href="07-weapons-and-collisions.ht
   </tbody>
 </table>
 
-<figure class="shot pair"><img src="img/barrel-roll.webp" alt="Barrel roll: the X-Wing model is rolled on its side while the camera stays level" loading="lazy" width="1280" height="720"><img src="img/loop.webp" alt="Loop: the camera has turned with the ship, which is climbing over the top" loading="lazy" width="1280" height="720"><figcaption><b>Left:</b> a <b>barrel roll</b> (<kbd>1</kbd>): only <code>playerModel</code> spins, so the camera and the horizon stay level. <b>Right:</b> a <b>loop</b> (<kbd>4</kbd>): the whole <code>playerRoot</code> rotates, and the chase camera goes round with it. Same game, two different objects being rotated.</figcaption></figure>
+<figure class="shot pair"><img src="img/barrel-roll.webp" alt="Barrel roll: the X-Wing model is rolled on its side while the camera stays level" loading="lazy" width="1280" height="720"><img src="img/loop.webp" alt="Loop: the camera has turned with the ship, which is upside down at the top with the clouds overhead" loading="lazy" width="1280" height="720"><figcaption><b>Left:</b> a <b>barrel roll</b> (<kbd>1</kbd>): only <code>playerModel</code> spins, so the camera and the horizon stay level. <b>Right:</b> a <b>loop</b> (<kbd>4</kbd>): the whole <code>playerRoot</code> rotates, and the chase camera goes round with it. Same game, two different objects being rotated.</figcaption></figure>
 
 <h3>Who owns the orientation?</h3>
 <p>Step 3 showed why the ship's rotation is three angles with pitch clamped to ±1.32 rad: no gimbal lock, but also <b>no loop</b>,
@@ -289,7 +289,7 @@ goes round with you. That is the <code>playerRoot</code>/<code>playerModel</code
 edge, so you came down into it and both ships took ramming damage. Overshooting TIEs now leave on a heading angled ~12° off yours, out of the loop's plane.
 (2) Early TIEs are slower than the X-Wing, so they never got past you; an overshooting TIE now carries the speed it needed to sit on your tail
 (the same catch-up rule as the tail tactic). (3) A missile chasing a flare could still hit you as it flew past; a decoyed missile now only detonates on its decoy.</p>
-<figure class="shot"><img src="img/flares.webp" alt="Decoy flares glowing at both sides of the X-Wing over Scarif, with a FLARES AWAY callout" loading="lazy" width="1280" height="720"><figcaption><kbd>H</kbd>: three flares fan out left-up, right-up and down (never across the reticle) and drift back past you. Every missile in flight swaps its target from your position to one of them.</figcaption></figure>
+<figure class="shot"><img src="img/flares.webp" alt="Decoy flares glowing at both sides of the X-Wing over Jedha, with a FLARES AWAY callout" loading="lazy" width="1280" height="720"><figcaption><kbd>H</kbd>: three flares fan out left-up, right-up and down (never across the reticle) and drift back past you. Every missile in flight swaps its target from your position to one of them.</figcaption></figure>
 </aside>
 <aside class="callout warn"><p>The scripted patterns do not look ahead: a loop next to an asteroid can still end in it (normal collisions apply). And during a loop or Split-S your
 mouse input is discarded rather than stored, so steering resumes from wherever the manoeuvre leaves you.</p></aside>

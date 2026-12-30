@@ -299,7 +299,7 @@ for each one. The kill streak is reset too. Then comes the clever part, how it a
 <h2>Difficulty levels</h2>
 <p>The launch screen offers four levels: CADET, PILOT, ACE and JEDI MASTER. A level is nothing but a plain object of numbers in
 <code>src/difficulty.js</code>; nothing in the game asks "which level is this?", it just reads the numbers:</p>
-<figure class="shot small"><img src="img/difficulty-select.webp" alt="The four difficulty buttons: Cadet, Pilot (selected), Ace and Jedi Master with their score multipliers" loading="lazy" width="784" height="72"><figcaption>The selector on the launch screen, rendered by <code>main.js</code> from the <code>DIFFICULTIES</code> table.</figcaption></figure>
+<figure class="shot small"><img src="img/difficulty-select.webp" alt="The four difficulty buttons: Cadet, Pilot (selected), Ace and Jedi Master with their score multipliers" loading="lazy" width="768" height="56"><figcaption>The selector on the launch screen, rendered by <code>main.js</code> from the <code>DIFFICULTIES</code> table.</figcaption></figure>
 
 {{code:src/difficulty.js|find=  pilot: {|after=27|title=PILOT, the original balance (the other three levels have the same fields)}}
 <table>
@@ -546,7 +546,7 @@ in one function. It also makes the warp <em>scrubbable</em>: the World Simulator
 <p>While the ship is in hyperspace, the tactical scanner turns into a small galaxy map: every sector is a dot, the one you are leaving is
 green, the destination red and pulsing, with a flashing line between them, and the sectors you visited earlier this run are cyan, joined by
 a dotted trail. Holding <kbd>SPACE</kbd> grows it into a large hologram with every sector named ({{ref:src/galaxy-map.js|symbol=GalaxyMap}}).</p>
-<figure class="shot pair"><img src="img/galaxy-scanner.webp" alt="Hyperspace with the scanner turned into a small round galaxy map and MON CALA to KESSEL underneath" loading="lazy" width="1280" height="720"><img src="img/galaxy-hologram.webp" alt="The galaxy hologram over the dimmed HUD: every sector named, FROM MON CALA REEF ORBIT to KESSEL MAELSTROM" loading="lazy" width="1280" height="720"><figcaption><b>Left:</b> every jump, the scanner becomes the map (here Mon Cala → Kessel). <b>Right:</b> holding <kbd>SPACE</kbd> grows it into the hologram; the flashing line runs from the green dot you left to the red one you are heading for.</figcaption></figure>
+<figure class="shot pair"><img src="img/galaxy-scanner.webp" alt="Hyperspace with the scanner turned into a small round galaxy map and MON CALA to MANDALORE underneath" loading="lazy" width="1280" height="720"><img src="img/galaxy-hologram.webp" alt="The galaxy hologram over the dimmed HUD: every sector named, FROM MON CALA REEF ORBIT to MANDALORE" loading="lazy" width="1280" height="720"><figcaption><b>Left:</b> every jump, the scanner becomes the map (here Mon Cala → Mandalore). <b>Right:</b> holding <kbd>SPACE</kbd> grows it into the hologram; the flashing line runs from the green dot you left to the red one you are heading for.</figcaption></figure>
 <figure class="shot small"><img src="img/galaxy-map-29.webp" alt="The hologram with all 29 sectors: a dashed gold jump line from Corellia near the core to Crait in the outer rim" loading="lazy" width="910" height="400"><figcaption>With the 360° sectors added the map has 29 stars (their positions are in <code>SECTOR_POSITIONS</code>, {{ref:src/galaxy-map.js|find=export const SECTOR_POSITIONS = {}}). Here a jump from Corellia to Crait. The marching dashes and the destination's pulse are animated with <code>transform</code> and <code>opacity</code> only; see <a href="14-performance.html">Performance</a> for why.</figcaption></figure>
 
 <p>The map never guesses the jump. The environment always draws the <em>next</em> sector one jump ahead, so its backdrop can preload; the
@@ -649,7 +649,7 @@ That's why the multipliers are a score system and not a difficulty setting.</p><
 <h2>Objective waves</h2>
 <p>Some waves are missions rather than plain fights ({{ref:src/game.js|symbol=_objectiveForWave}}). Their state lives in
 <code>this.objective</code>, and the Rebel ships to protect in <code>this.friendlies</code>:</p>
-<figure class="shot"><img src="img/objective-defend.webp" alt="Defending the Rebel cruiser: the big faceted cruiser beside the X-Wing, with BOMBERS INBOUND callouts" loading="lazy" width="1280" height="720"><figcaption>A <b>defend</b> wave: the HUD objective line shows the cruiser's hull and the bombers left, and a callout warns that four bombers are inbound. The cruiser is a "friendly": it gets green brackets and radar marks.</figcaption></figure>
+<figure class="shot"><img src="img/objective-defend.webp" alt="Defending the Rebel cruiser: the long grey cruiser with its glowing engines ahead of the X-Wing, and a BOMBERS INBOUND callout" loading="lazy" width="1280" height="720"><figcaption>A <b>defend</b> wave: the HUD objective line shows the cruiser's hull and the bombers left, and a callout warns that four bombers are inbound. The cruiser is a "friendly": it gets green brackets and radar marks.</figcaption></figure>
 
 <table>
   <thead><tr><th>Objective</th><th>Waves</th><th>Success</th><th>Failure</th></tr></thead>

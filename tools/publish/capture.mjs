@@ -25,7 +25,7 @@ const browser = await puppeteer.launch({
 const FLAT_SECTOR_IDS = [...fs.readFileSync('src/environment.js', 'utf8').matchAll(/^\s+id: '([a-z0-9_]+)'/gm)].map((m) => m[1]);
 
 const errs = [];
-async function openGame() {
+async function openGame(query = 'quality=high&lb=off', setup = null) {
   const page = await browser.newPage();
   page.on('pageerror', (e) => errs.push(e.message));
   page.on('console', (m) => { if (m.type() === 'error') errs.push(m.text()); });
@@ -52,9 +52,11 @@ async function openGame() {
       }
     };
   });
+  if (setup) await setup(page);
   // lb=off: recording plays real missions, which must not request run tokens from or count on the live leaderboards
-  await page.goto(url + (url.includes('?') ? '&' : '?') + 'quality=high&lb=off', { waitUntil: 'load' });
-  await sleep(3500);
+  await page.goto(url + (url.includes('?') ? '&' : '?') + query, { waitUntil: 'load' });
+  // the menu builds every ship in the background; start only when they are all there
+  await page.waitForFunction(() => window.starfighter?.shipsReady, { timeout: 90000 });
   await page.evaluate(() => window.__clock.start());
   return page;
 }
@@ -131,7 +133,8 @@ const SCENES = {
   // Five-ring Jedi blast wave: enemies malfunction, then detonate
   async jedi_blast(page, dir) {
     await launch(page, 'kessel_maelstrom', 200);
-    await keys(page, ['KeyZ'], true);
+    await wave(page, 1, [[-20, 9, 95], [18, 12, 110], [-44, 16, 140], [42, 6, 150], [2, 24, 165]]);
+    await step(page, 10);
     await record(page, dir, 90, EVERY, async (i) => {
       if (i === 8) await page.evaluate(() => { const g = window.starfighter; g.jediBlasts = Math.max(1, g.jediBlasts); g.activateJediBlast(); });
     });
@@ -153,7 +156,7 @@ const SCENES = {
     await step(page, 60);
     await page.screenshot({ path: path.join(dir, 'title.png') });
     await launch(page, null, 60, { wave: 4, noJump: true });
-    await keys(page, ['KeyZ', 'Space'], true);
+    await page.evaluate(() => { window.starfighter.hud.showWaveBanner = () => {}; });
     const shots = [
       ['hoth_aurora_twilight_sky', 'hoth', false],
       ['mustafar_volcanic_sky', 'mustafar', false],
@@ -165,25 +168,306 @@ const SCENES = {
       ['starkiller_draining_sun', 'starkiller', false],
       ['felucia_spore_skies', 'felucia', false],
       ['crait_red_dust', 'crait', false],
-      ['scarif_shield_atoll_sky', 'cockpit', true]
+      ['kessel_maelstrom', 'kessel', false],
+      ['scarif_shield_atoll_sky', 'cockpit', true],
+      // a second angle on three of them: [yaw, pitch, bank]
+      ['hoth_aurora_twilight_sky', 'aurora', false, [-0.2, 0.12, -0.45]],
+      ['mustafar_volcanic_sky', 'inferno', false, [0.3, 0.05, 0.5]],
+      ['scarif_shield_atoll_sky', 'atoll', false, [0.12, -0.22, 0.4]]
     ];
-    for (const [sector, name, cockpit] of shots) {
-      await page.evaluate((sector, cockpit) => {
+    for (const [id, name, cockpit, pose] of shots) {
+      await page.evaluate((cockpit) => {
         const g = window.starfighter;
-        g.currentSectorName = g.env.setSectorById(sector, g.yaw, g.playerRoot.position, g.wave).name;
+        g.wave = 4;
         if ((g.cameraMode === 'cockpit') !== cockpit) g.toggleCamera();
         document.getElementById('hud').style.visibility = cockpit ? '' : 'hidden';
-      }, sector, cockpit);
-      await sleep(1500);
-      for (let k = 0; k < 3; k++) {
-        await step(page, 50);
+      }, cockpit);
+      // level flight toward the sector's best view, with TIEs coming in ahead; guns open from the third picture on
+      await sector(page, id);
+      if (pose) await page.evaluate(([yaw, pitch, bank]) => {
+        const g = window.starfighter;
+        g.yaw += yaw;
+        g.pitch = pitch;
+        g.roll = bank;
+        g.autoAim = g.autoStab = false;
+        g.playerRoot.rotation.set(g.pitch, g.yaw, g.roll, 'YXZ');
+      }, pose);
+      await wave(page, 4, [[-16, 9, 95], [24, 14, 130], [-38, 20, 150], [44, 8, 170], [6, 26, 190]]);
+      for (let k = 0; k < 5; k++) {
+        await keys(page, ['Space'], k > 1);
+        await step(page, k ? 16 : 24);
         await page.screenshot({ path: path.join(dir, `${name}-${k}.png`) });
       }
+      await keys(page, ['Space'], false);
       console.log('still', name);
     }
   }
 };
 
+// ---------------------------------------------------------------- pictures for the course (learn/img/)
+// Only recorded when named: node tools/publish/capture.mjs <url> <framesDir> lessons-fight lessons-sky lessons-menu
+// Each picture is staged, then saved as <name>-0.png, -1.png ...: look through them and convert the best one.
+
+const shooter = (page, dir) => {
+  fs.mkdirSync(dir, { recursive: true });
+  return async (name, count = 1, frames = 6, clip = null) => {
+    for (let k = 0; k < count; k++) {
+      if (k) await step(page, frames);
+      await page.screenshot({ path: path.join(dir, `${name}-${k}.png`), ...(clip ? { clip } : {}) });
+    }
+  };
+};
+const box = (page, selector, pad = 0) => page.$eval(selector, (e, pad) => {
+  const r = e.getBoundingClientRect();
+  return { x: Math.round(r.x - pad), y: Math.round(r.y - pad), width: Math.round(r.width + 2 * pad), height: Math.round(r.height + 2 * pad) };
+}, pad);
+const sector = async (page, id) => {
+  await page.evaluate((id) => {
+    const g = window.starfighter;
+    g.pitch = g.roll = 0; // the painting's best part is at eye level, straight ahead
+    g.currentSectorName = g.env.setSectorById(id, g.yaw, g.playerRoot.position, 1).name;
+    document.getElementById('wave-banner')?.classList.add('hidden');
+    g.hud._bannerTimer = 0;
+  }, id);
+  await sleep(1500);
+  await step(page, 20);
+};
+/** Starts a wave and puts its first ships at the given [right, up, ahead] places, facing the player. */
+const wave = (page, n, places = []) => page.evaluate((n, places) => {
+  const g = window.starfighter;
+  for (const e of g.enemies) g.scene.remove(e.mesh);
+  g.enemies.length = 0;
+  g.hud.showWaveBanner = () => {};
+  g.wave = n;
+  g._spawnWave(n);
+  g.waveClearTimer = 0;
+  window.__place = (list) => list.forEach(([x, y, z], i) => {
+    const e = g.enemies[i];
+    if (!e) return;
+    e.mesh.position.set(x, y, -z).applyQuaternion(g.playerRoot.quaternion).add(g.playerRoot.position);
+    e.mesh.quaternion.copy(g.playerRoot.quaternion);
+    e.mesh.rotateY(Math.PI * (i % 2 ? 0.9 : 1.1));
+  });
+  window.__place(places);
+}, n, places);
+const calm = (page) => page.evaluate(() => { // no banner or callout from the staging itself
+  const g = window.starfighter;
+  g._tactics.timer = 99;
+  g.maneuvers.flares = 3;
+  g.boostEnergy = 100;
+});
+
+const LESSON_SCENES = {
+  async 'lessons-fight'(page, dir) {
+    const shot = shooter(page, dir);
+    await launch(page, 'kuat_shipyard_eclipse', 30, { noJump: true });
+    await wave(page, 3, [[-14, 8, 70], [22, 12, 110], [-40, 14, 130], [45, -4, 150], [8, 22, 170]]);
+    await keys(page, ['KeyZ', 'Space'], true);
+    await step(page, 200);
+    await shot('hud-overview', 6, 16);
+    await shot('radar', 1, 1, await box(page, '.hud-radar-wrap', 4));
+    await keys(page, ['Space'], false);
+
+    const stage = async (places, settle) => {
+      await sector(page, 'kessel_maelstrom');
+      await wave(page, 3, places);
+      await calm(page);
+      await step(page, settle);
+    };
+    await stage([[10, 12, 150], [-34, 10, 170], [40, 8, 180], [-60, 20, 190]], 50);
+    await keys(page, ['Space'], true);
+    await shot('target-lock', 6, 5);
+    await keys(page, ['Space'], false);
+
+    await stage([[4, 10, 190], [-38, 12, 180], [44, 10, 190]], 50);
+    await page.evaluate(() => window.starfighter.fireTorpedo());
+    await step(page, 8);
+    await shot('torpedo', 7, 3);
+
+    await stage([[4, 12, 100], [-38, 12, 170], [44, 10, 180]], 20);
+    await page.evaluate(() => { window.__place([[7, 11, 60]]); window.starfighter._destroyEnemy(0); });
+    await step(page, 6);
+    await shot('explosion', 6, 4);
+
+    await stage([[-26, 12, 150], [34, 10, 165], [-50, 18, 180]], 40);
+    await page.evaluate(() => {
+      const g = window.starfighter, p = g.playerRoot.position.clone().set(-1.6, 1.4, -3.5).applyQuaternion(g.playerRoot.quaternion).add(g.playerRoot.position);
+      g.shield = g.maxShield;
+      Object.getPrototypeOf(g)._damagePlayer.call(g, 14, p);
+    });
+    await step(page, 2);
+    await shot('shield-hit', 5, 2);
+
+    await stage([[-30, 14, 110], [30, 12, 120], [-8, 26, 150]], 30);
+    await page.evaluate(() => { const g = window.starfighter; g.jediBlasts = 1; g.activateJediBlast(); });
+    await step(page, 24);
+    await shot('jedi-blast', 7, 5);
+  },
+
+  async 'lessons-sky'(page, dir) {
+    const shot = shooter(page, dir);
+    await launch(page, 'scarif_shield_atoll_sky', 30, { noJump: true });
+    const four = [[-22, 8, 75], [20, 10, 80], [-6, 16, 105], [12, 4, 120]];
+    await wave(page, 2, four);
+    await sector(page, 'scarif_shield_atoll_sky');
+    await page.evaluate((four) => {
+      const g = window.starfighter, random = Math.random;
+      window.__place(four);
+      for (const e of g.enemies) { e.tactic = null; e.aiMode = 'attack'; }
+      g._tactics.timer = 0;
+      Math.random = () => 0; // the first option is the pincer
+      g._updateSquadTactics(0.01);
+      Math.random = random;
+    }, four);
+    await step(page, 10);
+    await shot('squadron-pincer', 6, 10);
+    await page.evaluate(() => {
+      window.starfighter.togglePerfOverlay();
+      // the overlay lives in <body>, which a fullscreen game covers
+      document.fullscreenElement?.appendChild(document.getElementById('perf-overlay'));
+    });
+    await wave(page, 2, [[-22, 8, 160], [20, 10, 170], [-6, 16, 190]]);
+    await sector(page, 'scarif_shield_atoll_sky');
+    await sleep(700);
+    await step(page, 40);
+    await shot('perf-overlay', 3, 8);
+    await page.evaluate(() => window.starfighter.togglePerfOverlay());
+    // over a 360° sector, so there is something to see in every direction
+    for (const [id, name, first] of [['roll', 'barrel-roll', 10], ['loop', 'loop', 40]]) {
+      await sector(page, 'naboo_lake_country');
+      await wave(page, 2, [[-30, 14, 200], [34, 10, 210]]);
+      await calm(page);
+      await page.evaluate((id) => { const m = window.starfighter.maneuvers; m.cooldown[id] = 0; m.trigger(id); }, id);
+      await step(page, first);
+      await shot(name, 9, id === 'loop' ? 10 : 5);
+      await step(page, 100);
+    }
+    await sector(page, 'jedha_orbital_cataclysm'); // a dark sky, so the flares do not wash the picture out
+    await wave(page, 2, [[-22, 8, 170], [20, 10, 180]]);
+    await calm(page);
+    await page.evaluate(() => { const m = window.starfighter.maneuvers; m.flareCooldown = 0; m.fireFlares(); });
+    await step(page, 9);
+    await shot('flares', 6, 4);
+
+    await sector(page, 'kuat_shipyard_eclipse');
+    await wave(page, 8);
+    await page.evaluate(() => { // the cruiser comes alongside, ahead and to the right
+      const g = window.starfighter, f = g.friendlies[0];
+      f.mesh.position.set(62, 6, -165).applyQuaternion(g.playerRoot.quaternion).add(g.playerRoot.position);
+    });
+    await step(page, 30);
+    await shot('objective-defend', 6, 20);
+
+    // empty skies: arriving at Naboo, then looking up over two 360° sectors
+    await page.evaluate(() => {
+      const g = window.starfighter;
+      g._spawnWave = () => {};
+      for (const e of [...g.enemies, ...g.friendlies]) g.scene.remove(e.mesh);
+      g.enemies.length = g.friendlies.length = 0;
+      g.objective = null;
+      g._startHyperspaceJump = () => {};
+      g.hud.showCallout = g.hud.showWaveBanner = () => {};
+    });
+    await step(page, 200);
+    await shot('evasive-chips', 1, 1, await box(page, '.hud-weapons', 10));
+    await page.addStyleTag({ content: '.hud-panel, .hud-radar-wrap, .hud-btn { visibility: hidden !important; }' });
+    for (const [id, name, up] of [['naboo_lake_country', 'pano-hero-naboo', false], ['naboo_lake_country', 'pano-up-naboo', true], ['jedha_orbital_cataclysm', 'pano-up-jedha', true]]) {
+      await page.evaluate(() => { const g = window.starfighter; g.playerRoot.position.set(0, 0, 0); g.pitch = g.roll = 0; });
+      await sector(page, id);
+      if (up) {
+        await keys(page, ['ArrowUp'], true);
+        await step(page, 38);
+        await keys(page, ['ArrowUp'], false);
+      } else await step(page, 60);
+      await shot(name, 4, 8);
+    }
+  },
+
+  /** The menus and the leaderboard, against a stand-in server with made-up pilots. */
+  async 'lessons-menu'(page, dir) {
+    const shot = shooter(page, dir);
+    await step(page, 60);
+    await shot('launch-screen');
+    await page.evaluate(() => { const c = window.starfighter.leaderboard.client; c.online = 3; c._emit('online', 3); });
+    await shot('pilot-live', 1, 1, await page.evaluate(() => { const a = document.querySelector('.pilot-select').getBoundingClientRect(), b = document.querySelector('.pilot-meta').getBoundingClientRect(); return { x: a.x - 6, y: a.y - 6, width: a.width + 12, height: b.bottom - a.y + 10 }; }));
+    await shot('pilot-name', 1, 1, await box(page, '.pilot-select', 6));
+    await shot('controls-guide', 1, 1, await box(page, '.visual-controls-grid', 8));
+    await shot('difficulty-select', 1, 1, await box(page, '#difficulty-options', 4));
+    await page.evaluate(() => { const g = window.starfighter; g.setDifficulty('ace'); g.highScore = 0; });
+    await page.click('#btn-start');
+    await sleep(600);
+    await sector(page, 'twin_tatoo_suns');
+    await page.evaluate(() => { const c = window.starfighter.leaderboard.client; c.online = 1; c._emit('online', 1); });
+    await sleep(1200);
+    await step(page, 60);
+    await shot('score-to-beat', 14, 20);
+    await step(page, 200);
+    await page.evaluate(() => {
+      const g = window.starfighter;
+      g._damagePlayer = () => {};
+      g.leaderboard.showPanel();
+    });
+    await step(page, 10);
+    await shot('leaderboard-panel', 2, 20);
+    await page.evaluate(() => {
+      const g = window.starfighter;
+      g.leaderboard.hidePanel();
+      g.score = 4323; g.kills = 8;
+      g.leaderboard.onScore(g.score);
+      g.leaderboard._lastCalloutAt = -1e9;
+      g.leaderboard._tick();
+    });
+    await step(page, 12);
+    await shot('rival-pass', 4, 15);
+    await page.evaluate(() => window.starfighter.pause());
+    await step(page, 4);
+    await sleep(500);
+    await shot('pause-screen');
+    await page.evaluate(() => {
+      const g = window.starfighter;
+      g.resume();
+      g.score = 36573; g.kills = 22; g.wave = 2;
+      g._gameOver();
+    });
+    await step(page, 180);
+    await sleep(1200);
+    await shot('gameover-record');
+
+    const plain = await openGame();
+    const shotPlain = shooter(plain, dir);
+    await plain.click('#btn-start');
+    await step(plain, 90);
+    await plain.evaluate(() => { const g = window.starfighter; g.score = 5120; g.highScore = g.leaderboard.run.localBestAtStart = 0; g.pause(); g.exitToWebsite(); });
+    await sleep(700);
+    await shotPlain('pause-exit');
+    await plain.close();
+  }
+};
+
+const BOARD = {
+  cadet: [['Jek', 2100, 5, 1]], pilot: [['Biggs', 6200, 15, 2], ['Luke', 5100, 13, 2]], master: [['Hobbie', 3900, 9, 1]],
+  ace: [['Leia', 30000, 24, 2], ['John', 11733, 20, 2], ['Mara Jade', 9000, 18, 2], ['Biggs', 7400, 16, 2], ['Porkins', 4100, 11, 1]]
+};
+const board = (rows) => { const all = rows.map(([name, score, kills, wave]) => ({ name, score, kills, wave })); return { all, week: all, pilots: all.length }; };
+async function fakeLeaderboard(page) {
+  await page.evaluateOnNewDocument(() => localStorage.setItem('sw_rogue_pilot_name', 'Wedge'));
+  await page.setRequestInterception(true);
+  page.on('request', (r) => {
+    const { pathname, host } = new URL(r.url());
+    if (host !== 'localhost:8787') return r.continue();
+    let data = { boards: Object.fromEntries(Object.entries(BOARD).map(([id, rows]) => [id, board(rows)])), online: 1 };
+    if (pathname === '/api/runs') data = { token: 'test' };
+    if (pathname === '/api/scores') data = { difficulty: 'ace', score: 36573, best: 36573, rank: 1, pilots: 6, record: true, personalBest: true, board: board([['Wedge', 36573, 22, 2], ...BOARD.ace]) };
+    r.respond({ status: 200, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*' }, body: JSON.stringify(data) });
+  });
+}
+
+for (const name of only.filter((n) => LESSON_SCENES[n])) {
+  const page = name === 'lessons-menu' ? await openGame('quality=high&lb=http://localhost:8787', fakeLeaderboard) : await openGame();
+  await LESSON_SCENES[name](page, path.join(outDir, 'lessons'));
+  console.log(name, 'done');
+  await page.close();
+}
 for (const [name, scene] of Object.entries(SCENES)) {
   if (only.length && !only.includes(name)) continue;
   const page = await openGame();

@@ -92,7 +92,7 @@ off the whiteboard ({{ln:src/game.js|find=this.keys.delete(e.code);}}).</p>
 
 <h3>The complete control map</h3>
 <p>Verified against the code (the README's table at {{ref:README.md|find=## Controls}} is close, but misses a few):</p>
-<figure class="shot"><img src="img/controls-guide.webp" alt="The launch screen controls guide: flight, weapons, bounties and the evasive manoeuvres strip" loading="lazy" width="986" height="424"><figcaption>The guide players see on the launch screen. It is plain HTML in <code>play.html</code>, and <code>src/main.js</code> copies it into the pause screen at start-up, so there is one source of truth for both.</figcaption></figure>
+<figure class="shot"><img src="img/controls-guide.webp" alt="The launch screen controls guide: flight, weapons, bounties and the evasive manoeuvres strip" loading="lazy" width="990" height="428"><figcaption>The guide players see on the launch screen. It is plain HTML in <code>play.html</code>, and <code>src/main.js</code> copies it into the pause screen at start-up, so there is one source of truth for both.</figcaption></figure>
 
 <table>
   <tr><th>Input</th><th>Action</th><th>Style</th><th>Read in</th></tr>
@@ -452,7 +452,7 @@ attribute and it joins in without touching the code.</p>
 
 <h2>Focus loss, pauses and stale input</h2>
 <p>The hardest input bugs are not about reading keys but about <em>forgetting</em> them at the right moment. Here is everything the game does about it:</p>
-<figure class="shot"><img src="img/pause-screen.webp" alt="The pause screen: the same controls guide plus RESUME FLIGHT, RESTART MISSION and MUSIC ON buttons" loading="lazy" width="1280" height="720"><figcaption>Pausing shows the same guide (the copy made in <code>main.js</code>, with its SVG ids renamed so they don't clash) and three buttons; MUSIC: ON is one of the switches described below.</figcaption></figure>
+<figure class="shot"><img src="img/pause-screen.webp" alt="The pause screen: the same controls guide plus RESUME FLIGHT, RESTART MISSION, MUSIC ON and EXIT GAME buttons" loading="lazy" width="1280" height="720"><figcaption>Pausing shows the same guide (the copy made in <code>main.js</code>, with its SVG ids renamed so they don't clash) and four buttons: resume, restart, music and EXIT GAME; MUSIC: ON is one of the switches described below.</figcaption></figure>
 
 {{code:src/game.js|find=document.addEventListener('visibilitychange', () => {|after=4|title=_bindEvents: tab hidden / shown}}
 {{code:src/game.js|find=// Stabilize ship controls cleanly|after=10|hl=this.keys.clear();|title=continueGame: wiping input}}
