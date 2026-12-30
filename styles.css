@@ -167,8 +167,8 @@ body {
 .hud-controls-mini {
   pointer-events: auto;
   display: flex;
-  gap: 8px;
-  padding: 8px 10px;
+  gap: 5px;
+  padding: 6px 7px;
 }
 
 .hud-btn {
@@ -182,6 +182,11 @@ body {
   border-radius: 4px;
   cursor: pointer;
   transition: background 0.15s, border-color 0.15s;
+}
+
+.hud-controls-mini .hud-btn {
+  font-size: 9px;
+  padding: 3px 7px;
 }
 
 .hud-btn:hover {
@@ -2429,123 +2434,24 @@ body.low-fx .btn-secondary {
   transition: none;
 }
 
-/* Cockpit-view instrument overlay (src/cockpit.js): behind the HUD panels, above the 3D view */
-#cockpit {
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  pointer-events: none;
-  will-change: transform;
+/* Cockpit view (src/cockpit.js): the dashboard shows the instruments, so the HUD keeps only score and mission, as plain text */
+#hud.in-cockpit .hud-bottom,
+#hud.in-cockpit .hud-controls-mini,
+#hud.in-cockpit .coord-strip,
+#hud.in-cockpit .hud-label {
+  display: none !important;
 }
 
-#cockpit svg {
-  position: absolute;
-  left: 0;
-  width: 100%;
+#hud.in-cockpit .hud-score-panel,
+#hud.in-cockpit .hud-wave-panel {
+  padding: 0;
+  background: none;
+  border: 0;
+  box-shadow: none;
+  backdrop-filter: none;
+  text-shadow: 0 1px 3px #000, 0 0 8px rgba(0, 0, 0, 0.6);
 }
 
-#cockpit .cp-canopy {
-  top: 0;
-  height: 100%;
-}
-
-#cockpit .cp-dash {
-  bottom: 0;
-  height: 33.4%;
-}
-
-#cockpit .cp-gauge-label {
-  font: 700 9px Consolas, monospace;
-  letter-spacing: 0.12em;
-  text-anchor: middle;
-}
-
-#cockpit .cp-led {
-  opacity: 0.9;
-}
-
-#cockpit .cp-blink {
-  animation: cp-blink 1.3s steps(1) infinite;
-}
-
-#cockpit .cp-blink-slow {
-  animation: cp-blink 3.1s steps(1) infinite;
-}
-
-@keyframes cp-blink {
-  50% {
-    opacity: 0.15;
-  }
-}
-
-#cockpit .cp-blink-fast {
-  animation: cp-blink 0.7s steps(1) infinite;
-}
-
-/* Instrument screens: animated in a few discrete steps per second (cheap repaints) */
-#cockpit .cp-scroll {
-  animation: cp-scroll 2.4s steps(16) infinite;
-}
-
-#cockpit .cp-flicker {
-  animation: cp-flicker 1.9s steps(1) infinite;
-}
-
-@keyframes cp-scroll {
-  to {
-    transform: translateX(-46px);
-  }
-}
-
-@keyframes cp-flicker {
-  30% {
-    opacity: 0.45;
-  }
-  60% {
-    opacity: 0.95;
-  }
-  80% {
-    opacity: 0.6;
-  }
-}
-
-#cockpit .cp-crt-text {
-  font: 700 7.5px Consolas, monospace;
-  fill: #5dff9a;
-  letter-spacing: 0.06em;
-}
-
-#cockpit .cp-label {
-  font: 700 7px Consolas, monospace;
-  fill: #8a96a8;
-  letter-spacing: 0.14em;
-  text-anchor: middle;
-}
-
-#cockpit .cp-lamp-text {
-  font: 800 6.5px Consolas, monospace;
-  fill: #0a0d12;
-  letter-spacing: 0.08em;
-  text-anchor: middle;
-}
-
-#cockpit .cp-digits {
-  font: 700 11px Consolas, monospace;
-  fill: #ffb020;
-  letter-spacing: 0.18em;
-  text-anchor: middle;
-}
-
-/* On narrow screens the HUD panels cover the dashboard gauges: leave just the panel and canopy */
-@media (max-aspect-ratio: 3/2) {
-  #cockpit .cp-gauge {
-    display: none;
-  }
-}
-
-/* Ultra-wide: the edge-anchored HUD panels move outward over these dashboard meters */
-@media (min-aspect-ratio: 2/1) {
-  #cockpit .cp-std-only {
-    display: none;
-  }
+#hud.in-cockpit .hud-wave-panel {
+  text-align: right;
 }

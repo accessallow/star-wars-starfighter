@@ -775,12 +775,16 @@ export function buildSpaceEnvironment(scene, renderer = null, options = {}) {
   const canStageTexture = (tex) =>
     canStage && tex.userData.sectorBackdrop === true && typeof ImageBitmap !== 'undefined' && tex.image instanceof ImageBitmap;
 
+  // Through three.js's own state cache: set directly, three.js would not know, and the next canvas texture it uploads
+  // came out upside down.
+  const pixelStore = (name, value) => (renderer.state.pixelStorei ? renderer.state.pixelStorei(name, value) : gl.pixelStorei(name, value));
+
   function setUnpack(skipRows) {
-    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); // the bitmap was flipped when it was decoded
-    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
-    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
-    gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.BROWSER_DEFAULT_WEBGL);
-    gl.pixelStorei(gl.UNPACK_SKIP_ROWS, skipRows);
+    pixelStore(gl.UNPACK_FLIP_Y_WEBGL, false); // the bitmap was flipped when it was decoded
+    pixelStore(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    pixelStore(gl.UNPACK_ALIGNMENT, 4);
+    pixelStore(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.BROWSER_DEFAULT_WEBGL);
+    pixelStore(gl.UNPACK_SKIP_ROWS, skipRows);
   }
 
   // The start-up check: upload row 1 of a 1x2 bitmap (red over green) with UNPACK_SKIP_ROWS = 1, read it back.
@@ -794,7 +798,7 @@ export function buildSpaceEnvironment(scene, renderer = null, options = {}) {
           gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, 1, 1);
           setUnpack(1);
           gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, bmp);
-          gl.pixelStorei(gl.UNPACK_SKIP_ROWS, 0);
+          pixelStore(gl.UNPACK_SKIP_ROWS, 0);
           renderer.state.bindFramebuffer(gl.FRAMEBUFFER, fb);
           gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0);
           const px = new Uint8Array(4);
@@ -803,7 +807,7 @@ export function buildSpaceEnvironment(scene, renderer = null, options = {}) {
         } catch {
           skipRowsWorks = false;
         } finally {
-          gl.pixelStorei(gl.UNPACK_SKIP_ROWS, 0);
+          pixelStore(gl.UNPACK_SKIP_ROWS, 0);
           renderer.state.bindFramebuffer(gl.FRAMEBUFFER, null);
           gl.deleteFramebuffer(fb);
           gl.deleteTexture(t);
@@ -836,7 +840,7 @@ export function buildSpaceEnvironment(scene, renderer = null, options = {}) {
     const n = Math.min(rows, job.h - job.row);
     setUnpack(job.row);
     gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, job.row, job.w, n, gl.RGBA, gl.UNSIGNED_BYTE, tex.image);
-    gl.pixelStorei(gl.UNPACK_SKIP_ROWS, 0);
+    pixelStore(gl.UNPACK_SKIP_ROWS, 0);
     job.row += n;
     if (job.row < job.h) return false;
     gl.generateMipmap(gl.TEXTURE_2D);

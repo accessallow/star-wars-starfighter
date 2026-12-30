@@ -1,0 +1,20 @@
+<!doctype html>
+<!-- Cockpit design samples. Serve the repo and open /tools/cockpit-samples/. ?only=a|b|c shows just the overlay on black/transparent. -->
+<html lang="en"><head><meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" /><title>Cockpit samples</title><link rel="icon" href="data:," />
+<style>
+  body { margin: 0; height: 100vh; background: #0b0e11; color: #e4e6e6; font: 16px/1.5 "Segoe UI", system-ui, sans-serif; display: grid; grid-template-rows: auto 1fr; overflow: hidden; }
+  nav { display: flex; flex-wrap: wrap; gap: 8px 20px; align-items: center; padding: 10px 18px; } nav div { display: flex; gap: 6px; } p { margin: 0; color: #aab2b8; flex: 1 1 340px; }
+  button { font: inherit; font-size: 15px; color: inherit; background: none; border: 1px solid #3a434a; border-radius: 4px; padding: 6px 14px; cursor: pointer; } button:hover { background: #1a2025; } button:focus-visible { outline: 2px solid #d9643f; outline-offset: 1px; } button[aria-pressed="true"] { border-color: #d9643f; background: #2a1a14; }
+  #view { position: relative; margin: auto; width: min(100vw, calc((100vh - 64px) * 16 / 9)); aspect-ratio: 16 / 9; } #view img, #view svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+  body.only { display: block; background: transparent; } .only nav, .only img { display: none; } .only #view { width: 1600px; margin: 0; } body.plain nav { display: none; } body.plain { display: block; } .plain #view { width: 1600px; margin: 0; }
+</style></head>
+<body><nav><div id="tabs"></div><p id="note"></p></nav><main id="view"></main>
+<script type="module">
+import { DESIGNS, svg } from './designs.js';
+const q = new URLSearchParams(location.search), all = { today: { name: 'Today', plate: 'today.jpg', note: 'The current cockpit, for comparison. Keys 1 to 4 switch between the views.' }, ...DESIGNS }, tabs = document.getElementById('tabs');
+const show = (id) => { document.getElementById('view').innerHTML = `<img src="${all[id].plate}" alt="${all[id].name}" />${DESIGNS[id] ? svg(id) : ''}`; document.getElementById('note').textContent = all[id].note; for (const b of tabs.children) b.setAttribute('aria-pressed', b.dataset.id === id); };
+for (const id in all) { const b = document.createElement('button'); b.textContent = all[id].name; b.dataset.id = id; b.onclick = () => show(id); tabs.append(b); }
+addEventListener('keydown', (e) => { const id = Object.keys(all)[e.key - 1]; if (id) show(id); });
+if (q.has('only')) document.body.classList.add('only'); if (q.has('plain')) document.body.classList.add('plain');
+show(q.get('only') || q.get('plain') || 'a'); window.ready = true;
+</script></body></html>

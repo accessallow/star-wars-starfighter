@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { SoundEngine } from './audio.js';
 import { buildSpaceEnvironment } from './environment.js';
 import { HudManager } from './hud.js';
-import { CockpitOverlay } from './cockpit.js';
+import { Cockpit, COCKPIT_EYE } from './cockpit.js';
 import {
   CRUISER_DESIGNS,
   createGunboat,
@@ -137,9 +137,9 @@ export class StarfighterGame {
     this.warpExtraHold = 0; // extra seconds of deep-hyperspace cruise still to spend (see _updateHyperspace)
     this._warpMapHeld = false;
     this._warpMapExtended = false;
-    // Canopy frame & instrument panel shown in cockpit view
-    this.cockpit = new CockpitOverlay(this.hud.hudEl);
-    this._cockpitValues = { speed: 0, thrust: 0, laser: 0, shield: 0, shake: 0 };
+    // Dashboard, struts and the ship's nose, shown in cockpit view
+    this.cockpit = new Cockpit(this);
+    this._warmCockpit = false;
 
     // Three.js Renderer, Scene, Camera
     this.renderer = new THREE.WebGLRenderer({
@@ -170,6 +170,10 @@ export class StarfighterGame {
     setShipDetail(this.quality.shipDetail); // before the first ship is built
     this.playerModel = createXWing({ boostLight: this.quality.boostLight });
     this.playerRoot.add(this.playerModel);
+    // On the root, not the model: hiding the model (cockpit view, death) would take the light with it, and a changed number
+    // of lights rebuilds every lit shader (measured: a one-second freeze)
+    const { boostLight } = this.playerModel.userData;
+    if (boostLight) this.playerRoot.add(boostLight);
     this.scene.add(this.playerRoot);
     // Deflector-shield glow where shots strike while shields are up (and during Jedi invincibility)
     this.playerRoot.updateMatrixWorld(true);
@@ -660,6 +664,12 @@ export class StarfighterGame {
     let uploaded = 0;
     for (const job of jobs) {
       while (this.mode === 'playing' && !this.isWarping) await pause(500);
+      if (uploaded > 0 && !this.cockpit.scene) { // after the first enemy ship, the cockpit
+        await this.cockpit.compile(this.renderer).catch(() => {});
+        await this._gpuIdle();
+        this._warmCockpit = !this.cockpit.visible;
+        await pause(50);
+      }
       const ship = job();
       await pause(16);
       for (const textures = getShipTextures(); uploaded < textures.length; uploaded++) {
@@ -2150,6 +2160,16 @@ export class StarfighterGame {
     return false;
   }
 
+  /** The frame's picture: space, then the cockpit over it when that view is open. */
+  _render() {
+    if (this._warmCockpit) { // once, before the real picture covers it: uploads the cockpit, so opening the view never stalls
+      this._warmCockpit = false;
+      this.cockpit.warm(this.renderer);
+    }
+    this.renderer.render(this.scene, this.camera);
+    if (this.cockpit.visible) this.cockpit.render(this.renderer);
+  }
+
   _animate(now) {
     requestAnimationFrame(this._animate);
     if (document.hidden) {
@@ -2170,13 +2190,13 @@ export class StarfighterGame {
       this._lastTime = now;
       this._postDeathFx -= fxDt;
       this._updateParticles(fxDt);
-      this.renderer.render(this.scene, this.camera);
+      this._render();
       return;
     }
     if (this.mode === 'paused' || this.mode === 'gameover') {
       if (!this._staticRendered) {
         this._staticRendered = true;
-        this.renderer.render(this.scene, this.camera);
+        this._render();
       }
       return;
     }
@@ -2213,7 +2233,7 @@ export class StarfighterGame {
       this.camera.lookAt(0, 0, 80);
       this.env.stars.position.copy(this.camera.position);
       this.env.deepSpaceGroup.position.copy(this.camera.position);
-      this.renderer.render(this.scene, this.camera);
+      this._render();
       return;
     }
 
@@ -2327,22 +2347,15 @@ export class StarfighterGame {
     hs.pitch = this.pitch;
     hs.camera = this.camera;
     hs.playerMesh = this.playerRoot;
+    hs.inCockpit = this.cockpit.visible;
     this.hud.update(dt, hs);
-    if (this.cockpit.visible) {
-      const cv = this._cockpitValues;
-      cv.speed = this.speed / this.boostSpeed;
-      cv.thrust = this.boostEnergy / 100;
-      cv.laser = this.laserEnergy / 100;
-      cv.shield = this.shield / this.maxShield;
-      cv.shake = this.cameraShake;
-      this.cockpit.update(dt, cv);
-    }
+    if (this.cockpit.visible) this.cockpit.update(dt);
 
     // Keep skybox (stars, galaxies, nebulae, distant suns) centered on camera
     this.env.stars.position.copy(this.camera.position);
     this.env.deepSpaceGroup.position.copy(this.camera.position);
 
-    this.renderer.render(this.scene, this.camera);
+    this._render();
   }
 
   _pickOpenSpaceWarpYaw() {
@@ -2682,7 +2695,6 @@ export class StarfighterGame {
     if (progress >= 0.14 && !this.warpFlashInDone) {
       this.warpFlashInDone = true;
       this.hud.flashWarpBurst();
-      this.cameraShake = Math.max(this.cameraShake, 0.25);
     }
     if (progress >= 0.86 && !this.warpFlashOutDone) {
       this.warpFlashOutDone = true;
@@ -2690,16 +2702,14 @@ export class StarfighterGame {
       this._warpMapHeld = false;
       this.galaxyMap.hide();
       this.hud.flashWarpBurst();
-      this.cameraShake = Math.max(this.cameraShake, 0.22);
     }
 
     // Starlines stretch from pinpricks -> long lines -> contract back to pinpricks
     let starStretch = 0;
     let vortexOpacity = 0;
     if (progress < 0.14) {
-      // Phase 1: spool-up vibration & tiny star stretch
+      // Phase 1: spool-up, tiny star stretch
       starStretch = (progress / 0.14) * 0.12;
-      this.cameraShake = Math.max(this.cameraShake, 0.05);
     } else if (progress < 0.30) {
       // Phase 2: violent starline stretch & tunnel formation
       const t = (progress - 0.14) / 0.16;
@@ -3104,6 +3114,7 @@ export class StarfighterGame {
     this.playerBeamsGroup.visible = true;
     if (this.playerModel.userData.setMuzzleGlow) {
       this.playerModel.userData.setMuzzleGlow(0.75 + Math.random() * 0.25, boosted);
+      this.cockpit.flash(1, boosted);
     }
     this.playerRoot.updateMatrixWorld(true);
     this._forward.set(0, 0, -1).applyQuaternion(this.playerRoot.quaternion);
@@ -4866,7 +4877,7 @@ export class StarfighterGame {
 
     if (this.cameraMode === 'cockpit' && this.mode !== 'dying') {
       const cockpitPos = this._camTargetPos
-        .set(0, 0.72, -0.8)
+        .copy(COCKPIT_EYE)
         .applyQuaternion(this.playerRoot.quaternion)
         .add(this.playerRoot.position);
       this.camera.position.copy(cockpitPos);
@@ -4897,7 +4908,8 @@ export class StarfighterGame {
       this.camera.lookAt(lookAhead);
     }
 
-    // Apply camera shake
+    // Apply camera shake; never during a hyperspace jump, which is perfectly smooth
+    if (this.isWarping) this.cameraShake = 0;
     if (this.cameraShake > 0.01) {
       this.camera.position.x += (Math.random() - 0.5) * this.cameraShake;
       this.camera.position.y += (Math.random() - 0.5) * this.cameraShake;

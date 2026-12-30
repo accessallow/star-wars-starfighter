@@ -353,15 +353,16 @@ export class HudManager {
     // Target brackets + offscreen arrows + lead prediction pip
     this._renderTargetIndicators(state.enemies, state.lockedTarget, state.leadWorldPos, state.camera, state.friendlies || []);
 
-    // Tactical Radar (throttled on low-end tiers; skipped while the galaxy map covers it during a jump)
+    // Tactical Radar (throttled on low-end tiers; skipped while the galaxy map covers it during a jump,
+    // and in cockpit view, which has its own scanner and hides the edge rulers)
     this._radarAccum += dt;
-    if (this._radarAccum >= this._radarInterval && !state.galaxyMapActive) {
+    if (this._radarAccum >= this._radarInterval && !state.galaxyMapActive && !state.inCockpit) {
       this._radarAccum = 0;
       this._renderRadar(state.playerMesh, state.enemies, state.powerups, state.jediBlastWaves || [], state.friendlies || []);
     }
 
     // Real-time Display-Port Edge Coordinate & Heading Ticks
-    this._renderCoordinateTapes(state.playerMesh, state.yaw || 0, state.pitch || 0);
+    if (!state.inCockpit) this._renderCoordinateTapes(state.playerMesh, state.yaw || 0, state.pitch || 0);
   }
 
   _renderTorpedoPips(count, max) {
