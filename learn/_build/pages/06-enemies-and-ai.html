@@ -336,7 +336,7 @@ logic entirely (<code>if (e.kind === 'gunboat') { …; continue; }</code>) and u
 bounces your X-Wing off if you fly into it ({{ref:src/game.js|symbol=_gunboatContact}}, below). After the hull moves, {{ref:src/game.js|symbol=_placeTurrets}} copies each turret's mount point
 through the hull's world matrix, so turrets are ordinary enemies at ordinary world positions: targeting, radar, lasers and torpedoes
 all work on them without a single special case.</p>
-<figure class="shot"><img src="img/capital-ships.webp" alt="Three big ships: the Imperial gunboat with four turrets, the Rebel transport and the Rebel cruiser" loading="lazy" width="1260" height="300"><figcaption>The big ships: the <b>gunboat</b> boss with its four turret domes (each one a separate enemy), and the two Rebel ships you protect in objective waves.</figcaption></figure>
+<figure class="shot"><img src="img/capital-ships.webp" alt="The big ships: two designs of the Imperial gunboat, the Rebel transport and two designs of the Rebel cruiser" loading="lazy" width="1260" height="560"><figcaption>The big ships, not to scale. Top: the two designs of the <b>gunboat</b> boss (shown without the four turrets, which are separate enemies) and the Rebel transport. Bottom: the two designs of the Rebel cruiser you protect.</figcaption></figure>
 
 <p>The hull is <code>shielded</code> until all four turrets are destroyed. That rule lives in one place,
 {{ref:src/game.js|symbol=_damageEnemy}}, which every weapon now calls (lasers, beam, torpedoes, ramming); see

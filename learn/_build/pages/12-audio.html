@@ -4,8 +4,8 @@ subtitle: How the game builds laser zaps, engine hum and explosions out of oscil
 minutes: 45
 -->
 <h2>What this system does</h2>
-<p>Every sound in the game, except the music and the explosion, is <em>synthesised</em>: created from scratch, in real time, by code. There are no laser <code>.wav</code> files. When a TIE fighter fires, <code>SoundEngine.playTieLaser()</code> builds a tiny electronic circuit (two buzzing tones, a filter that sweeps down, a volume curve that fades out), plays it for a quarter of a second, and throws it away. The engine hum is a pair of tones that never stop, whose pitch and volume follow your speed. Explosions play one pre-made recording with a different pitch, loudness, muffling and left/right position each time.</p>
-<p>All of this lives in one class, <code>SoundEngine</code> in <code>src/audio.js</code>, built on the browser's <a class="term" href="glossary.html#web-audio">Web Audio API</a>. The music is a plain <code>&lt;audio&gt;</code> element playing <code>assets/star_wars_theme.mp3</code>.</p>
+<p>Every sound in the game, except the music and the explosion, is <em>synthesised</em>: created from scratch, in real time, by code. There are no laser <code>.wav</code> files. When you launch a torpedo, <code>SoundEngine.playTorpedoLaunch()</code> builds a tiny electronic circuit (two falling tones, a filter that closes, a volume curve that fades out), plays it for half a second, and throws it away. The TIEs' cannons and fly-by howls are too complex for that, so they are computed sample by sample while the menu shows, and kept. The engine hum is a pair of tones that never stop, whose pitch and volume follow your speed. Explosions play one pre-made recording with a different pitch, loudness, muffling and left/right position each time.</p>
+<p>Almost all of this lives in one class, <code>SoundEngine</code> in <code>src/audio.js</code> (the TIE sounds are in <code>src/tie-sounds.js</code>), built on the browser's <a class="term" href="glossary.html#web-audio">Web Audio API</a>. The music is a plain <code>&lt;audio&gt;</code> element playing <code>assets/star_wars_theme.mp3</code>.</p>
 <aside class="callout analogy"><p>Picture a synthesizer studio: a rack of modules (tone generators, noise generators, filters, volume knobs) connected by patch cables, ending in a mixing desk and speakers. Web Audio is exactly that, in code. Each <code>playXxx()</code> method grabs a few fresh modules, patches them together, turns the knobs on a precise schedule, and lets them unplug themselves when the sound is over. The mixing desk (master volume and compressor) stays plugged in forever.</p></aside>
 
 <h2>Web Audio in five minutes</h2>
@@ -37,7 +37,7 @@ flowchart LR
   M["main.js LAUNCH click"] -->|"init()"| S[SoundEngine]
   G0["game.js constructor"] -->|"prepare() after 600 ms"| S
   P["_updatePlayer / firing"] -->|"updateEngine, playXWingLaser"| S
-  E["_fireEnemyLaser"] -->|"playTieLaser"| S
+  E["_fireEnemyLaser, TIE passes"] -->|"playTieLaser, playTieFlyby"| S
   T["_updateTargeting"] -->|"playLockBeep"| S
   X["_playExplosionAt(pos, scale)"] -->|"playExplosion(scale, pan, distance)"| S
   W["_spawnWave, pause, warp"] -->|"setMusicIntensity, startMusic"| S
@@ -62,7 +62,7 @@ flowchart LR
 {{code:src/audio.js|symbol=prepare|hl=this._building = true;this.musicAudio.src = this.currentTrackUrl;}}
 {{code:src/audio.js|find=  init() {|after=34|hl=this.ctx = new AudioCtx();this.ctx.resume().catch}}
 <ol class="annot">
-  <li>{{ln:src/game.js|find=setTimeout(() => this.sound.prepare(), 600);}} <b>During the menu</b>, 600 ms after start-up, the game calls <code>prepare()</code>. It runs <code>init()</code> with a <code>_building</code> flag so the new, suspended context is <em>not</em> resumed yet (no gesture has happened; resuming would just be refused).</li>
+  <li>{{ln:src/game.js|find=this.sound.prepare();}} <b>During the menu</b>, 600 ms after start-up, the game calls <code>prepare()</code>. It runs <code>init()</code> with a <code>_building</code> flag so the new, suspended context is <em>not</em> resumed yet (no gesture has happened; resuming would just be refused).</li>
   <li>{{ln:src/audio.js|find=this.musicAudio.src = this.currentTrackUrl;}} <b>The music file starts loading</b> in the background too, so pressing LAUNCH only needs <code>play()</code>.</li>
   <li>{{ln:src/audio.js|find=if (this.ctx.state !== 'running') {}} <b>On the LAUNCH click</b>, <code>main.js</code> calls <code>game.sound.init()</code> again ({{ref:src/main.js|find=game.sound.init();}}). The context already exists, so this just calls <code>resume()</code>, which is now allowed because we're inside a click handler.</li>
   <li>{{ln:src/audio.js|find=this.noiseBuffer = this._createNoiseBuffer(1.5);}} <b>Shared resources</b> are created once: a 1.5-second white-noise buffer, the explosion sound (loaded), the spring reverb bus and the engine hum.</li>
@@ -88,27 +88,26 @@ sequenceDiagram
 <p><a class="term" href="glossary.html#gain-node">Gain</a> is volume as a multiplier: 1 leaves the signal alone, 0.5 halves its amplitude, 0 is silence. <strong>Gain staging</strong> means choosing levels at each step so nothing gets too loud (digital audio <em>clips</em>, harshly distorts, above 1.0) or too quiet. Each effect has its own gain (0.18 for a lock beep, 0.5 for a torpedo), everything is summed into <code>masterGain</code> at 0.85, and then a <a class="term" href="glossary.html#dynamics-compressor">compressor</a> automatically turns the volume down when the total gets loud.</p>
 <p>The settings read like this: above <code>threshold</code> −14 dB, reduce the excess by a <code>ratio</code> of 6:1, react within 5 ms (<code>attack</code>), recover over 150 ms (<code>release</code>), with a soft 18 dB <code>knee</code>. When six explosions and a TIE barrage happen at once, the compressor keeps the sum from clipping while quiet moments stay untouched. Muting is a smooth fade of <code>masterGain</code> to 0 with <code>setTargetAtTime</code> ({{ref:src/audio.js|symbol=setMuted}}) rather than a jump, which would click.</p>
 
-<h2>Anatomy of a synthesised sound: the TIE laser</h2>
-<p>The TIE blaster is the clearest example of the recipe every effect in the file follows: <em>sources → filter → envelope gain → master (and optionally the reverb bus)</em>.</p>
-{{code:src/audio.js|symbol=playTieLaser|hl=this._tieLaserEnds.length >= MAX_TIE_LASER_VOICES;exponentialRampToValueAtTime(0.001}}
+<h2>Anatomy of a synthesised sound: the torpedo launch</h2>
+<p>The torpedo is the clearest example of the recipe nearly every effect in the file follows: <em>sources → filter → envelope gain → master (and optionally the reverb bus)</em>.</p>
+{{code:src/audio.js|symbol=playTorpedoLaunch|max=36|hl=exponentialRampToValueAtTime(0.001}}
 <ol class="annot">
-  <li>{{ln:src/audio.js|find=this._tieLaserEnds = (this._tieLaserEnds || []).filter((t) => t > now);}} <b>Voice cap.</b> The engine remembers when each playing TIE laser will end and drops ones already finished. If 8 are still sounding (<code>MAX_TIE_LASER_VOICES</code>), the new shot is silent. A whole squadron firing in the same frame would otherwise stack dozens of identical sounds into a loud, distorted wall.</li>
-  <li>{{ln:src/audio.js|find=osc1.type = 'sawtooth';}} <b>Two sawtooth oscillators.</b> A sawtooth wave contains every harmonic, so it sounds bright and buzzy, good raw material for a filter to sculpt. (Sine = pure and soft; triangle = mellow; square = hollow.)</li>
-  <li>{{ln:src/audio.js|find=osc1.frequency.setValueAtTime(920, now);}} <b>A falling pitch sweep</b> from 920 Hz to 110 Hz in 0.25 s, <em>exponential</em>, so it falls by the same musical interval per unit of time; that is how our ears hear pitch. The second oscillator sweeps 965 → 124 Hz: slightly detuned, so the two beat against each other and sound thick and "twin-ion".</li>
-  <li>{{ln:src/audio.js|find=filter.type = 'bandpass';|nth=2}} <b>A resonant band-pass <a class="term" href="glossary.html#biquad-filter">filter</a></b> lets through only frequencies near its centre, and with <code>Q = 5.4</code> (narrow band, resonant peak) it sounds nasal. Its centre also sweeps down (1450 → 280 Hz), which gives the "pew" its vowel-like shape.</li>
-  <li>{{ln:src/audio.js|find=gain.gain.setValueAtTime(0.24, now);}} <b>The <a class="term" href="glossary.html#envelope">envelope</a></b>: start at 0.24 instantly (zero attack: a hard, percussive start) and decay exponentially to 0.001 in 0.26 s.</li>
-  <li>{{ln:src/audio.js|find=if (this.springBus) gain.connect(this.springBus);|nth=2}} <b>Reverb send.</b> The same gain node is also wired into the spring reverb bus (below) for a metallic tail.</li>
-  <li>{{ln:src/audio.js|find=osc1.stop(now + 0.27);}} <b>Stop and forget.</b> After 0.27 s the oscillators stop; with nothing referencing them, the whole little circuit is cleaned up.</li>
+  <li>{{ln:src/audio.js|find=osc1.type = 'triangle';}} <b>Two oscillators.</b> A sawtooth wave contains every harmonic, so it sounds bright and buzzy, good raw material for a filter to sculpt. A triangle is mellow and gives weight. (Sine = pure and soft; square = hollow.)</li>
+  <li>{{ln:src/audio.js|find=osc1.frequency.setValueAtTime(440, now);}} <b>A falling pitch sweep</b> from 440 Hz to 52 Hz in half a second, <em>exponential</em>, so it falls by the same musical interval per unit of time; that is how our ears hear pitch. The second oscillator starts at 444 Hz: slightly detuned, so the two beat against each other and sound thick.</li>
+  <li>{{ln:src/audio.js|find=filter.frequency.setValueAtTime(950, now);}} <b>A low-pass <a class="term" href="glossary.html#biquad-filter">filter</a></b> lets through only what lies below its cutoff, which closes from 950 to 95 Hz: the torpedo seems to rush away from you.</li>
+  <li>{{ln:src/audio.js|find=gain.gain.setValueAtTime(0.5, now);|nth=1}} <b>The <a class="term" href="glossary.html#envelope">envelope</a></b>: start at 0.5 instantly (zero attack: a hard, percussive start) and decay exponentially to 0.001 in 0.52 s.</li>
+  <li>{{ln:src/audio.js|find=osc1.stop(now + 0.53);}} <b>Stop and forget.</b> After 0.53 s the oscillators stop; with nothing referencing them, the whole little circuit is cleaned up.</li>
 </ol>
 <aside class="callout warn"><p><code>exponentialRampToValueAtTime</code> can't ramp to exactly 0 (an exponential curve never reaches zero; the API throws an error for 0). That's why every fade in the file targets <code>0.001</code> (−60 dB, effectively silent) and starts from small values like <code>0.001</code> rather than 0.</p></aside>
 
 <h3>The rest of the sound palette</h3>
-<p>Once you can read the TIE laser, every other method is a variation. Here is the whole catalogue:</p>
+<p>Once you can read the torpedo, almost every other method is a variation. Here is the whole catalogue:</p>
 <table>
   <thead><tr><th>Method</th><th>Ingredients</th><th>Length</th><th>Called from</th></tr></thead>
   <tbody>
     <tr><td><code>playXWingLaser(boosted)</code></td><td>A 25 ms burst of band-passed noise (the "click" of a cable strike) + sawtooth 1320 → 118 Hz and triangle 840 → 92 Hz through a sweeping band-pass; reverb send. Boosted: higher and shorter.</td><td>0.2 s</td><td>Every 0.11 s (0.075 s boosted) while the beam fires ({{ref:src/game.js|find=this.beamSoundTimer = boosted ? 0.075 : 0.11;}})</td></tr>
-    <tr><td><code>playTieLaser()</code></td><td>Two detuned sawtooths, resonant band-pass sweep; capped at 8 voices</td><td>0.26 s</td><td><code>_fireEnemyLaser</code></td></tr>
+    <tr><td><code>playTieLaser(variant)</code></td><td>One of three pre-computed cannon shots of that ship, at a slightly random speed; reverb send; capped at 8 voices</td><td>0.3–0.8 s</td><td><code>_fireEnemyLaser</code></td></tr>
+    <tr><td><code>playTieFlyby(variant, …)</code></td><td>One of three pre-computed howls of that ship, timed to peak as it passes you and moved left/right; capped at 3 voices</td><td>1.9–3.2 s</td><td>A TIE about to pass close by</td></tr>
     <tr><td><code>playTorpedoLaunch()</code></td><td>Triangle + sawtooth 440 → ~50 Hz through a low-pass, plus a noise "whoosh" band-pass 1700 → 260 Hz</td><td>0.5 s</td><td><code>fireTorpedo</code></td></tr>
     <tr><td><code>playLockBeep(locked)</code></td><td>One sine: 920 Hz short blip while acquiring, 1380 Hz longer when locked</td><td>0.08 / 0.16 s</td><td><code>_updateTargeting</code>, also enemy missile launch</td></tr>
     <tr><td><code>playPowerup()</code></td><td>Four sine notes C5–E5–G5–C6 (523–1046 Hz), 55 ms apart: a rising arpeggio</td><td>0.3 s</td><td>Power-up pickup</td></tr>
@@ -120,7 +119,26 @@ sequenceDiagram
   </tbody>
 </table>
 <p>The LFO trick in <code>playEmpZap</code> is worth a look: an oscillator at 28 Hz (too low to hear as a tone) is connected, through a gain of 1300, <em>into the filter's frequency parameter</em> ({{ref:src/audio.js|find=lfoDepth.connect(sizzleFilter.frequency);}}). In Web Audio you can plug a signal into a knob, and the knob then wobbles with that signal. That's how synthesizers make vibrato, wah and sputter.</p>
-<aside class="callout try"><p>Make the TIE fighters sound angrier: in {{ref:src/audio.js|find=osc1.frequency.setValueAtTime(920, now);}} change 920 → 1400 and 965 → 1470, and raise <code>filter.Q.value</code> from 5.4 to 9. Reload and fly into wave 1. Then try lowering <code>MAX_TIE_LASER_VOICES</code> to 2 and listen to how much thinner a big wave sounds.</p></aside>
+<h2>TIE sounds: computed once, played often</h2>
+<p>Oscillators and filters can only do so much. The howl of a TIE needs a voice-like tone with wobbling pitch, moving resonances, spray and rumble, all bending together as the ship goes by. <code>src/tie-sounds.js</code> computes it the slow, exact way: a loop that works out every single <a class="term" href="glossary.html#sample-rate">sample</a>, 48,000 or so per second of sound.</p>
+<p>The recipe follows what sound designer Ben Burtt has described for the films: an elephant's bellow, slowed down, mixed with a car on a wet road for the engine, and a struck steel cable for the blasters. No recordings are used. Each ship gets its own numbers:</p>
+{{code:src/tie-sounds.js|find=export const TIE_CANNONS = {|before=1|after=5}}
+<p>Here is the heart of one cannon shot:</p>
+{{code:src/tie-sounds.js|symbol=renderCannon|before=1|hl=C.end + (C.top - C.end)}}
+<ul>
+  <li><b>The chirp.</b> The pitch <code>f</code> dives from <code>top</code> to <code>end</code> hertz. In a struck cable high notes travel faster and arrive first, and that dive is what we hear as "pew".</li>
+  <li><b>Three layers.</b> <code>ring</code> is the chirp itself, <code>snap</code> a very short burst of noise at the start, <code>thump</code> a low knock. Heavy ships have a bigger <code>kick</code>; Vader's cannon fires a second bolt 75 ms later (<code>double</code>).</li>
+  <li><b>The echo.</b> The sound is added to itself 21 ms later, which gives the metallic tail.</li>
+</ul>
+<p>Computing all of them (three takes of every sound for every ship) takes about two seconds, far too long for the page's main thread. So it happens in a <a class="term" href="glossary.html#web-worker"><b>Web Worker</b></a>, a second JavaScript thread, while you read the menu:</p>
+{{code:src/audio.js|symbol=loadTieSounds|before=1|hl=new Worker(}}
+<p>After that, a shot costs almost nothing: pick a random take, change its speed by up to 4% so no two shots sound the same, play it.</p>
+{{code:src/audio.js|symbol=playTieLaser|before=1|hl=this._tieLaserEnds.length >= MAX_TIE_LASER_VOICES}}
+<ol class="annot">
+  <li>{{ln:src/audio.js|find=if (!buffer) return;}} <b>Not ready yet? Stay silent.</b> If the worker hasn't finished that sound, the shot is simply not heard.</li>
+  <li>{{ln:src/audio.js|find=this._tieLaserEnds = (this._tieLaserEnds || []).filter((t) => t > now);}} <b>Voice cap.</b> The engine remembers when each playing TIE laser will end and drops ones already finished. If 8 are still sounding (<code>MAX_TIE_LASER_VOICES</code>), the new shot is silent. A whole squadron firing in the same frame would otherwise stack dozens of sounds into a loud, distorted wall.</li>
+</ol>
+<aside class="callout try"><p>Make the TIE fighters sound angrier: in {{ref:src/tie-sounds.js|find=export const TIE_CANNONS = {}} change the fighter's <code>top</code> from 5200 to 8000 and its <code>ring</code> from 0.3 to 0.15. Reload, wait a few seconds in the menu and fly into wave 1. Then try lowering <code>MAX_TIE_LASER_VOICES</code> to 2 and listen to how much thinner a big wave sounds.</p></aside>
 
 <h2>The spring reverb bus</h2>
 <p>The blaster sounds in the films were famously made by hitting a steel guy-wire, whose spring-like ringing adds a metallic "pyoong". The game imitates that with a short feedback delay, shared by all effects that send to it.</p>
@@ -202,18 +220,18 @@ the four switches (<kbd>N</kbd>, the HUD button and the MUSIC buttons on the mai
 the saved value back, so a player who silenced the music yesterday isn't greeted by it today.</p>
 
 <h2>Audio lab: hear it yourself</h2>
-<p>This lab rebuilds the game's techniques in your browser: the same master compressor settings, the same spring reverb bus, a TIE laser with the real numbers as defaults, and a simplified explosion using the generator's envelope-with-turbulence and the distance/pan formulas from <code>playExplosion</code>. Browsers require a click before audio can start, so the first button press creates the <code>AudioContext</code>: exactly the autoplay rule discussed above.</p>
+<p>This lab rebuilds the game's techniques in your browser: the same master compressor settings, the same spring reverb bus, a classic sweeping laser (the game's TIE laser before the computed sounds replaced it), and a simplified explosion using the generator's envelope-with-turbulence and the distance/pan formulas from <code>playExplosion</code>. Browsers require a click before audio can start, so the first button press creates the <code>AudioContext</code>: exactly the autoplay rule discussed above.</p>
 <div class="viz" id="audio-lab">
   <canvas width="800" height="200"></canvas>
   <div class="readout al-state">AudioContext: not created yet (click any button)</div>
-  <h3 style="margin:14px 0 4px;font-size:16px">TIE laser (playTieLaser)</h3>
+  <h3 style="margin:14px 0 4px;font-size:16px">Sweep laser (the game's old TIE laser)</h3>
   <div class="controls">
     <label>Start Hz <input data-p="f0" type="range" min="300" max="2400" step="10" value="920"><output></output></label>
     <label>End Hz <input data-p="f1" type="range" min="40" max="600" step="2" value="110"><output></output></label>
     <label>Sweep s <input data-p="sweep" type="range" min="0.05" max="1" step="0.01" value="0.25"><output></output></label>
     <label>Filter Q <input data-p="q" type="range" min="0.5" max="20" step="0.1" value="5.4"><output></output></label>
     <label><input data-p="spring" type="checkbox" checked> spring reverb</label>
-    <button class="al-tie">Fire TIE laser</button>
+    <button class="al-tie">Fire laser</button>
   </div>
   <h3 style="margin:14px 0 4px;font-size:16px">Explosion (noise layers + playExplosion placement)</h3>
   <div class="controls">
@@ -359,16 +377,17 @@ the saved value back, so a player who silenced the music yesterday isn't greeted
   <li><strong>Redundant music check.</strong> <code>_checkLocalStarWarsTheme</code> sends a <code>HEAD</code> request for <code>./assets/star_wars_theme.mp3</code> and, if found, sets it as the "custom" track. But the default track (<code>_pickTrackForWave</code>) is already that same file, so this does nothing useful except an extra request. Likewise <code>_pickTrackForWave(wave)</code> ignores its <code>wave</code> argument: per-wave tracks were planned, never added.</li>
   <li><strong>Small per-shot allocations.</strong> The voice caps rebuild their arrays with <code>.filter()</code> on every call ({{ref:src/audio.js|find=this._explosionEnds = (this._explosionEnds || []).filter((t) => t > now);}}). Harmless at these rates, but a fixed-size ring buffer would create no garbage.</li>
   <li><strong>Not every sound is capped.</strong> <code>playPlayerHit</code> has no cap, and the X-Wing laser relies only on the fire timer. Fine today, but worth knowing if you add rapid-fire weapons.</li>
-  <li><strong>Only explosions are spatialised.</strong> A TIE firing from your far left sounds identical to one dead ahead. The death explosion (<code>playExplosion(2.0)</code> in <code>_beginPlayerDeath</code>) is unpanned on purpose: it's your own ship.</li>
+  <li><strong>TIE cannons aren't placed in space.</strong> Explosions and fly-bys move between left and right, but a TIE firing from your far left sounds identical to one dead ahead. The death explosion (<code>playExplosion(2.0)</code> in <code>_beginPlayerDeath</code>) is unpanned on purpose: it's your own ship.</li>
   <li><strong>The first explosions can be silent.</strong> If something blows up before the WAV is decoded, <code>playExplosion</code> just returns. In practice the file loads during the menu.</li>
 </ul></aside>
-<aside class="callout why"><p>Why synthesise at all? This started as a zero-asset web game: no downloads, instant start, and sounds that can follow the game continuously (the engine). The one exception, explosions, shows the usual end point of that path: when a sound needs to be rich and is heard constantly, it's worth pre-rendering and shipping it, then varying it at playback time.</p></aside>
+<aside class="callout why"><p>Why synthesise at all? This started as a zero-asset web game: no downloads, instant start, and sounds that can follow the game continuously (the engine). Explosions and TIEs show the usual end point of that path: when a sound needs to be rich and is heard constantly, it's worth rendering it in advance (shipped as a file for the explosions, computed under the menu for the TIEs) and varying it at playback time.</p></aside>
 
 <h2>Recap</h2>
 <ul>
   <li>One <code>AudioContext</code> is created during the menu (<code>prepare</code>, suspended) and resumed on the first click (<code>init</code>), satisfying the autoplay policy without stalling LAUNCH.</li>
   <li>All effects end in <code>masterGain</code> → <code>DynamicsCompressor</code> → speakers; lasers also send to a shared spring-style feedback-delay bus.</li>
   <li>One-shot effects build fresh nodes: oscillators or noise → filter (often sweeping) → gain envelope (exponential decay to 0.001) and stop themselves.</li>
+  <li>TIE cannons and fly-bys are computed sample by sample in a Web Worker during the menu, three takes each, and played back with small random changes.</li>
   <li>The engine hum is a permanent pair of oscillators steered with <code>setTargetAtTime</code>, only when the target changes.</li>
   <li>Explosions play a chosen pre-rendered WAV, decoded once, with pitch variation, distance gain and low-pass, stereo pan from the camera, and voice caps; the offline generator is the fallback.</li>
   <li>Music is an <code>&lt;audio&gt;</code> element (streamed), ducked with <code>setMusicIntensity</code>.</li>

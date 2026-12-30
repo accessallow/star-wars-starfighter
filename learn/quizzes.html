@@ -432,9 +432,9 @@ section, and you can retry once you've answered everything. Nothing is saved; ta
   <div class="explain">Three.js cameras look down −Z and the game uses the same convention for ships and projectiles (<code>this._forward.set(0, 0, -1).applyQuaternion(…)</code>). Built-in shapes don't follow that convention, so they're rotated once at creation.</div>
 </div>
 <div class="quiz-q" data-correct="0">
-  <p class="prompt">Why is <code>MAT.tieRedGlow</code> a <code>MeshBasicMaterial</code> while <code>MAT.tieHull</code> is a <code>MeshStandardMaterial</code>?</p>
+  <p class="prompt">Why is a TIE's engine glow a <code>MeshBasicMaterial</code> while its hull is a <code>MeshStandardMaterial</code>?</p>
   <ul class="choices">
-    <li>Basic materials ignore lights, so a glowing window looks equally bright from every side; the hull should be shaded by the sun and rim light.</li>
+    <li>Basic materials ignore lights, so a glowing engine looks equally bright from every side; the hull should be shaded by the sun and rim light.</li>
     <li>Basic materials are the only ones that can be red.</li>
     <li>Standard materials cannot be shared between meshes.</li>
     <li>Basic materials are required for InstancedMesh.</li>
@@ -833,10 +833,10 @@ section, and you can retry once you've answered everything. Nothing is saved; ta
   <ul class="choices">
     <li>A <code>.glb</code> file loaded with <code>GLTFLoader</code></li>
     <li>An OBJ file in <code>assets/models/</code></li>
-    <li>JavaScript in <code>src/models.js</code> that combines primitives such as boxes, cylinders and extruded shapes</li>
+    <li>JavaScript that stretches skins over cross-sections and adds boxes, tubes and small machinery</li>
     <li>A texture atlas that is projected onto a sphere</li>
   </ul>
-  <div class="explain">There are no model files in the project. <code>createXWing</code> builds the ship from <code>BoxGeometry</code>, <code>CylinderGeometry</code>, <code>ExtrudeGeometry</code> and friends. That is procedural modelling. glTF is the usual alternative, but this game doesn't use it.</div>
+  <div class="explain">There are no model files in the project. <code>xwing()</code> in <code>src/ship-designs.js</code> builds the ship with the helpers in <code>src/ship-kit.js</code>. That is procedural modelling. glTF is the usual alternative, but this game doesn't use it.</div>
 </div>
 
 <div class="quiz-q" data-correct="0">
@@ -856,7 +856,7 @@ section, and you can retry once you've answered everything. Nothing is saved; ta
     <li>It removes hidden triangles to lower the polygon count</li>
     <li>It merges all parts, including the wings, into a single mesh</li>
     <li>It converts the ship into an <code>InstancedMesh</code></li>
-    <li>It copies opaque, static parts that share a material into one geometry per material, cutting draw calls from 107 to 42</li>
+    <li>It copies opaque, static parts that share a material into one geometry per material, turning about 680 parts into 57 draw calls</li>
   </ul>
   <div class="explain">Parts are bucketed by material, their transforms baked into the vertices, and each bucket concatenated. Wing pivots are flagged <code>mergeBoundary</code> and merged on their own so they can still move. Transparent parts stay separate.</div>
 </div>
@@ -869,11 +869,11 @@ section, and you can retry once you've answered everything. Nothing is saved; ta
     <li>Because TIE meshes are instanced and cannot be disposed</li>
     <li>Because the garbage collector already frees GPU memory automatically</li>
   </ul>
-  <div class="explain"><code>createTieShip</code> stores merged geometry + material per variant in <code>_tieTemplates</code> and gives each ship new <code>Mesh</code> objects that point at the same data. Remove the ship from the scene and that's it. (And no, the garbage collector does not free GPU memory.)</div>
+  <div class="explain"><code>instantiateShip</code> stores merged geometry + material per design in <code>_shipTemplates</code> and gives each ship new <code>Mesh</code> objects that point at the same data. Remove the ship from the scene and that's it. (And no, the garbage collector does not free GPU memory.)</div>
 </div>
 
 <div class="quiz-q" data-correct="2">
-  <p class="prompt">The hull texture is drawn with a custom <code>rand()</code> (seed 4219, multiply by 16807) instead of <code>Math.random()</code>. What does that give?</p>
+  <p class="prompt">The hull texture is drawn with a custom <code>rand()</code> (a fixed seed, multiply by 16807) instead of <code>Math.random()</code>. What does that give?</p>
   <ul class="choices">
     <li>Faster drawing on the canvas</li>
     <li>Higher-quality randomness</li>
@@ -884,14 +884,14 @@ section, and you can retry once you've answered everything. Nothing is saved; ta
 </div>
 
 <div class="quiz-q" data-correct="0">
-  <p class="prompt">You add <code>nose.material = redMaterial;</code> as the very last line of <code>createXWing</code> (after the merge). What happens in the game?</p>
+  <p class="prompt">In <code>xwing()</code> you keep the baked ship (<code>const ship = bake(root);</code>), then write <code>fuselage.material = redMaterial;</code> and return <code>ship</code>. What happens in the game?</p>
   <ul class="choices">
-    <li>Nothing visible: <code>nose</code> was merged and removed from the scene, so you changed a mesh no one draws</li>
-    <li>The nose turns red</li>
+    <li>Nothing visible: <code>fuselage</code> was merged and removed from the scene, so you changed a mesh no one draws</li>
+    <li>The fuselage turns red</li>
     <li>The whole ship turns red because materials are shared</li>
     <li>Three.js throws an error</li>
   </ul>
-  <div class="explain">After <code>mergeStaticMeshes(root)</code> the original part meshes are removed. Their triangles live on in the merged per-material meshes. Changes to parts must happen before the merge, or the part must be excluded (<code>noMerge</code>, <code>mergeBoundary</code>, transparent).</div>
+  <div class="explain">After <code>bake(root)</code> the original part meshes are removed. Their triangles live on in the merged per-material meshes. Changes to parts must happen before the merge, or the part must be excluded (<code>noMerge</code>, <code>mergeBoundary</code>, transparent).</div>
 </div>
 
 <div class="quiz-q" data-correct="3">
@@ -1107,9 +1107,14 @@ section, and you can retry once you've answered everything. Nothing is saved; ta
   <div class="explain">The inverse quaternion "un-rotates" the offset into ship space. Since the ship's forward axis is −z and the radar draws +z downwards, things in front appear at the top. Distance is kept (scaled by <code>range = 520</code> and clamped to 0.9 of the radius).</div>
 </div>
 <div class="quiz-q" data-correct="1">
-  <p class="prompt">Which statement about <code>CockpitOverlay</code> is true?</p>
-  <ul class="choices"><li>It is a 3D cockpit mesh attached to the camera</li><li>It is static SVG built from template-string helpers; only four needles are updated (about 12 times a second) and blinking lamps are CSS <code>steps()</code> animations</li><li>It redraws the entire dashboard SVG every frame from game state</li><li>Its lamps and screens show real game data such as hyperdrive status</li></ul>
-  <div class="explain">The dashboard is generated once by functions like <code>gaugeMarkup</code>, <code>crt</code> and <code>lamp</code>. Per frame (when visible) it at most rotates the needles via SVG <code>transform</code> attributes (12 Hz, dirty-checked) and jolts the layer on hits. The lamps and CRTs are decoration only.</div>
+  <p class="prompt">Why does <code>Cockpit.render</code> call <code>renderer.clearDepth()</code> before drawing the cockpit?</p>
+  <ul class="choices"><li>To erase the picture of space, so the cockpit starts on an empty canvas</li><li>So the distances of things in space are forgotten and the cockpit is always drawn in front, while the picture of space stays</li><li>To free the graphics memory used by the first pass</li><li>Because Three.js can't use two cameras without it</li></ul>
+  <div class="explain">The depth buffer remembers how near everything in the first pass was. Clearing only the depth keeps the colours (space is still there) but lets every part of the cockpit win. Clearing the colours as well would leave black windows, which is why <code>autoClear</code> is switched off for this pass.</div>
+</div>
+<div class="quiz-q" data-correct="3">
+  <p class="prompt">The cockpit's left display joins all its values into one <code>key</code> string. What for?</p>
+  <ul class="choices"><li>To send the values to the leaderboard</li><li>To draw all the text with a single <code>fillText</code> call</li><li>To keep the values from being garbage-collected</li><li>To compare it with the last one: if nothing changed, the canvas is neither painted nor uploaded to the graphics card</li></ul>
+  <div class="explain">It's dirty checking, as in the HUD. Here the saving is bigger, because each repaint also means uploading the whole canvas as a texture.</div>
 </div>
 <div class="quiz-q" data-correct="0">
   <p class="prompt">The lesson says target brackets are probably one frame late. Why?</p>
@@ -1128,9 +1133,9 @@ section, and you can retry once you've answered everything. Nothing is saved; ta
   <div class="explain">Exponential ramps are defined by ratios, so 0 is impossible. Gain nodes accept 0 just fine (mute uses <code>setTargetAtTime</code> to 0, which is allowed).</div>
 </div>
 <div class="quiz-q" data-correct="0">
-  <p class="prompt">In <code>playTieLaser</code>, what gives the sound its nasal, vowel-like "pew"?</p>
-  <ul class="choices"><li>A narrow (Q 5.4) band-pass filter whose centre frequency sweeps down along with the two detuned sawtooth oscillators</li><li>A sine oscillator with a long attack</li><li>The convolution reverb</li><li>Playing the explosion sample at double speed</li></ul>
-  <div class="explain">Sawtooths are bright and buzzy; the resonant band-pass picks out a moving band of their harmonics, like a mouth shaping a vowel. The spring bus adds a metallic tail, not the core sound.</div>
+  <p class="prompt">Why are the TIE sounds computed in a Web Worker while the menu is showing?</p>
+  <ul class="choices"><li>It takes about two seconds; on the page's main thread that would freeze the game</li><li>Only a worker is allowed to play sounds</li><li>Workers have a better random number generator</li><li>To download the recordings faster</li></ul>
+  <div class="explain">Every sample is worked out by a loop, which is too slow to do when a shot is fired. A worker is a second thread, so the menu keeps running. There are no recordings: the finished samples are copied into audio buffers and played from there.</div>
 </div>
 <div class="quiz-q" data-correct="2">
   <p class="prompt">Why was the original explosion sound replaced?</p>
@@ -1216,8 +1221,8 @@ section, and you can retry once you've answered everything. Nothing is saved; ta
 </div>
 <div class="quiz-q" data-correct="0">
   <p class="prompt">Which pairing of technique and use case matches the game's code?</p>
-  <ul class="choices"><li>Instancing for enemy bolts, asteroids and particles (many copies of one shape); merging for the X-Wing's ~110 static parts (many shapes that move together)</li><li>Merging for particles; instancing for the X-Wing</li><li>Instancing for the HUD brackets; merging for the radar</li><li>Neither: the game reduces draw calls only by lowering resolution</li></ul>
-  <div class="explain"><code>InstancedMesh</code> and <code>BillboardBatch</code> draw many independent copies in one call; <code>mergeStaticMeshes</code> bakes rigid parts into one mesh per material (X-Wing: 107 → 42 draw calls).</div>
+  <ul class="choices"><li>Instancing for enemy bolts, asteroids and particles (many copies of one shape); merging for the X-Wing's hundreds of static parts (many shapes that move together)</li><li>Merging for particles; instancing for the X-Wing</li><li>Instancing for the HUD brackets; merging for the radar</li><li>Neither: the game reduces draw calls only by lowering resolution</li></ul>
+  <div class="explain"><code>InstancedMesh</code> and <code>BillboardBatch</code> draw many independent copies in one call; <code>mergeStaticMeshes</code> bakes rigid parts into one mesh per material (X-Wing: about 680 parts → 57 draw calls).</div>
 </div>
 <div class="quiz-q" data-correct="3">
   <p class="prompt">Average FPS barely changes, but the 95th-percentile frame time jumps from 17 ms to 90 ms. What kind of problem is this most likely?</p>
@@ -1338,7 +1343,7 @@ section, and you can retry once you've answered everything. Nothing is saved; ta
 </div>
 <div class="complete-row"><button type="button" class="mark-complete" data-slug="quizzes">Mark this page complete</button></div>
 <nav class="pager"><a class="prev" href="exercises.html"><small>Previous</small>Exercises</a><a class="next" href="glossary.html"><small>Next</small>Glossary</a></nav>
-<footer class="foot">Built for the <em>star-wars-starfighter</em> codebase at commit <code>6f86ac5</code>. Line numbers refer to that commit.</footer>
+<footer class="foot">Built for the <em>star-wars-starfighter</em> codebase at commit <code>ac07d11</code>. Line numbers refer to that commit.</footer>
 </article>
 </main>
 </div>

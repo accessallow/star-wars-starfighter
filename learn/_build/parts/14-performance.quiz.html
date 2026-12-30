@@ -25,8 +25,8 @@
 </div>
 <div class="quiz-q" data-correct="0">
   <p class="prompt">Which pairing of technique and use case matches the game's code?</p>
-  <ul class="choices"><li>Instancing for enemy bolts, asteroids and particles (many copies of one shape); merging for the X-Wing's ~110 static parts (many shapes that move together)</li><li>Merging for particles; instancing for the X-Wing</li><li>Instancing for the HUD brackets; merging for the radar</li><li>Neither: the game reduces draw calls only by lowering resolution</li></ul>
-  <div class="explain"><code>InstancedMesh</code> and <code>BillboardBatch</code> draw many independent copies in one call; <code>mergeStaticMeshes</code> bakes rigid parts into one mesh per material (X-Wing: 107 → 42 draw calls).</div>
+  <ul class="choices"><li>Instancing for enemy bolts, asteroids and particles (many copies of one shape); merging for the X-Wing's hundreds of static parts (many shapes that move together)</li><li>Merging for particles; instancing for the X-Wing</li><li>Instancing for the HUD brackets; merging for the radar</li><li>Neither: the game reduces draw calls only by lowering resolution</li></ul>
+  <div class="explain"><code>InstancedMesh</code> and <code>BillboardBatch</code> draw many independent copies in one call; <code>mergeStaticMeshes</code> bakes rigid parts into one mesh per material (X-Wing: about 680 parts → 57 draw calls).</div>
 </div>
 <div class="quiz-q" data-correct="3">
   <p class="prompt">Average FPS barely changes, but the 95th-percentile frame time jumps from 17 ms to 90 ms. What kind of problem is this most likely?</p>

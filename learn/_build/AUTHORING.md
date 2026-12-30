@@ -178,7 +178,7 @@ no shader recompiles), instanced particles/debris/enemy lasers/asteroids, merged
 torpedoes/missiles, HUD warm-up under the menu, enemy lasers fixed (the original stored a shared scratch vector `this._tmpVec`
 as every bolt's velocity, so bolts veered randomly; now `dir.clone()`), two enemy-laser balance knobs (aim scatter, damage per
 bolt; once constants, now per difficulty level), the "only on-screen TIEs can hit you" fairness rule, Jedi wave clears enemy fire + invulnerability, shield
-impact bubble, cockpit SVG overlay, explosion sound from `assets/audio/explosion.wav`, X-Wing death blast before game over.
+impact bubble, cockpit view (first an SVG overlay, now 3D), explosion sound from `assets/audio/explosion.wav`, X-Wing death blast before game over.
 
 A later "difficulty" change (commit 2a4c794) added: difficulty levels in `src/difficulty.js` (CADET / PILOT / ACE / JEDI MASTER, read
 as `this.diff.*`; PILOT is the original balance; per-level high scores through guarded `readHighScore`/`writeHighScore`); `_planWave` +
@@ -205,3 +205,11 @@ Then **Lesson 16, Leaderboards & the Server** (`pages/16-leaderboards.html`): th
 HMAC, `implausible()`, window-function ranking in `boardFor`, edge cache, the `Lobby` Durable Object with hibernating WebSockets) and the client
 (`src/leaderboard.js`, `src/leaderboard-ui.js`, `site/hall-of-fame.js`). Lessons 05 and 12 gained the typing guard (`isTypingTarget`), hold-L
 and the remembered music switch (`setMusicMuted`). 35 screenshots were added across lessons 00-16 (`learn/img/`).
+
+Then a **redesign round** (commits 21dad1b, ac07d11): detailed ships built with a small kit (`src/ship-kit.js`: `loft`, `plating`, `builder`,
+`bake`) in `src/ship-designs.js` (T-70 X-Wing; two gunboat and two cruiser designs picked at random; GR-75 transport), `src/tie-designs.js`
+and `src/exhaust.js`, with `models.js` as the front desk (`instantiateShip`, near/far TIEs in a `THREE.LOD`); ships built one by one under
+the menu (`_prepareShips`); TIE cannons and fly-bys computed in a worker (`src/tie-sounds.js`); the automatic U-turn at the edge of the
+combat zone (`_updateArenaEdge`), last-pressed-wins steering (`_heldAxis`); the **3D cockpit** (`src/cockpit.js`, `src/cockpit-displays.js`:
+own scene and camera, drawn by `_render` over the picture; no target computer, head movement, glass cracks or damage effects, by
+decision); no camera shake during hyperspace. Lessons 01, 02, 04, 05, 08, 11, 12 and 14 were updated to match.

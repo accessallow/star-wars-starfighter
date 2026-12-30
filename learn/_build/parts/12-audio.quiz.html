@@ -9,9 +9,9 @@
   <div class="explain">Exponential ramps are defined by ratios, so 0 is impossible. Gain nodes accept 0 just fine (mute uses <code>setTargetAtTime</code> to 0, which is allowed).</div>
 </div>
 <div class="quiz-q" data-correct="0">
-  <p class="prompt">In <code>playTieLaser</code>, what gives the sound its nasal, vowel-like "pew"?</p>
-  <ul class="choices"><li>A narrow (Q 5.4) band-pass filter whose centre frequency sweeps down along with the two detuned sawtooth oscillators</li><li>A sine oscillator with a long attack</li><li>The convolution reverb</li><li>Playing the explosion sample at double speed</li></ul>
-  <div class="explain">Sawtooths are bright and buzzy; the resonant band-pass picks out a moving band of their harmonics, like a mouth shaping a vowel. The spring bus adds a metallic tail, not the core sound.</div>
+  <p class="prompt">Why are the TIE sounds computed in a Web Worker while the menu is showing?</p>
+  <ul class="choices"><li>It takes about two seconds; on the page's main thread that would freeze the game</li><li>Only a worker is allowed to play sounds</li><li>Workers have a better random number generator</li><li>To download the recordings faster</li></ul>
+  <div class="explain">Every sample is worked out by a loop, which is too slow to do when a shot is fired. A worker is a second thread, so the menu keeps running. There are no recordings: the finished samples are copied into audio buffers and played from there.</div>
 </div>
 <div class="quiz-q" data-correct="2">
   <p class="prompt">Why was the original explosion sound replaced?</p>

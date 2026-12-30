@@ -106,6 +106,10 @@ def block_end(lines, start):
     opened = False
     in_block_comment = False
     quote = None
+    first = lines[start].rstrip()
+    if first.endswith('{') and first.count('{') - first.count('}') == 1:
+        # `{}` defaults in the parameter list, as in f(a, { b } = {}) {, are not the block
+        depth, opened, start = 1, True, start + 1
     for i in range(start, len(lines)):
         l = lines[i]
         j = 0

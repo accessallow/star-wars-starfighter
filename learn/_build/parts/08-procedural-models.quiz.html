@@ -3,10 +3,10 @@
   <ul class="choices">
     <li>A <code>.glb</code> file loaded with <code>GLTFLoader</code></li>
     <li>An OBJ file in <code>assets/models/</code></li>
-    <li>JavaScript in <code>src/models.js</code> that combines primitives such as boxes, cylinders and extruded shapes</li>
+    <li>JavaScript that stretches skins over cross-sections and adds boxes, tubes and small machinery</li>
     <li>A texture atlas that is projected onto a sphere</li>
   </ul>
-  <div class="explain">There are no model files in the project. <code>createXWing</code> builds the ship from <code>BoxGeometry</code>, <code>CylinderGeometry</code>, <code>ExtrudeGeometry</code> and friends. That is procedural modelling. glTF is the usual alternative, but this game doesn't use it.</div>
+  <div class="explain">There are no model files in the project. <code>xwing()</code> in <code>src/ship-designs.js</code> builds the ship with the helpers in <code>src/ship-kit.js</code>. That is procedural modelling. glTF is the usual alternative, but this game doesn't use it.</div>
 </div>
 
 <div class="quiz-q" data-correct="0">
@@ -26,7 +26,7 @@
     <li>It removes hidden triangles to lower the polygon count</li>
     <li>It merges all parts, including the wings, into a single mesh</li>
     <li>It converts the ship into an <code>InstancedMesh</code></li>
-    <li>It copies opaque, static parts that share a material into one geometry per material, cutting draw calls from 107 to 42</li>
+    <li>It copies opaque, static parts that share a material into one geometry per material, turning about 680 parts into 57 draw calls</li>
   </ul>
   <div class="explain">Parts are bucketed by material, their transforms baked into the vertices, and each bucket concatenated. Wing pivots are flagged <code>mergeBoundary</code> and merged on their own so they can still move. Transparent parts stay separate.</div>
 </div>
@@ -39,11 +39,11 @@
     <li>Because TIE meshes are instanced and cannot be disposed</li>
     <li>Because the garbage collector already frees GPU memory automatically</li>
   </ul>
-  <div class="explain"><code>createTieShip</code> stores merged geometry + material per variant in <code>_tieTemplates</code> and gives each ship new <code>Mesh</code> objects that point at the same data. Remove the ship from the scene and that's it. (And no, the garbage collector does not free GPU memory.)</div>
+  <div class="explain"><code>instantiateShip</code> stores merged geometry + material per design in <code>_shipTemplates</code> and gives each ship new <code>Mesh</code> objects that point at the same data. Remove the ship from the scene and that's it. (And no, the garbage collector does not free GPU memory.)</div>
 </div>
 
 <div class="quiz-q" data-correct="2">
-  <p class="prompt">The hull texture is drawn with a custom <code>rand()</code> (seed 4219, multiply by 16807) instead of <code>Math.random()</code>. What does that give?</p>
+  <p class="prompt">The hull texture is drawn with a custom <code>rand()</code> (a fixed seed, multiply by 16807) instead of <code>Math.random()</code>. What does that give?</p>
   <ul class="choices">
     <li>Faster drawing on the canvas</li>
     <li>Higher-quality randomness</li>
@@ -54,14 +54,14 @@
 </div>
 
 <div class="quiz-q" data-correct="0">
-  <p class="prompt">You add <code>nose.material = redMaterial;</code> as the very last line of <code>createXWing</code> (after the merge). What happens in the game?</p>
+  <p class="prompt">In <code>xwing()</code> you keep the baked ship (<code>const ship = bake(root);</code>), then write <code>fuselage.material = redMaterial;</code> and return <code>ship</code>. What happens in the game?</p>
   <ul class="choices">
-    <li>Nothing visible: <code>nose</code> was merged and removed from the scene, so you changed a mesh no one draws</li>
-    <li>The nose turns red</li>
+    <li>Nothing visible: <code>fuselage</code> was merged and removed from the scene, so you changed a mesh no one draws</li>
+    <li>The fuselage turns red</li>
     <li>The whole ship turns red because materials are shared</li>
     <li>Three.js throws an error</li>
   </ul>
-  <div class="explain">After <code>mergeStaticMeshes(root)</code> the original part meshes are removed. Their triangles live on in the merged per-material meshes. Changes to parts must happen before the merge, or the part must be excluded (<code>noMerge</code>, <code>mergeBoundary</code>, transparent).</div>
+  <div class="explain">After <code>bake(root)</code> the original part meshes are removed. Their triangles live on in the merged per-material meshes. Changes to parts must happen before the merge, or the part must be excluded (<code>noMerge</code>, <code>mergeBoundary</code>, transparent).</div>
 </div>
 
 <div class="quiz-q" data-correct="3">

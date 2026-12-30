@@ -136,11 +136,12 @@ The <a class="term" href="glossary.html#geometry">geometry</a> is the shape (a l
 and the triangles between them). The <a class="term" href="glossary.html#material">material</a> decides how its
 surface looks. One geometry and one material can be shared by any number of meshes, which saves memory and GPU
 uploads.</p>
-<figure class="shot"><img src="img/wireframe.webp" alt="The game in wireframe: the X-Wing, a TIE and the backdrop drawn as cyan triangle edges" loading="lazy" width="1280" height="720"><figcaption>The same scene with <code>scene.overrideMaterial</code> set to a wireframe material: every mesh is just triangles. The X-Wing in the middle is a few hundred of them, the TIEs a few dozen, and the huge curved shell around everything is the sky dome. Paste <code>starfighter.scene.overrideMaterial = new (await import('three')).MeshBasicMaterial({ wireframe: true })</code> into the console in a running game to see it yourself (set it back to <code>null</code> to undo).</figcaption></figure>
+<figure class="shot"><img src="img/wireframe.webp" alt="The game in wireframe: the X-Wing, TIEs, asteroids and the backdrop drawn as cyan triangle edges" loading="lazy" width="1280" height="720"><figcaption>The same scene with <code>scene.overrideMaterial</code> set to a wireframe material: every mesh is just triangles. The X-Wing in the middle is about 21,000 of them, so dense that it looks solid. A TIE up close has 3,600 to 6,700, the round lumps are asteroids, and the huge curved shell around everything is the sky dome. Paste <code>starfighter.scene.overrideMaterial = new (await import('three')).MeshBasicMaterial({ wireframe: true })</code> into the console in a running game to see it yourself (set it back to <code>null</code> to undo).</figcaption></figure>
 
 <p>The game builds every ship from built-in shapes: <code>BoxGeometry</code>, <code>CylinderGeometry</code>,
-<code>SphereGeometry</code>, <code>TorusGeometry</code>, and <code>ExtrudeGeometry</code> for the X-Wing's hexagonal
-fuselage (a 2D outline pushed along Z, {{ref:src/models.js|find=const bodyGeo = new THREE.ExtrudeGeometry(hullShape, {}}).
+<code>SphereGeometry</code>, <code>TorusGeometry</code>, <code>ExtrudeGeometry</code> for the TIEs' wing panels (a 2D outline
+pushed into the third dimension, {{ref:src/tie-designs.js|find=const g = new THREE.ExtrudeGeometry(}}), and hand-made skins for hulls such as the
+X-Wing's ({{ref:src/ship-kit.js|symbol=loft}}).
 The procedural models get their own lesson: <a href="08-procedural-models.html">Procedural Models</a>.</p>
 <p>A neat trick worth understanding early: you can <em>bake</em> a transform into a geometry. Look at the player's laser
 beam:</p>
@@ -153,8 +154,8 @@ beam:</p>
 </ol>
 
 <h2>Materials: lit vs. unlit</h2>
-<p>The shared material table at the top of <code>models.js</code> shows the two workhorses side by side:</p>
-{{code:src/models.js|symbol=MAT|hl=MeshBasicMaterial}}
+<p>Two one-line helpers in <code>ship-kit.js</code> show the two workhorses side by side:</p>
+{{code:src/ship-kit.js|find=export const plain = |after=1|hl=MeshBasicMaterial}}
 <table>
   <thead><tr><th></th><th><code>MeshStandardMaterial</code></th><th><code>MeshBasicMaterial</code></th></tr></thead>
   <tbody>
@@ -178,10 +179,10 @@ const camera = new THREE.PerspectiveCamera(50, innerWidth / innerHeight, 0.2, 10
 camera.position.set(0, 0, 12);
 
 const mats = [
-  new THREE.MeshStandardMaterial({ color: 0xc92828, roughness: 0.4, metalness: 0.25 }),   // MAT.rebelRed
+  new THREE.MeshStandardMaterial({ color: 0xc92828, roughness: 0.4, metalness: 0.25 }),   // a painted stripe
   new THREE.MeshStandardMaterial({ color: 0xc2ccd9, roughness: 0.34, metalness: 0.45,
-    emissive: 0x26303d, emissiveIntensity: 0.38 }),                                       // MAT.tieHull
-  new THREE.MeshBasicMaterial({ color: 0xff3232 })                                        // MAT.tieRedGlow
+    emissive: 0x26303d, emissiveIntensity: 0.38 }),                                       // a grey hull that glows faintly
+  new THREE.MeshBasicMaterial({ color: 0xff3232 })                                        // an engine glow
 ];
 mats.forEach((m, i) =&gt; {
   const s = new THREE.Mesh(new THREE.SphereGeometry(1.5, 48, 32), m);
@@ -237,27 +238,26 @@ goes off. So the pool creates its lights once, leaves them in the scene, and "tu
 <code>intensity = 0</code>. The light count never changes, and shaders compile exactly once (helped by
 <code>renderer.compileAsync</code> in <code>_prewarmShaders</code>). On the LOW tier the pool is empty and
 <code>createNullLight()</code> returns a fake light object, so calling code needs no <code>if</code>s.</p></aside>
-<aside class="callout bug"><p>There's one leak in this scheme. On the HIGH tier the X-Wing carries its own
-<code>boostLight</code>, a PointLight that's a <em>child</em> of <code>playerModel</code>
-({{ref:src/models.js|find=boostLight = new THREE.PointLight(0x44d8ff, 0, 22);}}). But Three.js only collects lights
-from <em>visible</em> parts of the scene graph, and switching to cockpit view sets
-<code>playerModel.visible = false</code>:</p></aside>
+<aside class="callout bug"><p><b>A leak in this scheme, now fixed.</b> On the HIGH tier the X-Wing carries its own
+<code>boostLight</code> ({{ref:src/models.js|find=boostLight = new THREE.PointLight(0x44d8ff, 0, 22);}}), which used to be a
+<em>child</em> of <code>playerModel</code>. But Three.js only collects lights from <em>visible</em> parts of the scene graph,
+and switching to cockpit view hides the model:</p></aside>
 {{code:src/game.js|symbol=toggleCamera|hl=this.playerModel.visible}}
-<p>So on HIGH, the first press of <kbd>C</kbd> (and the X-Wing's death, which also hides the model) changes the
-point-light count from 4 to 3, and every lit material recompiles: exactly the hitch the pool exists to prevent. Three.js
-caches the new shader variants, so only the first switch stutters. A fix would be to keep the light outside the
-hidden model (e.g. on <code>playerRoot</code>) or to hide the model's <em>meshes</em> instead of the whole group.</p>
+<p>So the first press of <kbd>C</kbd> (and the X-Wing's death, which also hides the model) took one light away, and every lit
+material in the scene recompiled: exactly the hitch the pool exists to prevent. Together with the new cockpit's own first-time
+work it froze the game for about a second. The fix is one line: hang the light on <code>playerRoot</code>, which is never hidden.</p>
+{{code:src/game.js|find=// On the root, not the model|after=3|hl=this.playerRoot.add(boostLight)}}
 
 <h2>Textures, CanvasTexture and colour spaces</h2>
 <p>A <a class="term" href="glossary.html#texture">texture</a> is an image wrapped onto a surface. The game loads JPEGs
 for the sector backdrops, but most of its textures are <em>painted with code</em> on a hidden 2D canvas and wrapped in a
-<a class="term" href="glossary.html#canvas-texture"><code>CanvasTexture</code></a>. The X-Wing's panel-lined hull:</p>
-{{code:src/models.js|find=const map = new THREE.CanvasTexture(diffCanvas);|after=10|hl=colorSpace}}
+<a class="term" href="glossary.html#canvas-texture"><code>CanvasTexture</code></a>. Every ship's panel-lined hull ends with these lines:</p>
+{{code:src/ship-kit.js|find=const tex = (cv, srgb) =>|after=1|hl=colorSpace}}
 <ol class="annot">
-  <li>{{ln:src/models.js|find=const map = new THREE.CanvasTexture(diffCanvas);}} <b>Wrap a canvas</b> that was painted with panel seams, rivets and soot using the Canvas 2D API (the same API as the radar).</li>
-  <li>{{ln:src/models.js|find=map.colorSpace = THREE.SRGBColorSpace;}} <b><a class="term" href="glossary.html#color-space">Colour space</a>.</b> Colours you paint or photograph are stored in <em>sRGB</em> (a curve suited to human eyes). Lighting maths must happen in <em>linear</em> values. Tagging the texture <code>SRGBColorSpace</code> tells Three.js to convert it. Forget this and colour maps look washed out.</li>
-  <li>{{ln:src/models.js|find=map.wrapS = THREE.RepeatWrapping;}} <b>Wrapping and repeat</b>: tile the pattern instead of stretching it.</li>
-  <li>{{ln:src/models.js|find=const bumpMap = new THREE.CanvasTexture(bumpCanvas);}} <b>A bump map</b> is a greyscale height image that fakes small dents in the lighting. It is <em>data</em>, not colour, so it is (correctly) not tagged sRGB.</li>
+  <li>{{ln:src/ship-kit.js|find=const tex = (cv, srgb) =>}} <b>Wrap a canvas</b> that was painted with panels, seams, hatches and soot using the Canvas 2D API (the same API as the radar).
+    <code>RepeatWrapping</code> tiles the pattern instead of stretching it.</li>
+  <li><b><a class="term" href="glossary.html#color-space">Colour space</a>.</b> Colours you paint or photograph are stored in <em>sRGB</em> (a curve suited to human eyes). Lighting maths must happen in <em>linear</em> values. Tagging the texture <code>SRGBColorSpace</code> tells Three.js to convert it. Forget this and colour maps look washed out.</li>
+  <li>{{ln:src/ship-kit.js|find=const m = new THREE.MeshStandardMaterial({ map: tex(cc, true)}} <b><code>true</code> or nothing.</b> The colour map is made with <code>tex(cc, true)</code>, the bump map with <code>tex(bc)</code>. A bump map is a greyscale height image that fakes small dents in the lighting. It is <em>data</em>, not colour, so it is (correctly) not tagged sRGB.</li>
 </ol>
 <p>The same rule shows up in <code>environment.js</code>: backdrop photos get <code>SRGBColorSpace</code>, while the
 pre-baked sky-noise textures, whose RGB channels are numbers for the shader, get <code>NoColorSpace</code>
@@ -274,7 +274,7 @@ camera.position.set(0, 0, 9);
 scene.add(new THREE.AmbientLight(0x5577aa, 0.95));
 const sun = new THREE.DirectionalLight(0xfff5e0, 2.4); sun.position.set(450, 350, 280); scene.add(sun);
 
-function paintPanels(srgb) {          // a tiny version of paintPanelTexture() in models.js
+function paintPanels(srgb) {          // a tiny version of plating() in ship-kit.js
   const c = document.createElement('canvas'); c.width = c.height = 256;
   const ctx = c.getContext('2d');
   ctx.fillStyle = '#dde2ea'; ctx.fillRect(0, 0, 256, 256);
@@ -384,8 +384,9 @@ copy). It follows the wingtip for free: that is what parenting buys you. Then ch
 
 <h2>The render call</h2>
 <p>At the end of every playing frame, after all the updates, <code>_animate</code> does:</p>
-{{code:src/game.js|find=// Keep skybox (stars, galaxies, nebulae, distant suns) centered on camera|after=4|hl=this.renderer.render(this.scene, this.camera);}}
-<p><code>renderer.render(scene, camera)</code> walks the scene graph, updates every world matrix, skips invisible
+{{code:src/game.js|find=// Keep skybox (stars, galaxies, nebulae, distant suns) centered on camera|after=4|hl=this._render();}}
+<p><code>_render</code> calls <code>renderer.render(scene, camera)</code> and, in cockpit view, draws the cockpit's own small scene on top
+(<a href="11-hud-and-cockpit.html">HUD &amp; Cockpit</a>). <code>renderer.render</code> walks the scene graph, updates every world matrix, skips invisible
 objects and anything outside the camera's view (<a class="term" href="glossary.html#frustum">frustum culling</a>), sorts
 opaque and transparent objects, and issues one <a class="term" href="glossary.html#draw-call">draw call</a> per visible
 mesh. The two lines before it are a classic skybox trick: the stars and distant galaxies are moved to the camera's
@@ -407,7 +408,7 @@ destroyed TIE disappears ({{ref:src/game.js|find=this.scene.remove(e.mesh);|nth=
 {{code:src/game.js|find=if (this.cameraMode === 'cockpit' && this.mode !== 'dying') {|after=6}}
 <p>From inside, you'd see the backs of the hull's triangles (or nothing, since materials by default only draw the
 front side), and the near plane would slice through the canopy. So <code>toggleCamera</code> hides
-<code>playerModel</code> and shows a 2D cockpit overlay instead, and the shield bubble is disabled in cockpit view
+<code>playerModel</code> and a separate cockpit scene is drawn over the picture instead, and the shield bubble is disabled in cockpit view
 for the same reason ({{ref:src/game.js|find=this.shieldFx.enabled = this.cameraMode !== 'cockpit';}}).</p>
 <h3>Near and far planes</h3>
 <p>The depth buffer that decides "what's in front" has limited precision, spread between <code>near</code> and
@@ -459,7 +460,7 @@ arc lines of a shocked TIE ({{ref:src/game.js|symbol=_disposeEnemyEmp}}) and the
 shaders (<code>arcGeo.dispose()</code> in <code>_prewarmShaders</code>).</p>
 <h3>Too many lights, added at the wrong time</h3>
 <p>Covered above: the light <em>count</em> is part of every lit shader, so changing it costs a recompile. Keep a fixed
-set and vary intensity, as <code>LightPool</code> does (and as the cockpit view accidentally doesn't on HIGH).</p>
+set and vary intensity, as <code>LightPool</code> does, and never hang a light on something you hide.</p>
 <aside class="callout alt"><p>The game builds everything from code. Most Three.js projects instead model ships in
 Blender and load them with <code>GLTFLoader</code> (glTF is the "JPEG of 3D"). That gives artists control and real
 textures, at the cost of asset files, loading code and a modelling workflow. Procedural models are smaller and fully

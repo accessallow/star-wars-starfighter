@@ -1,14 +1,14 @@
 <!--
 title: HUD & Cockpit
-subtitle: How score, bars, target brackets, the radar and the cockpit dashboard are drawn over the 3D view without slowing it down.
+subtitle: How score, bars, target brackets and the radar are drawn over the 3D view, and how the 3D cockpit is drawn on top of it, without slowing the game down.
 minutes: 45
 -->
 <h2>What this system does</h2>
-<p>Everything you read <em>on top of</em> the 3D battle is the <a class="term" href="glossary.html#hud">HUD</a> (heads-up display): the score and wave at the top, the SHIELDS / HULL / LASERS bars, the BOOST bar and torpedo pips, the red brackets that follow each TIE fighter, the orange arrows at the screen edge pointing to enemies you can't see, the round TACTICAL SCANNER (radar), and the thin coordinate rulers along the screen edges. In cockpit view (<kbd>C</kbd>) a second layer appears: a canopy frame and an instrument dashboard with four gauges whose needles move.</p>
+<p>Everything you read <em>on top of</em> the 3D battle is the <a class="term" href="glossary.html#hud">HUD</a> (heads-up display): the score and wave at the top, the SHIELDS / HULL / LASERS bars, the BOOST bar and torpedo pips, the red brackets that follow each TIE fighter, the orange arrows at the screen edge pointing to enemies you can't see, the round TACTICAL SCANNER (radar), and the thin coordinate rulers along the screen edges. In cockpit view (<kbd>C</kbd>) most of that disappears, and a 3D cockpit takes over: a padded dashboard with two working displays, canopy struts, and the X-Wing's own nose stretching out in front of you.</p>
 <p>Two classes own all of this:</p>
 <ul>
   <li><code>HudManager</code> in <code>src/hud.js</code>: reads one "state" object per frame and updates HTML elements and three kinds of small canvases (radar, coordinate strips).</li>
-  <li><code>CockpitOverlay</code> in <code>src/cockpit.js</code>: builds a static SVG drawing (canopy + dashboard) once, and afterwards only rotates four needles and shakes the frame when you get hit.</li>
+  <li><code>Cockpit</code> in <code>src/cockpit.js</code>: a small Three.js scene of its own, with its own camera and lights, drawn over the finished picture of space. What its two displays show is painted by <code>src/cockpit-displays.js</code>.</li>
 </ul>
 <p>The interesting part is not <em>what</em> is drawn but <em>how cheaply</em>. The HUD is ordinary web page content (the <a class="term" href="glossary.html#dom">DOM</a>) sitting over a WebGL canvas, and the browser has its own rendering work to do for it every frame. Most of the code in <code>hud.js</code> exists to keep that work tiny.</p>
 <aside class="callout analogy"><p>Think of a fighter pilot's helmet visor. The world outside (the 3D scene) is drawn by the GPU; the visor is a transparent sheet in front of it with glowing numbers printed on it. Repainting the whole visor every time one digit changes would be wasteful, so a good visor only touches the digits that changed, and slides the target box around instead of re-printing it.</p></aside>
@@ -23,21 +23,21 @@ flowchart LR
   B --> E["_renderRadar (canvas)"]
   B --> F["_renderCoordinateTapes (4 small canvases)"]
   G["_damagePlayer, _spawnWave, boost"] -->|"flashHit, showWaveBanner, setBoostFx"| B
-  A -->|"_cockpitValues"| H["CockpitOverlay.update"]
+  A -->|"cockpit view only"| H["Cockpit.update, then Cockpit.render"]
   I["toggleCamera (C key)"] -->|"setVisible"| H
   J["constructor"] -->|"prewarm()"| B
 </pre><figcaption>The game pushes state into the HUD; the HUD never calls back into the game.</figcaption></figure>
-<p>On screen the layers stack like this (bottom to top): the WebGL <code>&lt;canvas id="game-canvas"&gt;</code>, then the cockpit SVG (only in cockpit view), then the HUD panels, brackets and coordinate strips, and finally the menu / pause overlays.</p>
+<p>On screen the layers stack like this (bottom to top): the WebGL <code>&lt;canvas id="game-canvas"&gt;</code> (space first, then, in cockpit view, the cockpit drawn over it on the same canvas), then the HUD panels, brackets and coordinate strips, and finally the menu / pause overlays.</p>
 <aside class="callout key"><p>This is a <strong>one-way data flow</strong>: game state → HUD. The HUD is a pure "view". That makes it easy to reason about: if a bar shows the wrong number, the bug is either in the number the game put into <code>_hudState</code> or in how <code>hud.js</code> displays it, never in some hidden HUD state that changed the game.</p></aside>
 
 <h2>Three ways to draw a HUD</h2>
-<p>Before reading the code, it helps to know the options a game developer has. This game mixes the first two.</p>
+<p>Before reading the code, it helps to know the options a game developer has. The HUD mixes the first two; the cockpit uses the third.</p>
 <table>
   <thead><tr><th>Approach</th><th>Used here for</th><th>Good at</th><th>Costs</th></tr></thead>
   <tbody>
     <tr><td><strong>DOM / CSS</strong> (HTML elements over the canvas)</td><td>Score, bars, pips, banners, brackets, arrows, buttons</td><td>Text, fonts, layout, glow effects with CSS, clickable buttons, easy to style</td><td>The browser's style → layout → paint pipeline runs when you change things; careless updates are slow</td></tr>
     <tr><td><strong>Canvas 2D</strong> (a <code>&lt;canvas&gt;</code> you draw lines/circles into)</td><td>Radar, coordinate and heading tapes</td><td>Many small shapes that change every frame (blips, tick marks); you control exactly what is redrawn</td><td>You redraw everything yourself; blurry on high-DPI screens unless you scale the backing store</td></tr>
-    <tr><td><strong>In-WebGL</strong> (sprites or a second orthographic scene rendered by Three.js)</td><td>Not used for the HUD</td><td>Everything in one GPU pass; can be curved, lit, part of the 3D world (e.g. a hologram in the cockpit)</td><td>Text is hard (needs font atlases), more draw calls and shaders, harder to make accessible</td></tr>
+    <tr><td><strong>In-WebGL</strong> (sprites or a second orthographic scene rendered by Three.js)</td><td>The cockpit: dashboard, displays, warning lights</td><td>Everything in one GPU pass; can be curved, lit, part of the 3D world (e.g. a hologram in the cockpit)</td><td>Text is hard (needs font atlases), more draw calls and shaders, harder to make accessible</td></tr>
   </tbody>
 </table>
 <aside class="callout alt"><p>Many commercial engines draw the HUD inside the 3D renderer (Unity's UI canvas, Unreal's UMG). In a browser, the DOM is a strong choice because the browser already has a fast text engine and a separate <a class="term" href="glossary.html#compositor">compositor</a> that can move layers around without touching the WebGL canvas. The trade-off is that you must understand the browser's rendering pipeline, which is what the next sections are about.</p></aside>
@@ -51,13 +51,13 @@ flowchart LR
 <aside class="callout note"><p>The <code>#target-indicators</code> container starts empty. Brackets and arrows are created by JavaScript on demand and then reused (see "Pooling DOM nodes" below).</p></aside>
 
 <h2>Feeding the HUD: one reused state object</h2>
-{{code:src/game.js|find=// Reuse one state object instead|after=42|hl=const hs = this._hudState;this.hud.update(dt, hs);this.cockpit.update(dt, cv);}}
+{{code:src/game.js|find=// Reuse one state object instead|after=45|hl=const hs = this._hudState;this.hud.update(dt, hs);this.cockpit.update(dt);}}
 <ol class="annot">
   <li>{{ln:src/game.js|find=const hs = this._hudState;}} <b>Reuse, don't allocate.</b> <code>this._hudState</code> is created once in the constructor as <code>{}</code>. Writing <code>this.hud.update(dt, { score: this.score, … })</code> would create a fresh 30-property object 60 times a second, and the browser's <a class="term" href="glossary.html#garbage-collection">garbage collector</a> would eventually have to pause to clean them up. Overwriting the same object's fields creates no garbage.</li>
   <li>{{ln:src/game.js|find=hs.enemies = this.enemies;}} <b>References, not copies.</b> Arrays like <code>enemies</code> and objects like <code>camera</code> are passed by reference: the HUD reads the live data.</li>
   <li>{{ln:src/game.js|find=hs.leadWorldPos = this.lockedTarget ? this.leadWorldPos : null;}} <b>Null means "don't show".</b> The lead pip is hidden by passing <code>null</code>.</li>
   <li>{{ln:src/game.js|find=this.hud.update(dt, hs);}} <b>One call per frame</b>, after all game updates and before <code>renderer.render</code>.</li>
-  <li>{{ln:src/game.js|find=if (this.cockpit.visible) {}} <b>Cockpit values are normalised to 0..1</b> (speed divided by boost speed, energies divided by 100) so the overlay doesn't need to know game rules.</li>
+  <li>{{ln:src/game.js|find=if (this.cockpit.visible) this.cockpit.update(dt);}} <b>The cockpit is only updated while you are in it.</b> It reads what it needs from the game itself, in one method (<code>_readGame</code>, below), so in chase view it costs nothing.</li>
 </ol>
 
 <h2>Dirty checking: only touch what changed</h2>
@@ -394,45 +394,66 @@ the game paused, but 300–550 µs in flight, because 2D-canvas work is slower w
 </ol>
 <aside class="callout why"><p>Together with preparing the audio device and pre-compiling shaders during the menu, this moved the worst frame after the LAUNCH click from roughly 470–820 ms down to about 80–150 ms on the test laptop (Intel Iris Xe). The general lesson: <strong>pay one-time costs while the player isn't looking</strong>. Games do this all the time with loading screens and shader caches.</p></aside>
 
-<h2>The cockpit overlay (SVG)</h2>
-<p>In cockpit view the camera sits inside the X-Wing, so <code>CockpitOverlay</code> draws a canopy frame and a dashboard around the HUD. It uses <a class="term" href="glossary.html#svg">SVG</a>, the browser's vector-drawing format: shapes are described as XML elements (<code>&lt;circle&gt;</code>, <code>&lt;path&gt;</code>, <code>&lt;rect&gt;</code>) and stay sharp at any size.</p>
-<figure class="shot"><img src="img/cockpit-instruments.webp" alt="The cockpit instrument panel: screens, gauges, the radar in the dashboard and warning lights" loading="lazy" width="1280" height="200"><figcaption>The dashboard in cockpit view: the gauges and lamps are SVG built from template strings, and the HUD's radar and panels are positioned to sit inside it.</figcaption></figure>
+<h2>The cockpit: a second 3D scene</h2>
+<p>The HUD is flat because it is printed on glass. A cockpit is a <em>place</em>: sunlight slides over the dashboard when you turn, the struts throw shadows, your lasers light the cabin up. None of that can be drawn on a flat layer, so <code>src/cockpit.js</code> builds a small 3D model and draws it over the finished picture of space.</p>
+<figure class="shot"><img src="img/cockpit-instruments.webp" alt="The dashboard: systems display on the left, warning lights under the nose, tactical display on the right, switches at both ends" loading="lazy" width="1280" height="150"><figcaption>The dashboard. Left: ship, shield, hull, laser, speed, boost and the droid's message. Middle: four warning lights under the nose. Right: scanner, torpedoes, Jedi blasts and evasive moves. The switches at both ends are decoration.</figcaption></figure>
 
-
-<h3>Markup generated by small functions</h3>
-<p>Instead of a hand-drawn SVG file, the dashboard is built from JavaScript template strings. Small helper functions each return a snippet of SVG markup: <code>gaugeMarkup</code> (a round dial), <code>crt</code> (a little green screen with text, a scrolling wave, bars or a target grid), <code>lamp</code> (a labelled warning light), <code>knob</code>, <code>buttons</code>, <code>meter</code> (segmented level bars), <code>readout</code> and <code>toggleRow</code>. The big <code>DASH_SVG</code> string then calls them with coordinates.</p>
-{{code:src/cockpit.js|find=function gaugeMarkup({ id, label, cx, cy, r, color }) {|after=13|hl=const a = ((SWEEP_START + (SWEEP_RANGE * i) / 10 - 90) * Math.PI) / 180;}}
+<h3>Two passes, one canvas</h3>
+{{code:src/game.js|symbol=_render|hl=this.renderer.render(this.scene, this.camera);;this.cockpit.render(this.renderer);}}
+<p>Every frame starts with the normal picture. In cockpit view a second <a class="term" href="glossary.html#render-pass">render pass</a> follows, with a different scene and a different camera:</p>
+{{code:src/cockpit.js|find=  render(renderer) {|after=17|hl=renderer.autoClear = false;;renderer.clearDepth();}}
 <ol class="annot">
-  <li>{{ln:src/cockpit.js|find=for (let i = 0; i <= 10; i++) {}} <b>Eleven tick marks</b> spread over a 270° sweep starting at −135° (constants at {{ref:src/cockpit.js|find=const SWEEP_START = -135;}}).</li>
-  <li>{{ln:src/cockpit.js|find=const a = ((SWEEP_START + (SWEEP_RANGE * i) / 10 - 90) * Math.PI) / 180;}} <b>Degrees → radians, with −90° so that 0° points up</b> (in SVG, angle 0 points right and y grows downwards).</li>
-  <li>{{ln:src/cockpit.js|find=const r1 = r - (i % 5 === 0 ? 11 : 7);}} <b>Every 5th tick is longer</b>: the 0 %, 50 % and 100 % marks.</li>
-  <li>{{ln:src/cockpit.js|find=const red = `M}} <b>The red zone</b> is an SVG arc path (<code>A</code> command) over the last 15 % of the dial.</li>
+  <li>{{ln:src/cockpit.js|find=renderer.autoClear = false;}} <b>Don't wipe the canvas.</b> Three.js normally clears it before each render, which would erase space.</li>
+  <li>{{ln:src/cockpit.js|find=renderer.clearDepth();}} <b>Forget the distances.</b> The depth buffer still remembers how near everything in space was. Clearing only the depth keeps the colours but lets the cockpit always win: an asteroid can never poke through the dashboard.</li>
+  <li>{{ln:src/cockpit.js|find=renderer.info.autoReset = false;}} <b>Honest numbers.</b> Without this the <code>?perf</code> overlay would count the second pass only.</li>
+  <li>{{ln:src/cockpit.js|find=this.rig.scale.x = Math.min(1, aspect / 1.55);}} <b>Narrow windows</b> squeeze the dashboard slightly, so both displays stay on screen.</li>
 </ol>
-<p>All the decorative pieces (NAV COMP screen, S-FOILS lamp, knobs, button banks) are pure decoration: nothing in the game reads or drives them. That's intentional, they exist to make the view feel like a starfighter cockpit.</p>
+<aside class="callout why"><p><b>Why a second scene and camera?</b> Three reasons. The game's camera changes its field of view with speed (66° to 84°, and 106° in hyperspace), which would stretch a dashboard like rubber; the cockpit's camera stays at 68°. The game's near plane is 0.2 units, so parts right in front of your face would be cut off; the cockpit's is 0.03. And lights in the cockpit's scene don't touch the space scene, whose light count must never change (<a href="02-threejs-fundamentals.html">Three.js Fundamentals</a>).</p></aside>
 
-<h3>Two SVGs, two scaling rules</h3>
-<p>An SVG's <a class="term" href="glossary.html#viewbox">viewBox</a> defines its internal coordinate system; <code>preserveAspectRatio</code> says how that box is fitted into the element's actual size.</p>
-<ul>
-  <li><strong>Canopy</strong> ({{ref:src/cockpit.js|find=<svg class="cp-canopy"}}): <code>viewBox="0 0 1600 900"</code> with <code>preserveAspectRatio="none"</code>. It stretches to fill any screen. Struts and a vignette can be stretched without looking wrong, and the struts always hug the screen edges.</li>
-  <li><strong>Dashboard</strong> ({{ref:src/cockpit.js|find=<svg class="cp-dash"}}): <code>viewBox="0 0 1600 300"</code> with <code>preserveAspectRatio="xMidYMax meet"</code>. It keeps its proportions (round gauges stay round), centred horizontally and anchored to the bottom. Its panel path deliberately extends from x = −1200 to 2800 with <code>overflow="visible"</code>, so on wide screens the panel continues past the viewBox to the edges, and the "outer wing" lamps and screens at negative x / beyond 1600 become visible only there.</li>
-</ul>
-<p>CSS media queries finish the job: below a 3:2 aspect ratio the gauges are hidden because the HUD panels would cover them, and above 2:1 the vertical meters marked <code>cp-std-only</code> disappear ({{ref:styles.css|find=@media (max-aspect-ratio: 3/2) {}}).</p>
+<h3>Eye space: the pilot is the origin</h3>
+<p>In the cockpit's scene nothing flies. The pilot's eye is at (0, 0, 0), −Z is forward, and the dashboard sits about 0.7 units ahead, always. It is space that moves. The only link between the two worlds is one constant, the place of that eye in the ship's own coordinates:</p>
+{{code:src/cockpit.js|find=export const COCKPIT_EYE|before=1}}
+<p>The game's camera is placed there in cockpit view, and the X-Wing's nose is moved by the same amount in the opposite direction:</p>
+{{code:src/cockpit.js|symbol=_buildNose|hl=nose.position.copy(COCKPIT_EYE).negate();;new THREE.Mesh(o.geometry, o.material)}}
+<p>The nose is not a copy of the ship. Each new <code>Mesh</code> points at the <em>same</em> geometry and material as the X-Wing you see from outside, so it takes almost no extra memory, and if you repaint the ship, the nose changes with it.</p>
 
-<h3>Moving needles cheaply</h3>
-{{code:src/cockpit.js|find=update(dt, v) {|after=23|hl=1 / NEEDLE_HZ) {;if (v === n.value) return;setAttribute('transform'}}
+<h3>Displays: canvases used as textures</h3>
+<p>Both displays are ordinary 2D canvases, painted with the same API as the radar, then used as the texture of a flat rectangle on the dashboard. Painting isn't the expensive part. Sending the picture to the graphics card is, so the code does it as rarely as it can:</p>
+{{code:src/cockpit.js|symbol=_drawDisplays|hl=if (key !== d.key) {;d.texture.needsUpdate = true;}}
 <ol class="annot">
-  <li>{{ln:src/cockpit.js|find=if (!this.visible) return;}} <b>Zero cost in chase view.</b> (The caller also checks <code>cockpit.visible</code> before filling the values.)</li>
-  <li>{{ln:src/cockpit.js|find=if (this._needleAccum >= 1 / NEEDLE_HZ) {}} <b>12 updates per second</b>, not 60. Needles on real gauges are damped anyway; at 12 Hz the motion still reads as smooth and the SVG re-renders a fifth as often.</li>
-  <li>{{ln:src/cockpit.js|find=this.root.style.transform = `translate3d(}} <b>The hit jolt</b> moves the whole cockpit layer with a random <code>translate3d</code> (compositor-only; <code>#cockpit</code> has <code>will-change: transform</code>). The strength comes from the game's <code>cameraShake</code>.</li>
-  <li>{{ln:src/cockpit.js|find=const v = Math.round(Math.max(0, Math.min(1, value || 0)) * 200) / 200;}} <b>Quantise to 0.5 % steps and dirty-check</b>, the same pattern as the HUD bars.</li>
-  <li>{{ln:src/cockpit.js|find=n.el.setAttribute('transform', `rotate(}} <b>Rotate with an SVG transform attribute</b>: <code>rotate(angle cx cy)</code> spins the needle group around the dial centre.</li>
+  <li>{{ln:src/cockpit.js|find=this._leftTurn = !this._leftTurn;}} <b>Take turns.</b> The method runs 20 times a second (<code>DISPLAY_HZ</code>), left display one time, right display the next, so two uploads never land in the same frame.</li>
+  <li>{{ln:src/cockpit.js|find=const key = `${pct(s.shield)},}} <b>Dirty checking again.</b> Everything the left display shows is joined into one string. Same string as last time? Then nothing is painted or uploaded.</li>
+  <li>{{ln:src/cockpit.js|find=drawTactical(this.displays[1].ctx, s, t);}} <b>The scanner always moves</b>, so the right display is painted on each of its turns.</li>
+  <li>{{ln:src/cockpit.js|find=if (key === this._warningKey) return;}} <b>Warning lights</b> are a third, tiny canvas that changes only when a light goes on or off.</li>
 </ol>
+<p>The values come from <code>_readGame</code>, which turns the game's numbers into 0..1 shares, and turns every ship's position into a scanner position with the same inverse-quaternion trick as the radar:</p>
+{{code:src/cockpit.js|symbol=_addContact|hl=applyQuaternion(this._invShip);Math.sqrt(flat)}}
+<p>Two things differ from the HUD's radar. The square root spreads near ships out and still fits far ones in. And height isn't thrown away: each contact stands on a thin stalk that shows how far above or below you it is.</p>
+{{code:src/cockpit.js|symbol=makeCanvas|before=1|hl=willReadFrequently}}
+<aside class="callout warn"><p><b>One option, 40 ms.</b> Browsers may keep a canvas on the graphics card. Three.js then has to read it back before it can upload it as a texture, and on the test laptop that froze the game for about 40 ms at a time. <code>willReadFrequently: true</code> keeps the canvas in normal memory, and the stutter was gone.</p></aside>
 
-<h3>Blinking lights without JavaScript</h3>
-{{code:styles.css|find=#cockpit .cp-blink {|after=31|hl=steps(1);steps(16)}}
-<p>Blinking LEDs, scrolling wave screens and flickering bar graphs are CSS animations. The timing function <code>steps(1)</code> makes the opacity jump between two values instead of fading smoothly, which looks like a real indicator lamp <em>and</em> means the value changes only twice per cycle. The scrolling wave uses <code>steps(16)</code>: 16 jumps every 2.4 s, about 7 updates per second, instead of 60. Different durations (0.7 s, 1.3 s, 3.1 s) keep the lights from blinking in unison.</p>
-<aside class="callout why"><p>Why SVG for the cockpit instead of a 3D cockpit model? A 3D cockpit would need modelling, lighting and extra draw calls every frame, and it would be clipped by the camera's near plane. A flat SVG overlay is drawn once, scales to any screen, costs almost nothing when nothing changes, and was quick to iterate on (the strut width and panel size were adjusted several times in the git history just by editing numbers).</p></aside>
-<aside class="callout alt"><p>Alternatives: a single PNG with transparent windows (simplest, but blurry when scaled and can't adapt to aspect ratios); a 3D cockpit mesh parented to the camera (most immersive, parallax when you turn, much more work); or drawing gauges into a canvas (good for many fast-changing needles). For four needles at 12 Hz, SVG attributes are the simplest thing that works.</p></aside>
+<h3>Sunlight that follows your turns</h3>
+{{code:src/cockpit.js|find=// the sector's sun, turned into the ship's axes|after=18|hl=applyQuaternion(this._invShip);;this.sun.shadow.needsUpdate = true;}}
+<ol class="annot">
+  <li>{{ln:src/cockpit.js|find=this._invShip.copy(G.playerRoot.quaternion).invert();}} <b>The inverse rotation, once more.</b> The cockpit never turns, so the sun has to: un-rotating its direction by the ship's quaternion gives "where is the sun, seen from my seat?".</li>
+  <li>{{ln:src/cockpit.js|find=this.sun.color.copy(sun.color);}} <b>Each sector's own colour.</b> The cabin is lit by the sun and sky of the sector you're in.</li>
+  <li>{{ln:src/cockpit.js|find=if (this.sun.castShadow && this._oddFrame}} <b>Shadows on demand.</b> A shadow map means drawing the whole cockpit again from the sun's side. It's redrawn only when the light has moved by more than 0.006 radians, and at most every second frame. Fly straight and it costs nothing.</li>
+</ol>
+<p>The seat, the pilot's helmet and the rear canopy frames exist too, but only as invisible shapes: you never see them, just the shadows they throw on the dashboard.</p>
+<p>When you fire, <code>flash()</code> turns one red light up (blue when overcharged) and <code>update</code> lets it fade within a few frames. The light is always in the scene, at brightness 0, for the same reason as the game's light pool.</p>
+
+<h3>What the HUD gives up</h3>
+<p>The dashboard already shows shields, lasers, speed and the scanner, so the HUD hides its own versions. One class on <code>#hud</code> does it:</p>
+{{code:styles.css|find=/* Cockpit view (src/cockpit.js)|after=6}}
+<p><code>hud.update</code> also gets <code>state.inCockpit</code> and skips drawing the radar and the rulers ({{ref:src/hud.js|find=if (!state.inCockpit) this._renderCoordinateTapes}}). Hiding something with CSS doesn't stop your code from painting it.</p>
+
+<h3>Opening it without a stutter</h3>
+<p>The first time new materials appear, their shaders must be compiled and their textures uploaded. The first version of this cockpit froze the game for 1.1 seconds when you pressed <kbd>C</kbd>. Now it's built in the background while the menu shows, its shaders are compiled with <code>compileAsync</code>, and it's drawn once under a normal frame ({{ref:src/cockpit.js|symbol=warm}}), where nobody can see it. The first press of <kbd>C</kbd> now takes one ordinary frame. It is the HUD's warm-up trick again.</p>
+
+<h3>What it costs</h3>
+<p>On the test laptop (Intel Iris Xe, busy with other programs) the second pass added about 3 ms per frame on the LOW tier and 7–9 ms on MEDIUM and HIGH, compared with chase view. LOW leaves out the shadows, the mirrored surroundings, the glossy display fronts and the lamp light. There is a saving too: the X-Wing itself isn't drawn, so in one test fight the draw calls dropped from about 64 in chase view to about 30.</p>
+<aside class="callout why"><p><b>It used to be SVG.</b> The first cockpit was a flat drawing: a canopy frame and a dashboard with four needles, laid over the canvas. It was quick to make and nearly free to draw, but it covered about 40% of the screen and never reacted to light. The 3D design covers about half of that, nose included, and still feels more like a cockpit, because the nose and the moving light tell you where you're sitting.</p></aside>
+<aside class="callout alt"><p>Alternatives: a picture with transparent windows (simplest, but blurry when scaled, and it can't react to light); a cockpit model parented to the game's own camera (one pass, but you inherit its field of view, near plane and light count); or a model made in Blender and loaded as a file (more detail, but a bigger download and a new tool to learn).</p></aside>
 
 <h2>Pitfalls and weak spots</h2>
 <aside class="callout bug"><ul>
@@ -440,8 +461,9 @@ the game paused, but 300–550 µs in flight, because 2D-canvas work is slower w
   <li><strong>Radar</strong>: square clamp for power-ups, no high-DPI scaling.</li>
   <li><strong>Text is still the costly part</strong>: every bar now moves with <code>transform</code> (the bracket HP bars, {{ref:src/hud.js|find=item.hpFill.style.transform}}, and the battery were converted in the combat-stutter fix), but numbers such as the coordinate readouts, speed and energy percentages still re-lay-out and repaint their box whenever they change. They are throttled (the readouts to 20 Hz), not free. They're the green boxes left in DevTools' <em>Paint flashing</em> view.</li>
   <li><strong><code>window.innerWidth/innerHeight</code> read every frame</strong> in two places. Usually cheap, but in some browsers reading these right after DOM writes can force layout. Caching them in a <code>resize</code> listener would be safer.</li>
-  <li><strong>Hard-coded layout numbers</strong>: <code>pad = 62</code>, <code>range = 520</code>, strip sizes 92 / 42 / 40 px, the 46 px scroll distance of the CRT wave (which doesn't match the wave's period, so the loop visibly jumps once per cycle). Fine for one game, but worth naming as constants.</li>
+  <li><strong>Hard-coded layout numbers</strong>: <code>pad = 62</code>, <code>range = 520</code>, strip sizes 92 / 42 / 40 px, and nearly every position on the cockpit's dashboard. Fine for one game, but worth naming as constants.</li>
   <li><strong>Unused pitch argument</strong> to <code>_renderCoordinateTapes</code>.</li>
+  <li><strong>Two scanners.</strong> The HUD's radar and the cockpit's scanner work out ship-relative positions separately, and each has its own copy of the 520-unit range. Change one and the other won't follow.</li>
 </ul></aside>
 <aside class="callout key"><p>The patterns on this page are general and worth remembering for any browser game: <strong>look up elements once</strong>, <strong>reuse state objects</strong>, <strong>dirty-check every DOM write</strong>, <strong>animate with transform/opacity</strong>, <strong>pool nodes instead of creating and removing them</strong>, <strong>throttle what doesn't need 60 Hz</strong>, and <strong>warm up before the player needs it</strong>.</p></aside>
 
@@ -452,7 +474,7 @@ the game paused, but 300–550 µs in flight, because 2D-canvas work is slower w
   <li>Target brackets use <code>Vector3.project(camera)</code> → NDC → pixels, with a mirror fix for points behind the camera and pooled <code>&lt;div&gt;</code>s moved with <code>translate3d</code>.</li>
   <li>The radar un-rotates world offsets with the inverse ship quaternion and draws into a small canvas; the coordinate tapes are pre-drawn rulers slid with CSS transforms, redrawn only every few seconds.</li>
   <li>The HUD is painted invisibly under the menu (<code>prewarm</code>) so LAUNCH doesn't stall.</li>
-  <li><code>CockpitOverlay</code> is static SVG generated by helper functions; only four needles (12 Hz) and the hit jolt change, and lamps blink with CSS <code>steps()</code> animations.</li>
+  <li><code>Cockpit</code> is a second 3D scene drawn over the first after clearing only the depth. Its displays are canvas textures uploaded one at a time and only when they change, and its shadows are redrawn only when the light has moved.</li>
 </ul>
 
 <h2>Where to look next</h2>

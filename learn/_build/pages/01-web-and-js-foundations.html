@@ -90,7 +90,7 @@ Everything the constructor writes onto <code>this</code> becomes the object's st
 {{code:src/game.js|find=export class StarfighterGame {|after=14|hl=this.renderer = new THREE.WebGLRenderer;this.sound = new SoundEngine}}
 <p>Notice the pattern: the game object <em>owns</em> other objects. <code>this.sound</code> is a
 <code>SoundEngine</code>, <code>this.hud</code> a <code>HudManager</code>, <code>this.cockpit</code> a
-<code>CockpitOverlay</code>. This is called <em>composition</em>: one object made of smaller objects, each with its
+<code>Cockpit</code>. This is called <em>composition</em>: one object made of smaller objects, each with its
 own job. The constructor goes on for about 420 lines, setting up the scene, the pools, the input state and so on,
 and its very last lines start the loop.</p>
 <p>Smaller classes follow the same shape. <code>HudManager</code> looks up its DOM elements once in its constructor
@@ -252,7 +252,11 @@ syntax-highlight the string as GLSL.</p></aside>
 {{code:src/game.js|find=this.keys = new Set();}}
 <p>Key-down adds the key's <code>code</code> (like <code>"KeyW"</code>, <code>"ShiftLeft"</code>), key-up deletes it
 ({{ref:src/game.js|find=this.keys.delete(e.code);}}), and the flight code simply asks every frame:</p>
-{{code:src/game.js|find=if (this.keys.has('KeyA') || this.keys.has('ArrowLeft')) targetYawRate += 1.65;|after=3}}
+{{code:src/game.js|find=const yawKey = this._heldAxis(|after=3}}
+{{code:src/game.js|symbol=_heldAxis}}
+<p><code>_heldAxis</code> turns two opposite keys into +1, −1 or 0. It relies on a detail of <code>Set</code>: looping over it gives the
+keys in the order they were added. So if you roll your fingers from A to D and both are down for a moment, the key pressed <em>last</em> wins.
+An earlier version added both up, they cancelled out, and the ship stopped turning in mid-dogfight.</p>
 <p>This splits input into two kinds. <em>Held</em> actions (turn, throttle, fire) are polled from the Set each frame.
 <em>One-shot</em> actions (fire a torpedo, toggle the camera) run directly inside the <code>keydown</code> handler.
 Try it below: click the box, then press keys. The Set and the actions the game would derive from it update live.</p>
@@ -274,8 +278,10 @@ Try it below: click the box, then press keys. The Set and the actions the game w
   function actions() {
     const a = [];
     let yaw = 0;
-    if (keys.has('KeyA') || keys.has('ArrowLeft')) yaw += 1.65;
-    if (keys.has('KeyD') || keys.has('ArrowRight')) yaw -= 1.65;
+    for (const k of keys) { // the key pressed last wins, like _heldAxis
+      if (k === 'KeyA' || k === 'ArrowLeft') yaw = 1.65;
+      else if (k === 'KeyD' || k === 'ArrowRight') yaw = -1.65;
+    }
     if (yaw) a.push('targetYawRate = ' + yaw);
     if (keys.has('ArrowUp')) a.push('pitch up');
     if (keys.has('ArrowDown')) a.push('pitch down');
@@ -321,12 +327,12 @@ covers this and four related fixes.</p></aside>
 
 <p>A <a class="term" href="glossary.html#js-map"><code>Map</code></a> is a key-to-value dictionary whose keys can be
 anything (not just strings, unlike a plain object). The game uses Maps as <em>caches</em>: "if I already built this,
-reuse it". TIE fighter templates are built once per variant:</p>
-{{code:src/models.js|find=export function createTieShip(variant = 'fighter', { elite = false } = {}) {|after=12|hl=_tieTemplates.get(variant);_tieTemplates.set(variant, tpl);;ELITE_MATERIALS.get(part.material)}}
-<p>The second parameter shows a handy pattern: <code>{ elite = false } = {}</code> <em>destructures</em> an options
+reuse it". Every detailed ship except the X-Wing is built once and then shared by all its copies:</p>
+{{code:src/models.js|symbol=instantiateShip|before=2|hl=_shipTemplates.has(design);_shipTemplates.set(design}}
+<p><code>createTieShip</code> goes through it and shows another handy pattern: <code>{ elite = false } = {}</code> <em>destructures</em> an options
 object with a default, so callers can write <code>createTieShip('fighter')</code> or
 <code>createTieShip('fighter', { elite: true })</code>. Elite TIEs reuse the cached geometry and only swap two
-materials through another Map, <code>ELITE_MATERIALS</code> ({{ref:src/models.js|find=const ELITE_MATERIALS = new Map([}}).</p>
+materials, looked up in one more Map ({{ref:src/tie-designs.js|find=const elite = new Map(}}).</p>
 <p>And <code>environment.js</code> caches backdrop textures by URL. The clever bit: it stores the
 <em>promise</em> of a texture, not the texture, so two requests for the same image while it's still downloading
 share one download:</p>

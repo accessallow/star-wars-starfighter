@@ -1,15 +1,17 @@
 <article class="exercise" data-level="easy">
-  <h3>Green-glowing TIE windows</h3>
-  <p>Goal: make every TIE's red cockpit rim, thrusters and accent strips glow Imperial-experiment green. Where: the
-  shared material table {{ref:src/models.js|find=tieRedGlow: new THREE.MeshBasicMaterial(}}.</p>
-  <details class="hint"><summary>Hint 1</summary><p>All TIE variants use the same <code>MAT.tieRedGlow</code> object, so one change affects them all: that's material sharing working for you.</p></details>
-  <details class="hint"><summary>Hint 2</summary><p>Colours are hex numbers <code>0xRRGGBB</code>. It's a <code>MeshBasicMaterial</code>, so lighting won't change how it looks.</p></details>
+  <h3>Green-glowing TIE engines</h3>
+  <p>Goal: make every TIE's engines glow Imperial-experiment green instead of red. Where: the shared materials in
+  {{ref:src/tie-designs.js|find=glow: glow(0xff1c12, 0.95)}}.</p>
+  <details class="hint"><summary>Hint 1</summary><p>All TIE variants use the same <code>glow</code> material, so one change affects them all: that's material sharing working for you.</p></details>
+  <details class="hint"><summary>Hint 2</summary><p>Colours are hex numbers <code>0xRRGGBB</code>. Far-away TIEs use a simpler model with its own flat colour for the glow, a few lines further down.</p></details>
   <details class="solution"><summary>Show solution</summary>
     <pre class="code" data-lang="js">
-tieRedGlow: new THREE.MeshBasicMaterial({ color: 0x3cff6a }),
+// in materials(), src/tie-designs.js
+glow: glow(0x3cff6a, 0.95)
+// and in the "flat" map just below, for TIEs in the distance:
+[standard.glow, new THREE.Color(0x3cff6a).multiplyScalar(3)]
 </pre>
-    <p>How to verify: reload and look at the menu or wave 1. Every TIE's viewport ring and thrusters are green.
-    (The name <code>tieRedGlow</code> is now a lie: renaming it everywhere it's used is a nice extra step.)</p>
+    <p>How to verify: reload and get behind a TIE in wave 1. Its two engines are green, near and far.</p>
   </details>
 </article>
 
@@ -32,24 +34,19 @@ targetFov = 50 + speedRatio * 10;   // narrow: enemies look bigger, harder to ke
 </article>
 
 <article class="exercise" data-level="medium">
-  <h3>Fix the cockpit-view shader hitch</h3>
-  <p>Goal: on the HIGH tier, the X-Wing's <code>boostLight</code> is a child of <code>playerModel</code>, which
-  <code>toggleCamera</code> hides, so the scene's point-light count changes and lit shaders recompile. Re-parent the
-  light so it stays in the visible scene graph whatever the camera mode. Where: the light is created at
-  {{ref:src/models.js|find=boostLight = new THREE.PointLight(0x44d8ff, 0, 22);}}; the model is created and attached at
-  {{ref:src/game.js|find=this.playerModel = createXWing}}.</p>
-  <details class="hint"><summary>Hint 1</summary><p><code>createXWing</code> exposes the light as <code>root.userData.boostLight</code> (it may be <code>null</code> on lower tiers).</p></details>
-  <details class="hint"><summary>Hint 2</summary><p><code>parent.add(child)</code> automatically removes the child from its previous parent. The light's closures in <code>setLaserBoostGlow</code> keep working because they hold a reference to the same light object.</p></details>
+  <h3>Bring the shader hitch back (and see it)</h3>
+  <p>Goal: see for yourself what a changed light count costs. On the HIGH tier the game moves the X-Wing's <code>boostLight</code>
+  from the model to <code>playerRoot</code>. Undo that, watch what happens when you press <kbd>C</kbd>, then put it back. Where:
+  {{ref:src/game.js|find=if (boostLight) this.playerRoot.add(boostLight);}}.</p>
+  <details class="hint"><summary>Hint 1</summary><p>Comment out that one line. <code>createXWing</code> has already added the light to the model, so it simply stays there.</p></details>
+  <details class="hint"><summary>Hint 2</summary><p>Open the game with <code>?quality=high&amp;perf</code>. The overlay shows <code>prog</code>, the number of compiled shader programs.</p></details>
   <details class="solution"><summary>Show solution</summary>
-    <p>In the constructor, right after <code>this.playerRoot.add(this.playerModel);</code>:</p>
     <pre class="code" data-lang="js">
-const boostLight = this.playerModel.userData.boostLight;
-if (boostLight) this.playerRoot.add(boostLight); // stays visible when the model is hidden
+// if (boostLight) this.playerRoot.add(boostLight);
 </pre>
-    <p>How to verify: force the HIGH tier with <code>?quality=high</code> in the URL, add <code>&amp;perf</code> to see
-    the perf overlay (it shows <code>prog</code>, the number of compiled shader programs). Start a game and press
-    <kbd>C</kbd>. Before the fix, <code>prog</code> jumps up on the first switch; after it, it stays the same. The
-    laser-boost glow still lights the hull in chase view.</p>
+    <p>Start a mission, wait a few seconds and press <kbd>C</kbd>. <code>prog</code> goes up (37 to 39 when we tried it) and the game stutters: hiding the model
+    took one light out of the scene, so every lit material needed a new shader. Restore the line and <code>prog</code> stays the same.
+    <code>parent.add(child)</code> removes the child from its old parent automatically, which is why one line is enough.</p>
   </details>
 </article>
 

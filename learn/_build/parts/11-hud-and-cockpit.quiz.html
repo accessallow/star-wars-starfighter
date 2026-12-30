@@ -24,9 +24,14 @@
   <div class="explain">The inverse quaternion "un-rotates" the offset into ship space. Since the ship's forward axis is −z and the radar draws +z downwards, things in front appear at the top. Distance is kept (scaled by <code>range = 520</code> and clamped to 0.9 of the radius).</div>
 </div>
 <div class="quiz-q" data-correct="1">
-  <p class="prompt">Which statement about <code>CockpitOverlay</code> is true?</p>
-  <ul class="choices"><li>It is a 3D cockpit mesh attached to the camera</li><li>It is static SVG built from template-string helpers; only four needles are updated (about 12 times a second) and blinking lamps are CSS <code>steps()</code> animations</li><li>It redraws the entire dashboard SVG every frame from game state</li><li>Its lamps and screens show real game data such as hyperdrive status</li></ul>
-  <div class="explain">The dashboard is generated once by functions like <code>gaugeMarkup</code>, <code>crt</code> and <code>lamp</code>. Per frame (when visible) it at most rotates the needles via SVG <code>transform</code> attributes (12 Hz, dirty-checked) and jolts the layer on hits. The lamps and CRTs are decoration only.</div>
+  <p class="prompt">Why does <code>Cockpit.render</code> call <code>renderer.clearDepth()</code> before drawing the cockpit?</p>
+  <ul class="choices"><li>To erase the picture of space, so the cockpit starts on an empty canvas</li><li>So the distances of things in space are forgotten and the cockpit is always drawn in front, while the picture of space stays</li><li>To free the graphics memory used by the first pass</li><li>Because Three.js can't use two cameras without it</li></ul>
+  <div class="explain">The depth buffer remembers how near everything in the first pass was. Clearing only the depth keeps the colours (space is still there) but lets every part of the cockpit win. Clearing the colours as well would leave black windows, which is why <code>autoClear</code> is switched off for this pass.</div>
+</div>
+<div class="quiz-q" data-correct="3">
+  <p class="prompt">The cockpit's left display joins all its values into one <code>key</code> string. What for?</p>
+  <ul class="choices"><li>To send the values to the leaderboard</li><li>To draw all the text with a single <code>fillText</code> call</li><li>To keep the values from being garbage-collected</li><li>To compare it with the last one: if nothing changed, the canvas is neither painted nor uploaded to the graphics card</li></ul>
+  <div class="explain">It's dirty checking, as in the HUD. Here the saving is bigger, because each repaint also means uploading the whole canvas as a texture.</div>
 </div>
 <div class="quiz-q" data-correct="0">
   <p class="prompt">The lesson says target brackets are probably one frame late. Why?</p>

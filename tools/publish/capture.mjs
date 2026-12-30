@@ -165,7 +165,7 @@ const SCENES = {
       ['starkiller_draining_sun', 'starkiller', false],
       ['felucia_spore_skies', 'felucia', false],
       ['crait_red_dust', 'crait', false],
-      ['dathomir_blood_nebula', 'cockpit', true]
+      ['scarif_shield_atoll_sky', 'cockpit', true]
     ];
     for (const [sector, name, cockpit] of shots) {
       await page.evaluate((sector, cockpit) => {

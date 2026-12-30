@@ -127,7 +127,7 @@ taking over the orientation for a moment.</p>
   <li>{{ln:src/game.js|find=const yawFromMouse = -this.mouseDelta.x;}} <b>Consume the mouse.</b> Read the movement collected since the last frame…</li>
   <li>{{ln:src/game.js|find=this.mouseDelta.x = 0;|nth=6}} …and <b>reset it</b>, so the same movement is never applied twice. This "read and clear" is the heart of
     turning a stream of events into per-frame input.</li>
-  <li>{{ln:src/game.js|find=targetYawRate += 1.65;}} <b>Held keys become rates.</b> Note there is no <code>else</code>: A and D can both be held and cancel out.
+  <li>{{ln:src/game.js|find=targetYawRate += yawKey * 1.65;}} <b>Held keys become rates.</b> <code>_heldAxis</code> gives +1, −1 or 0. If A and D are both held, the one pressed last wins, because a <code>Set</code> remembers the order its keys were added in.
     The flight lesson explains how these rates are then damped and multiplied by <code>dt</code>.</li>
   <li>{{ln:src/game.js|find=if (this.keys.has('KeyS')) targetSpeed = this.minSpeed;}} <b>Priority by order.</b> Holding W and S together: S wins because it is checked last.
     Shift then overrides both.</li>
@@ -309,10 +309,12 @@ hold W and Shift, tap C, move the mouse over the pad. The left side shows the <b
     S.mouseDelta.x = 0; S.mouseDelta.y = 0;
     S.lastPollEvents = S.moveEvents; S.moveEvents = 0;
     let yawRate = 0, pitchRate = 0, roll = 0;
-    if (k.has('KeyA') || k.has('ArrowLeft')) yawRate += 1.65;
-    if (k.has('KeyD') || k.has('ArrowRight')) yawRate -= 1.65;
-    if (k.has('ArrowUp')) pitchRate += 1.35;
-    if (k.has('ArrowDown')) pitchRate -= 1.35;
+    for (const c of k) { // the key pressed last wins, like _heldAxis
+      if (c === 'KeyA' || c === 'ArrowLeft') yawRate = 1.65;
+      else if (c === 'KeyD' || c === 'ArrowRight') yawRate = -1.65;
+      else if (c === 'ArrowUp') pitchRate = 1.35;
+      else if (c === 'ArrowDown') pitchRate = -1.35;
+    }
     if (k.has('KeyQ')) roll += 1;
     if (k.has('KeyE')) roll -= 1;
     const boosting = (k.has('ShiftLeft') || k.has('ShiftRight')) && S.boost > 4;

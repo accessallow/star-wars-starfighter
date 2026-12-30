@@ -86,9 +86,10 @@ and the lasers aim along the root, so a cosmetic 15° bank never makes your shot
     last frame (already multiplied by a sensitivity, see the <a href="05-input-and-controls.html">input lesson</a>). It is read and then reset to zero:
     each mouse movement is used exactly once. Moving the mouse right gives a positive x, and the minus sign turns that into a negative
     yaw change, i.e. a turn to the right.</li>
-  <li>{{ln:src/game.js|find=targetYawRate += 1.65;}} <b>Keyboard = desired rates.</b> Keys do not change the angle
-    directly. They set a <em>target turn rate</em>: 1.65 rad/s (about 95°/s) for yaw, 1.35 rad/s for pitch. Holding A and D together cancels out.</li>
-  <li>{{ln:src/game.js|find=// Target Focus Assist}} <b>Focus assist (hold Z or Ctrl).</b> If an enemy is locked, the code computes the yaw and pitch that
+  <li>{{ln:src/game.js|find=targetYawRate += yawKey * 1.65;}} <b>Keyboard = desired rates.</b> Keys do not change the angle
+    directly. They set a <em>target turn rate</em>: 1.65 rad/s (about 95°/s) for yaw, 1.35 rad/s for pitch. If A and D are both down, the one pressed last
+    wins ({{ref:src/game.js|symbol=_heldAxis}}).</li>
+  <li>{{ln:src/game.js|find=// Target Focus Assist}} <b>Focus assist (hold Z or Ctrl).</b> If an enemy is locked and no steering key is down (a steering key always wins), the code computes the yaw and pitch that
     would point at the target's lead position (<code>atan2</code>/<code>asin</code> turn a direction into angles), and replaces the keyboard targets with
     "turn towards that, proportionally to how far off you are", clamped to a maximum rate. The two <code>while</code> loops wrap the yaw difference into
     −π..π so the ship turns the short way round. Against a gunboat (or one of its turrets) it flies attack runs instead of aiming straight at the hull:
@@ -138,7 +139,7 @@ toward level even while you were actively aiming up with the mouse. The fix is t
 <code>pitchFromMouse === 0</code>, so any mouse pitch counts as input.</p></aside>
 
 <h2>Step 3: Turning angles into a rotation (Euler YXZ)</h2>
-<p>After the leash (next section), the three angles are written into the root in one line:</p>
+<p>After the edge-of-the-zone check (next section), the three angles are written into the root in one line:</p>
 {{code:src/game.js|find=// Subtle, smooth banking of the X-Wing model|before=2|after=3|title=Angles into the scene graph, plus the cosmetic bank}}
 <p><code>rotation</code> is a Three.js <code>Euler</code>: three angles plus an order (the <a class="term" href="glossary.html#rotation-order">rotation order</a>). With order <code>'YXZ'</code> the rotation is built
 like a camera operator would do it:</p>
@@ -172,11 +173,20 @@ to ±0.26 rad (about 15°), smoothed with the same lerp pattern. Because <code>y
 exactly the same path, because only <code>playerModel</code> changed.</p></aside>
 
 <h2>Step 4: Staying in the arena</h2>
-{{code:src/game.js|find=// Soft arena boundary leash|after=9|title=The invisible leash}}
-<p>If you fly more than <code>ARENA_RADIUS</code> (1200 units, defined at the top of the file) from the origin, the code quietly adds
-some yaw towards the centre every frame: <code>diff × dt × 1.5</code>, so roughly a third of the remaining heading error per second at
-60 fps. There is no wall and no message; the ship just drifts round. It only corrects <b>yaw</b>, not pitch, so climbing straight
-away from the arena is corrected only slowly, by the auto-level.</p>
+{{code:src/game.js|symbol=_updateArenaEdge|before=1|hl=if (fwd.dot(pos) <= 0) return;this.maneuvers.startReturn()}}
+<ol class="annot">
+  <li>{{ln:src/game.js|find=if (dist <= ARENA_RADIUS) {}} <b>Inside the zone</b> (1200 units from the centre) nothing happens.</li>
+  <li>{{ln:src/game.js|find=if (fwd.dot(pos) <= 0) return;}} <b>Already heading back?</b> <code>pos</code> points from the centre to the ship. If the ship's
+    forward direction doesn't point the same way, it's on its way home and is left alone. One dot product answers the question.</li>
+  <li>{{ln:src/game.js|find=LEAVING COMBAT ZONE}} <b>Between 1200 and 1400 units: a warning</b>, repeated every 3 seconds, so you can turn back yourself.</li>
+  <li>{{ln:src/game.js|find=if (this.maneuvers.startReturn()) {}} <b>Beyond 1400: an automatic U-turn.</b> The manoeuvre system (below) flies a banked turn of
+    1.5 seconds that ends with the nose on the sector's centre, then hands the controls straight back.</li>
+  <li>{{ln:src/game.js|find=this._zoneTurnAt = dist + 200;}} <b>Not again at once.</b> Until you've been back inside, the next turn comes only 200 units further
+    out. Without this, a player circling at the edge would lose the controls every few seconds.</li>
+</ol>
+<aside class="callout why"><p><b>It used to be an invisible leash.</b> The old code quietly added some yaw towards the centre in every frame outside the zone. There
+was no message, and it fought against the player's own steering: turning away from the centre felt like the ship had stopped listening. If a game takes the
+controls away, it's better to do it openly, briefly and completely.</p></aside>
 
 <h2>Step 5: Throttle, boost and moving forward</h2>
 {{code:src/game.js|find=// Throttle & Afterburner Boost|after=24|hl=this.boostEnergy > 4;targetSpeed = mv.speedTarget;;applyQuaternion(this.playerRoot.quaternion)|title=Throttle, afterburner and the step forward}}
@@ -256,7 +266,7 @@ they run. They remember the quaternion at the start (<code>q0</code>) and multip
 </ol>
 <p>When the manoeuvre ends, {{ref:src/maneuvers.js|symbol=_finish}} hands the final quaternion back to the angles with
 <code>Euler.setFromQuaternion(q, 'YXZ')</code>, choosing the yaw nearest to the old one so <code>this.yaw</code> doesn't jump by 2π.
-From then on mouse, keys, auto-levelling and the arena leash work as before. While the loop runs they are ignored, which is the point.</p>
+From then on mouse, keys and auto-levelling work as before. While the loop runs they are ignored, which is the point.</p>
 <p>Every pattern is shaped by {{ref:src/maneuvers.js|find=const ease = (t) =>}}: <code>t − sin(2πt)/2π</code> starts and ends with zero rate,
 so the ship eases into and out of each move instead of snapping.</p>
 <aside class="callout key"><p><b>Model or root?</b> The roll and the break turn's bank only add to <code>playerModel.rotation.z</code> (<code>mv.modelRoll</code>),
@@ -378,7 +388,7 @@ renderer.setAnimationLoop((now) =&gt; {
 
   playerModel.visible = !cockpit;
   if (cockpit) {                                      // same as the game's cockpit camera
-    camera.position.set(0, 0.72, -0.8).applyQuaternion(playerRoot.quaternion).add(p);
+    camera.position.set(0, 0.8, -1.6).applyQuaternion(playerRoot.quaternion).add(p);
     camera.quaternion.copy(playerRoot.quaternion);
   } else {                                            // same as the game's chase camera
     desired.set(0, 2.7, 13 + speed * 0.025).applyQuaternion(playerRoot.quaternion);
@@ -519,15 +529,15 @@ world-position lerp, the bottom one the new offset smoothing. Turn up the jitter
 survived development on a fast machine). Now set the speed to 112 and the jitter to 1: the old ship jumps by more than two units from frame to frame.</p></aside>
 
 <h3>The cockpit camera</h3>
-<p>The cockpit branch (first lines of the snippet above) is much simpler: put the camera at <code>(0, 0.72, −0.8)</code> in the ship's frame (just above
+<p>The cockpit branch (first lines of the snippet above) is much simpler: put the camera at <code>COCKPIT_EYE</code>, (0, 0.8, −1.6) in the ship's frame (just above
 and in front of the ship's centre, where the pilot's eyes are) and copy the ship's quaternion directly. No smoothing at all, so the view is welded to the
-ship. {{ref:src/game.js|symbol=toggleCamera}} also hides the X-Wing model (you would otherwise see the inside of its polygons) and shows the SVG canopy
-overlay from <code>src/cockpit.js</code> (see the <a href="11-hud-and-cockpit.html">HUD & cockpit lesson</a>).</p>
+ship. {{ref:src/game.js|symbol=toggleCamera}} also hides the X-Wing model (you would otherwise see the inside of its polygons) and opens the 3D cockpit
+from <code>src/cockpit.js</code>, which is drawn over the picture with a camera of its own (see the <a href="11-hud-and-cockpit.html">HUD & cockpit lesson</a>).</p>
 
-<figure class="shot"><img src="img/cockpit-view.webp" alt="Cockpit view over Scarif: canopy struts, instrument panel and quad lasers converging ahead" loading="lazy" width="1280" height="720"><figcaption>Press <kbd>C</kbd> and the camera moves inside: the cockpit branch of <code>_updateCamera</code> copies the ship's position (plus a small eye offset) and its quaternion exactly, so the view turns with the ship. The canopy and the instruments are an SVG overlay on top (<a href="11-hud-and-cockpit.html">HUD &amp; Cockpit</a>).</figcaption></figure>
+<figure class="shot"><img src="img/cockpit-view.webp" alt="Cockpit view over Scarif: the X-Wing's nose, canopy struts and dashboard, with quad lasers converging on a TIE and a missile warning" loading="lazy" width="1280" height="720"><figcaption>Press <kbd>C</kbd> and the camera moves inside: the cockpit branch of <code>_updateCamera</code> copies the ship's position (plus a small eye offset) and its quaternion exactly, so the view turns with the ship. The nose, struts and dashboard are a second small 3D scene drawn on top (<a href="11-hud-and-cockpit.html">HUD &amp; Cockpit</a>).</figcaption></figure>
 
 <h2>Camera shake and the death pull-back</h2>
-{{code:src/game.js|find=// Apply camera shake|after=7|title=Shake: random offset with exponential decay}}
+{{code:src/game.js|find=// Apply camera shake|after=8|title=Shake: random offset with exponential decay}}
 <p><a class="term" href="glossary.html#camera-shake">Camera shake</a> sells impacts. Many events "kick" the camera by raising <code>cameraShake</code> with <code>Math.max</code> (so a small hit never cancels a big one):</p>
 <table>
   <tr><th>Event</th><th>Shake</th><th>Where</th></tr>
@@ -540,7 +550,7 @@ overlay from <code>src/cockpit.js</code> (see the <a href="11-hud-and-cockpit.ht
 <p>Each frame the camera is pushed by a random amount up to ±half the shake on world X and Y, and the shake decays by
 <code>Math.pow(0.04, dt)</code>: after one second 4% remains, whatever the frame rate. That decay is properly frame-rate independent (it is the
 same exponential idea as the camera smoothing, written differently). The shake is added <em>after</em> the camera is placed, and the next frame recomputes
-the position from scratch, so shakes never accumulate into drift.</p>
+the position from scratch, so shakes never accumulate into drift. During a hyperspace jump the shake is set to 0: a jump is perfectly smooth. In cockpit view the dashboard trembles a little too, using smooth sine waves instead of random jumps.</p>
 <aside class="callout bug"><p><b>Three small weaknesses of this shake.</b> (1) It jitters along <em>world</em> X and Y, not the camera's own right/up axes. When
 you are pitched steeply, the world-Y part points along your view direction and the shake looks weaker. (2) It picks a fresh random offset every frame,
 so on a 144 Hz monitor it looks more frantic than at 60 Hz. (3) It only translates; most games also add a small random <em>rotation</em>, which reads much
@@ -556,7 +566,7 @@ position rather than flying out through the ship.</p>
 
 <h2>Why it is built this way, and alternatives</h2>
 <aside class="callout why"><p><b>Arcade over simulation.</b> A newcomer should be able to point and shoot within seconds. Direct mouse aim, damped keyboard turns,
-a pitch clamp, auto-levelling and an invisible arena leash all remove ways to get lost. The cost is realism: no inertia, no loops, and roll is cosmetic.
+a pitch clamp, auto-levelling and an automatic U-turn at the edge of the combat zone all remove ways to get lost. The cost is realism: no inertia, no loops, and roll is cosmetic.
 For a wave-based dogfighter that is the right trade.</p></aside>
 <aside class="callout alt"><p><b>Other ways to do flight and cameras:</b></p>
 <ul>
@@ -581,7 +591,6 @@ For a wave-based dogfighter that is the right trade.</p></aside>
   <li><b>Mouse movement during hyperspace used to be stored up</b> (fixed). <code>_updatePlayer</code> is the only thing that empties <code>mouseDelta</code>,
     and it doesn't run during a warp, so moving the mouse while jumping used to snap your heading on the first frame after the jump. The mouse handler now
     ignores movement while warping ({{ref:src/game.js|find=if (this.mode !== 'playing' || this.isWarping)}}). Details in the <a href="05-input-and-controls.html">input lesson</a>.</li>
-  <li><b>The arena leash only corrects yaw.</b></li>
   <li><b>Duplicated flight code.</b> The world simulator has its own, slightly different flight model in
     {{ref:src/simulator.js|symbol=_updateFlight}} (pitch rate 1.25 instead of 1.35, clamp 1.35 instead of 1.32, W/S ramp speed instead of picking a target).
     Tune one and the other will not follow.</li>
@@ -605,5 +614,5 @@ For a wave-based dogfighter that is the right trade.</p></aside>
   <li><a href="05-input-and-controls.html">Input & Controls</a>: where <code>keys</code> and <code>mouseDelta</code> come from.</li>
   <li><a href="3d-math-primer.html">3D Math Primer</a>: vectors, Euler angles vs quaternions, <code>applyQuaternion</code>.</li>
   <li><a href="03-game-loop.html">The Game Loop</a>: <code>dt</code>, its 0.05 clamp, and frame-rate independence.</li>
-  <li><a href="11-hud-and-cockpit.html">HUD & Cockpit</a>: the overlay shown in cockpit view.</li>
+  <li><a href="11-hud-and-cockpit.html">HUD & Cockpit</a>: the 3D cockpit and its instruments.</li>
 </ul>

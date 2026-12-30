@@ -1,12 +1,12 @@
 # STAR WARS: Rogue Starfighter — Orbital Assault
 
-A browser-playable 3D Star Wars space combat game built with **HTML5**, **Three.js**, **WebGL**, and the **Web Audio API**. Pilot a T-65 X-Wing through shifting planetary sectors, dogfight Imperial TIE squadrons, shatter meteoroid fields, and jump through hyperspace between waves.
+A browser-playable 3D Star Wars space combat game built with **HTML5**, **Three.js**, **WebGL**, and the **Web Audio API**. Pilot a T-70 X-Wing through shifting planetary sectors, dogfight Imperial TIE squadrons, shatter meteoroid fields, and jump through hyperspace between waves.
 
 **[▶ Play now](https://accessallow.github.io/star-wars-starfighter/play.html)** · **[Showcase site](https://accessallow.github.io/star-wars-starfighter/)** · **[Starfighter Academy (course)](https://accessallow.github.io/star-wars-starfighter/learn/)**
 
 <p align="center">
   <a href="https://accessallow.github.io/star-wars-starfighter/">
-    <img src="./assets/gameplay.gif" width="100%" alt="STAR WARS: Rogue Starfighter gameplay — Sculpted T-65 X-Wing dogfight, quad lasers, and explosions" />
+    <img src="./assets/gameplay.gif" width="100%" alt="STAR WARS: Rogue Starfighter gameplay — Sculpted T-70 X-Wing dogfight, quad lasers, and explosions" />
   </a>
 </p>
 
@@ -16,7 +16,7 @@ A browser-playable 3D Star Wars space combat game built with **HTML5**, **Three.
   <tr>
     <td width="50%" align="center">
       <a href="https://accessallow.github.io/star-wars-starfighter/">
-        <img src="./assets/gameplay.gif" width="100%" alt="T-65 X-Wing Orbital Dogfight" />
+        <img src="./assets/gameplay.gif" width="100%" alt="T-70 X-Wing Orbital Dogfight" />
       </a>
       <br /><sub><b>Orbital &amp; Atmospheric Dogfight</b> — The X-Wing takes on Vader's Black Squadron high above Theed and Naboo's lake country, one of the full-360° sectors</sub>
     </td>
@@ -55,13 +55,13 @@ A browser-playable 3D Star Wars space combat game built with **HTML5**, **Three.
 - **Galaxy Map in Hyperspace**: During every jump the tactical scanner becomes a galaxy map of all 29 sectors: the one you're leaving in green, the destination in red with a flashing jump line, and the sectors already visited this run in cyan along your route ("sectors charted" count). Hold `Space` during the jump to expand it into a full hologram with every sector named; the first time you do, the jump lasts one extra second so you can take it in.
 - **Objective Waves**: **Escort** a Rebel transport through the sector (waves 7, 13, 19…), **defend** a Rebel cruiser from a bomber wing (8, 14, 26…), and **hold the line** for 60 seconds against endless reinforcements and, in space, an asteroid storm (11, 17, 23…). Success pays a mission bonus and refills your shields.
 - **Risk & Reward Scoring**: A **kill streak** multiplier grows by ×0.5 every 3 kills up to ×4 and is lost when your hull takes damage; flying with auto-target off adds 25% per kill; clearing a wave quickly and without hull damage earns **speed** and **flawless** bonuses.
-- **T-65 X-Wing Flight, Visuals & Camera Modes**: Sculpted T-65 X-Wing with weathered hull textures, swept S-foils, framed glass canopy, R2 astromech, rear reactor bulkhead, stepped thruster nozzles with additive plasma plumes, and KX9 wingtip cannons. Supports full 360° aiming and steering with **Auto-Stabilization (`B`)**, **Mouse Pointer Lock (`F`)**, **Chase / Cockpit Camera (`C`)**, and **Fullscreen (`G`)**.
+- **T-70 X-Wing Flight, Visuals & Camera Modes**: Sculpted T-70 X-Wing with weathered hull plates, split engines that close with the S-foils, framed glass canopy, astromech, exposed machinery, glowing exhaust plumes and wingtip cannons. Supports full 360° aiming and steering with **Auto-Stabilization (`B`)**, **Mouse Pointer Lock (`F`)**, **Chase / Cockpit Camera (`C`)**, and **Fullscreen (`G`)**.
 - **Quad Continuous Lasers & Targeting**: Continuous quad wingtip blaster beams with **Auto-Targeting (`T`)**, **Focus Lock (`Z`)**, and target cycling (`Tab`).
 - **Stackable Laser Boost Overcharge**: Drops as a glowing blue-white twin-gyro crystal spire with an audio chime. Overcharges lasers to 3× damage with widened lock/hit tolerance, shatters small meteoroids cleanly without blocking targets behind them, sparks heavier blue-white plasma explosions with snappier overcharged blaster audio, outlines the X-Wing in an electric blue glow, and displays a draining battery timer HUD (persists across hyperspace warps; stacks `+3s` up to `10s` max).
 - **Proton Torpedoes & Meteoroid Physics**: Auto-recharging locking proton torpedoes (`RMB` / `X` / `R`) destroy small meteoroids on impact and deflect large ones; continuous laser fire also pushes and tumbles meteoroids off course.
 - **Jedi Blast Wave (`J`)**: Completing every 5 stages grants 1 charge (accumulating up to `3`). Launches a bright Patronus sky-blue front-hemisphere Force shockwave that radiates outward on the Tactical Scanner, induces 1 second of randomized electrical malfunctions across enemy ships before detonating them, shatters small meteoroids, and jumps to hyperspace 1 second after clearing the sector. Launching it dissolves every enemy bolt and missile in flight, enemies cannot fire again until the next wave, and the X-Wing is invulnerable until that wave begins.
 - **Deflector Shields**: While shields are up, shots that reach the X-Wing flare on a shield bubble at the point of impact, with a ripple spreading across it, instead of striking the hull.
-- **Cockpit Instruments**: In cockpit view (`C`), a canopy frame and an instrument panel surround the view: live velocity, thrust, laser-power and deflector gauges, indicator lights and switches, with the shield/weapons readouts and tactical scanner set into the dashboard. The frame jolts when you take hits.
+- **Cockpit Instruments**: In cockpit view (`C`) you sit in a 3D cockpit and look down the X-Wing's own nose. Two displays in the dashboard show shield, hull, laser energy, speed and boost, and the tactical scanner, torpedoes and evasive manoeuvres; warning lights call out a lock, a missile, low shields and hull damage. The cockpit is lit by the sector's sun and reflects in the canopy, and it jolts when you take hits.
 - **Explosions**: Layered blasts with a white-hot flash, a turbulent fireball cooling from yellow through orange to deep red, billowing smoke that lingers, motion-streaked sparks, embers, tumbling debris and a shockwave ring; bombers and Vader's TIE ripple with secondary detonations. Their sound (`assets/audio/explosion.wav`: a crack, a churning distorted roar, a deep rumble, chained secondary bursts, debris crackle and a reverb tail) is varied slightly in pitch each time, played deeper for bigger ships, placed left/right and muffled by distance.
 - **Fair Fights**: Only TIEs on your screen can hit you. Ships out of view still fire now and then, but those bolts are near misses that streak past and can't do damage.
 - **Weapons Fire**: TIE blaster bolts glow with a white-hot core and fade along their tail, with a muzzle flash when fired, and hits throw glowing streak sparks; proton torpedoes burn with a pulsing core, a rotating starburst corona and a ribbon trail.
@@ -166,11 +166,16 @@ star-wars-starfighter/
     ├── leaderboard.js  # Leaderboard client (boards, run tokens, submissions, live socket) and the pilot name
     ├── leaderboard-ui.js     # Pilot name field, hold-L board, game-over results, live callouts and rivalry
     ├── leaderboard-config.js # The leaderboard API's address (empty = leaderboards off)
-    ├── models.js       # Procedural 3D X-Wing, TIEs, gunboat, Rebel transport & cruiser, galaxies, power-ups
+    ├── models.js       # Hands out the ships (shared copies, near/far TIEs), power-ups, galaxies, sky domes
+    ├── ship-kit.js     # Modelling kit: lofted hulls, painted hull plates, small machinery
+    ├── ship-designs.js # X-Wing, Imperial gunboats, Rebel transport and cruisers
+    ├── tie-designs.js  # TIE fighter, interceptor, bomber and Vader's TIE
+    ├── exhaust.js      # Engine exhaust plumes
     ├── environment.js  # Space skybox, planetary sectors, asteroid fields, which sector comes next
     ├── panorama-sectors.js # The 11 full-360° sectors (painting, colours, hero view, sun)
     ├── hud.js          # Tactical radar, target brackets, X/Y/Z coordinate rulers
-    ├── cockpit.js      # Cockpit-view canopy frame and instrument panel (SVG)
+    ├── cockpit.js      # 3D cockpit: nose, canopy frame, dashboard, warning lights, reflections
+    ├── cockpit-displays.js # The two dashboard displays, drawn on canvases
     ├── fx.js           # Pooled/instanced VFX (particles, debris, explosions), light pool, mesh merging
     ├── quality.js      # Quality tiers, low-end detection, adaptive resolution
     ├── tie-sounds.js   # TIE engine and cannon sounds, computed in a worker (tie-sounds-worker.js)

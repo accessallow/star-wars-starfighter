@@ -104,8 +104,8 @@ pause after warping. Harmless, but misleading, and worth deleting in a clean-up.
 {{code:src/game.js|find=const hs = this._hudState;|after=4}}
 <p>The HUD gets a summary of the game state. Rather than building a brand-new object with ~30 properties every frame (60 objects a second for the
 garbage collector to clean up), the game refills one reused object. Then the sky follows the camera and the frame is drawn:</p>
-{{code:src/game.js|find=// Keep skybox|after=4|hl=renderer.render}}
-<p><code>renderer.render(scene, camera)</code> is where Three.js walks the scene graph and sends <a class="term" href="glossary.html#draw-call">draw calls</a> to the
+{{code:src/game.js|find=// Keep skybox|after=4|hl=this._render();}}
+<p><code>_render</code> calls <code>renderer.render(scene, camera)</code> (and once more for the cockpit's own scene, in cockpit view). That is where Three.js walks the scene graph and sends <a class="term" href="glossary.html#draw-call">draw calls</a> to the
 <a class="term" href="glossary.html#gpu">GPU</a>. It returns quickly; the GPU finishes the actual drawing in parallel, and the browser shows the result at
 the next screen refresh.</p>
 

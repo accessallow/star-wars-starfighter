@@ -4,7 +4,7 @@ subtitle: A map of the whole project: which files exist, who calls whom, where t
 minutes: 30
 -->
 <h2>What you built</h2>
-<p><em>Star Wars: Rogue Starfighter</em> is a 3D space-combat game that runs in a web browser. You fly a T-65 X-Wing against waves of
+<p><em>Star Wars: Rogue Starfighter</em> is a 3D space-combat game that runs in a web browser. You fly a T-70 X-Wing against waves of
 TIE fighters across 29 painted "sectors" (deep-space vistas, planetary skies and full 360° worlds), jump to hyperspace between waves, and can unleash a
 Jedi shockwave. Everything you see is drawn with <a class="term" href="glossary.html#threejs">Three.js</a>, a JavaScript library that
 talks to the graphics card through <a class="term" href="glossary.html#webgl">WebGL</a>.</p>
@@ -61,7 +61,7 @@ flowchart TD
   GAME --> AUDIO["audio.js · SoundEngine"]
   GAME --> ENV["environment.js"]
   GAME --> HUD["hud.js · HudManager"]
-  GAME --> COCK["cockpit.js · CockpitOverlay"]
+  GAME --> COCK["cockpit.js · Cockpit"]
   GAME --> MODELS["models.js"]
   GAME --> FX["fx.js · CombatVfx, LightPool…"]
   GAME --> Q
@@ -163,7 +163,7 @@ flowchart LR
   I --> J["_updateCamera"]
   J --> K["wave / hyperspace bookkeeping"]
   K --> L["hud.update + cockpit.update"]
-  L --> R["renderer.render(scene, camera)"]
+  L --> R["_render: space, then the cockpit if open"]
   R --> A
 </pre><figcaption>Update everything, then draw. Lesson 03 walks through this code line by line.</figcaption></figure>
 <p>Data flows in one direction each frame: <b>input</b> (the <code>keys</code> set and mouse deltas) → <b>update</b> (each system changes

@@ -19,9 +19,9 @@
   <div class="explain">Three.js cameras look down −Z and the game uses the same convention for ships and projectiles (<code>this._forward.set(0, 0, -1).applyQuaternion(…)</code>). Built-in shapes don't follow that convention, so they're rotated once at creation.</div>
 </div>
 <div class="quiz-q" data-correct="0">
-  <p class="prompt">Why is <code>MAT.tieRedGlow</code> a <code>MeshBasicMaterial</code> while <code>MAT.tieHull</code> is a <code>MeshStandardMaterial</code>?</p>
+  <p class="prompt">Why is a TIE's engine glow a <code>MeshBasicMaterial</code> while its hull is a <code>MeshStandardMaterial</code>?</p>
   <ul class="choices">
-    <li>Basic materials ignore lights, so a glowing window looks equally bright from every side; the hull should be shaded by the sun and rim light.</li>
+    <li>Basic materials ignore lights, so a glowing engine looks equally bright from every side; the hull should be shaded by the sun and rim light.</li>
     <li>Basic materials are the only ones that can be red.</li>
     <li>Standard materials cannot be shared between meshes.</li>
     <li>Basic materials are required for InstancedMesh.</li>

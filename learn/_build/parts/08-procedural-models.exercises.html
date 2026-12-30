@@ -1,53 +1,50 @@
 <article class="exercise" data-level="easy">
   <h3>Repaint the X-Wing</h3>
-  <p>Give the X-Wing your own squadron colours: a pale yellow hull and blue stripes (or anything you like). Where: the hull paint call {{ref:src/models.js|find=const hullTex = paintPanelTexture(}} and the stripe material {{ref:src/models.js|find=rebelRed: new THREE.MeshStandardMaterial({|nth=2}}.</p>
-  <details class="hint"><summary>Hint 1</summary><p><code>paintPanelTexture(baseHex, lightHex, darkHex, sootAlpha)</code> takes three CSS colours: the base panel colour, a lighter one and a darker one for variation.</p></details>
-  <details class="hint"><summary>Hint 2</summary><p>The red stripes don't use the texture. They use <code>XMAT.rebelRed</code>, created inside <code>getXWingAssets</code>. Change its <code>color</code>.</p></details>
+  <p>Give the X-Wing your own squadron colours: a pale yellow hull and red markings (or anything you like). Where: the two <code>plating</code> calls at {{ref:src/ship-designs.js|find=const hull = plating({ base: t70}}.</p>
+  <details class="hint"><summary>Hint 1</summary><p><code>base</code> is the colour of the plates. <code>t70 ? A : B</code> means "A for the T-70, B for the older T-65". The game flies the T-70, so change the first of the two.</p></details>
+  <details class="hint"><summary>Hint 2</summary><p>Lighter and darker plates, seams and soot are all worked out from <code>base</code>. You don't have to choose them.</p></details>
   <details class="solution"><summary>Show solution</summary>
-    <p>In <code>getXWingAssets</code>:</p>
-    <pre class="code" data-lang="js">const hullTex = paintPanelTexture('#efe6b8', '#f6efcc', '#d8cd9c', 0.14);
-// …
-rebelRed: new THREE.MeshStandardMaterial({
-  color: 0x2a5bd7, // was 0xc22a24
-  roughness: 0.45,
-  metalness: 0.24
-}),</pre>
-    <p>Reload the page: the menu shows the repainted ship straight away. Keep the light/dark colours close to the base so the panels stay subtle.</p>
+    <p>In <code>xwing()</code>, change only the first colour of each line:</p>
+    <pre class="code" data-lang="js">const hull = plating({ base: t70 ? 0xe6dcae : 0xcfcabd, /* … */ });   // was 0xc9cdd0
+const paint = plating({ px: 512, base: t70 ? 0x9c2a1e : 0x8a2a20, /* … */ }); // was 0x24466e</pre>
+    <p>Reload the page: the menu shows the repainted ship straight away. Try a new <code>seed</code> too: same colours, different plates.</p>
   </details>
 </article>
 
 <article class="exercise" data-level="easy">
   <h3>Wider attack S-foils</h3>
   <p>Make the wings open into a more dramatic X in combat (0.4 rad instead of 0.27). Where: {{ref:src/game.js|find=const ATTACK_WING_ANGLES}}.</p>
-  <details class="hint"><summary>Hint</summary><p>The array holds one angle per wing, in the same order as <code>wingConfigs</code> in <code>models.js</code>. The signs alternate so the wings spread apart.</p></details>
+  <details class="hint"><summary>Hint</summary><p>The array holds one angle per wing, in the order in which <code>xwing()</code> builds the wings. The signs alternate so the wings spread apart.</p></details>
   <details class="solution"><summary>Show solution</summary>
     <pre class="code" data-lang="js">const ATTACK_WING_ANGLES = [0.4, -0.4, -0.4, 0.4];</pre>
-    <p>For a consistent first frame, also change the starting angle in <code>wingConfigs</code> (the <code>angle: 0.27</code> values in <code>models.js</code>). Start a game and the wings now spread wider in combat, then tuck to 0.16 when you boost. Flip a sign and one wing folds the "wrong" way, which shows what the sign means.</p>
+    <p>For a consistent first frame, also change the starting angles, the four <code>0.27</code> values at {{ref:src/ship-designs.js|find=for (const [sx, sy, ang] of [[1, 1, 0.27]}}. Start a game and the wings now spread wider in combat, then tuck to 0.16 when you boost. Flip a sign and one wing folds the "wrong" way, which shows what the sign means.</p>
   </details>
 </article>
 
 <article class="exercise" data-level="medium">
   <h3>Add a new TIE variant: the "striker"</h3>
-  <p>Create a fifth enemy look: a central pod with two short, flat horizontal wings (like the TIE Striker). It should spawn in the generated waves (5 onward). Where: the variant branches in {{ref:src/models.js|symbol=buildTieTemplate}}, the enemy stats {{ref:src/game.js|find=const ENEMY_SPECS = {}}, the wave plan {{ref:src/game.js|symbol=_planWave}} and the shader prewarm list {{ref:src/game.js|find=for (const v of ['fighter', 'interceptor', 'bomber', 'vader']) warm.add(createTieShip(v));}}.</p>
-  <details class="hint"><summary>Hint 1</summary><p>The non-bomber branch already builds the pod, viewport and pylon. Add an <code>else if (variant === 'striker')</code> next to <code>'interceptor'</code> and <code>'vader'</code> that adds two wide, thin <code>BoxGeometry</code> wings using <code>MAT.tieSolar</code>, plus two muzzle <code>Object3D</code>s pushed into <code>muzzleOffsets</code>.</p></details>
-  <details class="hint"><summary>Hint 2</summary><p><code>_addEnemy</code> reads <code>ENEMY_SPECS[variant]</code>, so the new variant needs an entry there (copy <code>fighter</code>'s and change the label). Add <code>'striker'</code> to the prewarm list so its template is built under the menu, not mid-fight.</p></details>
+  <p>Create a fifth enemy: the usual cockpit ball with two flat horizontal wings (like the TIE Striker). It should spawn in the generated waves (5 onward). Where: a new function next to {{ref:src/tie-designs.js|symbol=fighter}}, the list of builders {{ref:src/tie-designs.js|find=const BUILD = {}}, the enemy stats {{ref:src/game.js|find=const ENEMY_SPECS = {}}, the wave plan {{ref:src/game.js|symbol=_planWave}} and the ships built under the menu {{ref:src/game.js|symbol=_prepareShips}}.</p>
+  <details class="hint"><summary>Hint 1</summary><p>Start from a copy of <code>fighter</code>. <code>T.plane(x, y, side, lean)</code> places a wing; with a lean of <code>-Math.PI / 2</code> it lies flat, and the second number of each point is then the distance <em>outward</em> instead of the height.</p></details>
+  <details class="hint"><summary>Hint 2</summary><p><code>_addEnemy</code> reads <code>ENEMY_SPECS[variant]</code>, so the new variant needs an entry there (copy <code>fighter</code>'s and change the label). Its sounds are looked up by variant too: without entries in <code>TIE_CANNONS</code> and <code>TIE_ENGINES</code> it flies and fires silently.</p></details>
   <details class="solution"><summary>Show solution</summary>
-    <p>In <code>buildTieTemplate</code>, before the final <code>else</code> (classic fighter):</p>
-    <pre class="code" data-lang="js">} else if (variant === 'striker') {
-  [-1, 1].forEach((side) =&gt; {
-    const wing = new THREE.Mesh(new THREE.BoxGeometry(3.6, 0.14, 2.4), MAT.tieSolar);
-    wing.position.set(side * 3.9, 0, 0.2);
-    root.add(wing);
-    const edge = new THREE.Mesh(new THREE.BoxGeometry(3.7, 0.2, 0.18), MAT.tieHull);
-    edge.position.set(side * 3.9, 0, -1.0);
-    root.add(edge);
-    const m = new THREE.Object3D();
-    m.position.set(side * 5.2, 0, -1.4);
-    root.add(m);
-    muzzleOffsets.push(m);
-  });
-}</pre>
-    <p>In <code>game.js</code>:</p>
+    <p>In <code>src/tie-designs.js</code>, above <code>BUILD</code>:</p>
+    <pre class="code" data-lang="js">function striker(M) {
+  const T = tieBuilder(M);
+  T.ball(); T.stern(1.02);
+  const wing = [[-1.5, 1.7], [-0.7, 4.6], [1.3, 4.6], [1.7, 1.7]]; // [along the ship, outward]
+  for (const s of [-1, 1]) {
+    const P = T.plane(0, 0, s, -Math.PI / 2);
+    T.pylon(s, 0.85, 1.9);
+    T.panel(P, wing);
+    T.outline(P, wing, 0.14, 0.2);
+    T.strut(P, [0.1, 1.7], [0.3, 4.6], 0.12, 0.17);
+    T.muzzle(s * 0.33, -0.62, -1.15);
+  }
+  return T.done();
+}
+
+const BUILD = { fighter, interceptor, bomber, vader, striker };</pre>
+    <p>In <code>src/game.js</code>:</p>
     <pre class="code" data-lang="js">const ENEMY_SPECS = {
   // …existing variants…
   striker: { label: 'TIE STRIKER', hp: 45, speed: 26, turnRate: 1.1, fireRate: 1.6, score: 180, hitRadius: 5.2, damage: 10 },
@@ -57,33 +54,39 @@ if (r &lt; 0.35) plan.push('fighter');
 else if (r &lt; 0.6) plan.push('striker');
 else if (r &lt; 0.85) plan.push('interceptor');
 else plan.push('bomber');
-// in _prewarmShaders:
-for (const v of ['fighter', 'interceptor', 'bomber', 'vader', 'striker']) warm.add(createTieShip(v));</pre>
-    <p>The stats object has the same fields as <code>ENEMY_SPECS.fighter</code>. To check the result quickly, temporarily push <code>'striker'</code> into the wave-1 plan. Open <code>?perf</code>: each striker should add only ~4 draw calls because the template is merged once.</p>
+// in _prepareShips, both lists of TIEs:
+...['fighter', 'interceptor', 'bomber', 'vader', 'striker'].map((v) =&gt; () =&gt; createTieShip(v)),
+...['fighter', 'interceptor', 'bomber', 'striker'].map((v) =&gt; () =&gt; createTieShip(v, { elite: true })),</pre>
+    <p>And in <code>src/tie-sounds.js</code> add a <code>striker</code> line to both <code>TIE_CANNONS</code> and <code>TIE_ENGINES</code>, for example with the fighter's numbers.</p>
+    <p>To check the result quickly, temporarily push <code>'striker'</code> into the wave-1 plan. Open <code>?perf</code>: a striker adds 6 draw calls when it's close and only 1 in the distance. You didn't write any code for the distant version; <code>buildFarTie</code> calls your function a second time.</p>
   </details>
 </article>
 
 <article class="exercise" data-level="hard">
-  <h3>Make R2-D2's dome spin</h3>
-  <p>Make the astromech's head turn slowly while you fly, and look around faster when you take damage. Right now it can't move at all: its meshes are merged into the body. Where: {{ref:src/models.js|find=const r2Group = new THREE.Group();}}, the merge step {{ref:src/models.js|find=for (const pivot of wings) mergeStaticMeshes(pivot);}} and the player update {{ref:src/game.js|find=const wingAngles = isBoosting ? BOOST_WING_ANGLES : ATTACK_WING_ANGLES;}}.</p>
-  <details class="hint"><summary>Hint 1</summary><p>Flag <code>r2Group.userData.mergeBoundary = true</code> so the body merge skips it, then call <code>mergeStaticMeshes(r2Group)</code> yourself (just like the wing pivots), so the head still costs only a few draw calls.</p></details>
-  <details class="hint"><summary>Hint 2</summary><p>Expose it to the game: add <code>r2Head: r2Group</code> to the <code>root.userData</code> object. Then in <code>_updatePlayer</code> rotate it around Y with <code>dt</code>. The socket ring is inside the group too. That's fine, since it's round.</p></details>
+  <h3>Make the astromech's head turn</h3>
+  <p>Make the droid behind the cockpit turn its head slowly while you fly, and look around faster after you take damage. Right now it can't move at all: it is merged into the body. Where: {{ref:src/ship-designs.js|find=// astromech: only the dome shows}}, the list at the end of <code>xwing()</code> {{ref:src/ship-designs.js|find=root.userData = { wings, engineFlames: flames}}, <code>createXWing</code> {{ref:src/models.js|find=const { wings, engineFlames, muzzleOffsets, exhaust}} and the player update {{ref:src/game.js|find=const wingAngles = isBoosting ? BOOST_WING_ANGLES : ATTACK_WING_ANGLES;}}.</p>
+  <details class="hint"><summary>Hint 1</summary><p>Do what the wings do: a <code>Group</code> at the head's centre with <code>userData.mergeBoundary = true</code>, and a second <code>builder(head)</code> for its parts. <code>bake</code> then merges the head on its own.</p></details>
+  <details class="hint"><summary>Hint 2</summary><p>The parts are now positioned relative to the head's centre (0, 0.46, 1.5), so subtract that from their old positions. Then pass the group on: <code>xwing()</code> puts it in <code>userData</code>, and <code>createXWing</code> must copy it into its own.</p></details>
   <details class="solution"><summary>Show solution</summary>
-    <pre class="code" data-lang="js">// models.js, right after creating r2Group:
-r2Group.userData.mergeBoundary = true;
-// …at the merge step:
-for (const pivot of wings) mergeStaticMeshes(pivot);
-mergeStaticMeshes(r2Group);
-mergeStaticMeshes(root);
-// …in root.userData:
-root.userData = { wings, engineFlames, muzzleOffsets, boostLight, r2Head: r2Group, /* … */ };
+    <pre class="code" data-lang="js">// ship-designs.js: replaces the three lines that add the dome, its coloured panels and its eye
+const head = new THREE.Group();
+head.userData.mergeBoundary = true;
+head.position.set(0, 0.46, 1.5);
+root.add(head);
+const H = builder(head);
+H.add(new THREE.SphereGeometry(0.23, 24, 12, 0, 6.3, 0, 1.6), droid);
+for (let k = 0; k &lt; 7; k++) { const a = (k / 7) * 6.28; H.box(droidC, 0.1, 0.07, 0.03, Math.sin(a) * 0.215, 0.1, Math.cos(a) * 0.215, -0.45, a, 0); }
+H.add(new THREE.SphereGeometry(0.045, 10, 8), C.black, 0.02, 0.14, -0.18);
+// …at the end of xwing():
+root.userData = { wings, engineFlames: flames, exhaust, muzzleOffsets, tips, lit, head };
 
-// game.js, in _updatePlayer after the wing loop:
-const r2 = this.playerModel.userData.r2Head;
-if (r2) {
-  const lookSpeed = this.shieldRegenDelay &gt; 0 ? 4.0 : 0.6; // looks around nervously after a hit
-  r2.rotation.y += lookSpeed * dt;
-}</pre>
-    <p>Check in chase view: the blue cap and the dark "eye" box now turn. Open <code>?perf</code>: the X-Wing should cost just 1 extra draw call. R2's silver, blue and lens buckets simply move from the body to the head, and only the gunmetal socket adds a new merged mesh. Forget the explicit <code>mergeStaticMeshes(r2Group)</code> and the head stays as 5 separate meshes (+2 overall). That's the trade-off between animation and batching.</p>
+// models.js, in createXWing:
+const { wings, engineFlames, muzzleOffsets, exhaust, tips: muzzleTips, lit, head } = root.userData;
+// …and add `head,` to the root.userData object further down.
+
+// game.js, in _updatePlayer next to the wing loop:
+const lookSpeed = this.shieldRegenDelay &gt; 0 ? 4.0 : 0.6; // looks around nervously after a hit
+this.playerModel.userData.head.rotation.y += lookSpeed * dt;</pre>
+    <p>Check in chase view: the coloured panels and the dark eye now go round. Open <code>?perf</code>: the X-Wing costs just 1 extra draw call. The dome and its coloured panels simply move from the body's meshes to the head's; only the black eye adds a new one, because the body still has other black parts.</p>
   </details>
 </article>

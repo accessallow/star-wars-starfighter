@@ -25,20 +25,26 @@ this._setTextCached('tgtDist', this.valTargetDist, tgtText);</pre>
   <p>Play and lock a TIE (auto-target, or <kbd>Tab</kbd>): the number counts down as you close in. Open DevTools → Elements and watch the span: it only flashes (is modified) when the number actually changes. Note that this distance is measured from the ship, unlike the bracket labels, which measure from the camera.</p></details>
 </article>
 <article class="exercise" data-level="hard">
-  <h3>Add a HULL gauge to the cockpit and fix the bracket lag</h3>
-  <p>Two improvements across <code>cockpit.js</code> and <code>game.js</code>:</p>
+  <h3>Add a BOOST warning light and fix the bracket lag</h3>
+  <p>Two improvements across <code>cockpit.js</code>, <code>cockpit-displays.js</code> and <code>game.js</code>:</p>
   <ol>
-    <li>Add a fifth gauge, <code>HULL</code>, to the dashboard, driven by <code>this.hull / this.maxHull</code>. Gauges are declared in {{ref:src/cockpit.js|find=const GAUGES = [}}; the values are filled in {{ref:src/game.js|find=if (this.cockpit.visible) {}}.</li>
+    <li>Add a fifth warning light, <code>BOOST</code>, under the ship's nose. It should blink amber when less than 20% boost is left. The lights are listed in {{ref:src/cockpit.js|find=const lamps = [['LOCK'}} and painted by {{ref:src/cockpit-displays.js|symbol=drawWarnings}}.</li>
     <li>Make target brackets use the current frame's camera by refreshing the camera matrix before the HUD projects anything ({{ref:src/game.js|find=this.hud.update(dt, hs);}}).</li>
   </ol>
-  <details class="hint"><summary>Hint 1</summary><p><code>CockpitOverlay</code> builds one needle per entry in <code>GAUGES</code> and, in <code>update</code>, reads <code>v[id]</code> for each. So a new entry plus a new field in <code>_cockpitValues</code> is all the plumbing needed.</p></details>
-  <details class="hint"><summary>Hint 2</summary><p>Find free space in the 1600×300 dashboard coordinates. Around x = 380, y = 226 on the left console (between the knobs and the button bank) works with a radius of about 34. If an HUD panel covers it on your screen size, nudge <code>cx</code>/<code>cy</code>.</p></details>
-  <details class="hint"><summary>Hint 3</summary><p>The red zone is drawn on the <em>top</em> 15 % of every dial. For hull, high is good. Either accept it, or add a <code>redLow: true</code> option to <code>gaugeMarkup</code> that draws the arc from 0 % to 15 % instead.</p></details>
+  <details class="hint"><summary>Hint 1</summary><p>Each light is <code>[text, lit, colour]</code>. <code>s.boost</code> is already a 0..1 share, and <code>on</code> is the shared blink. You don't have to touch the dirty check: its key is built from the whole list.</p></details>
+  <details class="hint"><summary>Hint 2</summary><p>If you only add the entry, you won't see it: <code>drawWarnings</code> gives every light 192 units of a canvas that is 768 wide, so the fifth one lands outside. Work the width out from <code>lamps.length</code>.</p></details>
   <details class="solution"><summary>Show solution</summary>
-<pre class="code" data-lang="js" data-title="src/cockpit.js, GAUGES">{ id: 'hull', label: 'HULL', cx: 380, cy: 226, r: 34, color: '#ffb020' }</pre>
-<pre class="code" data-lang="js" data-title="src/game.js, constructor">this._cockpitValues = { speed: 0, thrust: 0, laser: 0, shield: 0, hull: 0, shake: 0 };</pre>
-<pre class="code" data-lang="js" data-title="src/game.js, _animate cockpit block">cv.shield = this.shield / this.maxShield;
-cv.hull = this.hull / this.maxHull;</pre>
+<pre class="code" data-lang="js" data-title="src/cockpit.js, _drawDisplays: one more entry at the end of lamps">['BOOST', s.boost &lt; 0.2 &amp;&amp; on, COLORS.amber]</pre>
+<pre class="code" data-lang="js" data-title="src/cockpit-displays.js">export function drawWarnings(g, lamps) {
+  const w = 768 / lamps.length;
+  g.fillStyle = '#08090a';
+  g.fillRect(0, 0, 768, 96);
+  lamps.forEach(([text, lit, color], i) =&gt; {
+    g.fillStyle = lit ? color : '#1c1d1c';
+    g.fillRect(i * w + 5, 5, w - 10, 86);
+    label(g, text, (i + 0.5) * w, 61, 35, lit ? '#120a06' : '#5e5b50', 'center', 700);
+  });
+}</pre>
 <pre class="code" data-lang="js" data-title="src/game.js, _animate, just before this.hud.update(dt, hs)">this.camera.updateMatrixWorld(); // project() must see this frame's camera</pre>
-  <p>Verify: press <kbd>C</kbd>, take a few hull hits (let your shields drop first) and watch the HULL needle fall. For the lag fix, fly in cockpit view and turn hard with a TIE in a bracket: the bracket should stay glued to the ship instead of trailing slightly. (Three.js will call <code>updateMatrixWorld</code> again inside <code>render</code>; doing it twice is cheap for a single camera.)</p></details>
+  <p>Verify: press <kbd>C</kbd> and hold <kbd>Shift</kbd> until the boost is nearly empty: the new light blinks. For the lag fix, turn hard with a TIE in a bracket: the bracket should stay glued to the ship instead of trailing slightly. (Three.js will call <code>updateMatrixWorld</code> again inside <code>render</code>; doing it twice is cheap for a single camera.)</p></details>
 </article>

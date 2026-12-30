@@ -12,7 +12,7 @@ minutes: 50
     <tr><td>Average FPS during combat (60 FPS cap)</td><td>41.8</td><td>~56–57</td></tr>
     <tr><td>95th-percentile frame time (the slow frames)</td><td>33 ms</td><td>~17–19 ms</td></tr>
     <tr><td>Draw calls per frame (average)</td><td>168</td><td>~75</td></tr>
-    <tr><td>Draw calls for the X-Wing alone</td><td>107</td><td>42</td></tr>
+    <tr><td>Draw calls for the X-Wing alone (the simpler ship of that time)</td><td>107</td><td>42</td></tr>
     <tr><td>Shader programs linked <em>during play</em></td><td>98</td><td>0</td></tr>
     <tr><td>Shader compile time at start-up</td><td>3.45 s</td><td>1.11 s</td></tr>
     <tr><td>Worst frame right after the LAUNCH click</td><td>~470–820 ms</td><td>~80–150 ms</td></tr>
@@ -142,9 +142,9 @@ flowchart TB
 <p>Instead of shifting every later particle down one slot (slow, like <code>Array.splice</code>), the <em>last</em> live particle is copied into the dead one's slot and the count shrinks by one. Order doesn't matter for particles, so removal is O(1) and the live particles stay packed at the start of the arrays, ready to upload.</p>
 
 <h3>Merging: many meshes, one per material</h3>
-<p>The procedurally built X-Wing is made of about 110 small parts (panels, cannons, engines). Most never move relative to each other, so <code>mergeStaticMeshes</code> bakes them into one geometry per material at build time:</p>
-{{code:src/models.js|find=// Collapse ~110 static part meshes into one mesh per material|after=3}}
-<p>It walks the model, transforms each part's vertices into the container's space, groups them by material and concatenates them into a single <code>BufferGeometry</code> ({{ref:src/fx.js|symbol=mergeStaticMeshes}}). Parts that must move independently (the S-foil wing pivots, flagged with <code>mergeBoundary</code>) are merged separately, and transparent parts are skipped because they need sorting. Measured result: the X-Wing went from 107 to 42 draw calls. TIE fighters go further: each variant is built and merged <em>once</em>, and every ship of that variant shares the merged geometry ({{ref:src/models.js|symbol=createTieShip}}). See <a href="08-procedural-models.html">Procedural Models</a> for the details.</p>
+<p>The procedurally built X-Wing is made of about 680 small parts (panels, cannons, engines, pipes). Most never move relative to each other, so <code>bake</code> merges them into one geometry per material when the ship is built:</p>
+{{code:src/ship-kit.js|symbol=bake|before=1}}
+<p><code>mergeStaticMeshes</code> walks the model, transforms each part's vertices into the container's space, groups them by material and concatenates them into a single <code>BufferGeometry</code> ({{ref:src/fx.js|symbol=mergeStaticMeshes}}). Parts that must move independently (the S-foil wing pivots, flagged with <code>mergeBoundary</code>) are merged separately, and transparent parts are skipped because they need sorting. Result: 680 parts become 57 draw calls. TIE fighters go further: each variant is built and merged <em>once</em> into six meshes that every ship of that variant shares, and beyond 90 units (45 on LOW) a TIE is swapped for a simpler version that costs a single draw call ({{ref:src/models.js|symbol=createTieShip}}). See <a href="08-procedural-models.html">Procedural Models</a> for the details.</p>
 <aside class="callout alt"><p>Instancing and merging solve the same problem in different situations. <strong>Instancing</strong>: many copies of one shape that move independently (bolts, rocks, particles). <strong>Merging</strong>: many different shapes that move together (ship parts). The cost of merging is flexibility: you can't hide or move one merged part any more. A third option, texture atlases plus a shared material, lets different-looking parts merge too.</p></aside>
 
 <h3>Try it: 500 meshes vs one InstancedMesh</h3>
@@ -225,7 +225,7 @@ renderer.setAnimationLoop((now) => {
 <aside class="callout warn"><p>The same trap exists for anything that changes a material's shader: toggling <code>material.fog</code>, adding a <code>map</code> to a material that had none, changing <code>flatShading</code>, or switching shadow settings. In Three.js, anything that changes <code>material.needsUpdate</code>-level state may trigger a recompile. Decide such things at load time.</p></aside>
 
 <h3>Compiling everything while the menu is up</h3>
-<p>Even with a fixed light count, each <em>new</em> material combination needs one compile the first time it's drawn: the first Vader TIE, the first EMP spark, the first power-up. <code>_prewarmShaders</code> draws one of everything, far below the scene, while the menu is showing:</p>
+<p>Even with a fixed light count, each <em>new</em> material combination needs one compile the first time it's drawn: the first Vader TIE, the first EMP spark, the first power-up. <code>_prewarmShaders</code> puts one of each effect far below the scene while the menu is showing, and compiles them all. The enemy and Rebel ships follow one at a time in {{ref:src/game.js|symbol=_prepareShips}}, with the cockpit in between:</p>
 {{code:src/game.js|symbol=_prewarmShaders|hl=warm.position.set(0, -5000, 0);this.renderer.compileAsync(this.scene, this.camera).then(done, done);}}
 <ol class="annot">
   <li>{{ln:src/game.js|find=warm.position.set(0, -5000, 0);}} <b>A hidden group</b> 5000 units below the scene holds every TIE variant, every power-up type, a missile, the shield bubble, and the EMP line and sprite materials.</li>

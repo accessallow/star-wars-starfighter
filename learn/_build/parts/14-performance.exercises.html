@@ -21,7 +21,7 @@ hudFps: 20,</pre>
 this.drawsEl = document.getElementById('hud-draws');
 // update(), after the kills line
 this._setTextCached('draws', this.drawsEl, String(state.drawCalls ?? 0));</pre>
-  <p>Play a wave: the number should sit around 70–80 and rise during big explosions and when many TIEs are on screen. Switch to cockpit view (<kbd>C</kbd>): the X-Wing model is hidden, so the count drops by roughly its 42 calls, a nice live confirmation of the merging numbers in the lesson. The count shown is the previous frame's, which is fine for a readout.</p></details>
+  <p>Play a wave: the number should sit around 65 on HIGH and rise during big explosions and when many TIEs are close. Switch to cockpit view (<kbd>C</kbd>) and it drops to about 30: the X-Wing's 57 calls are gone, and the cockpit's own (fewer than 30) are added. The count shown is the previous frame's, which is fine for a readout.</p></details>
 </article>
 <article class="exercise" data-level="hard">
   <h3>Pool the enemy laser bolts</h3>
