@@ -256,6 +256,7 @@ export class StarfighterGame {
     this._tactics = { timer: 6 };
     // Objective waves (escort / defend / survive): the Rebel ships to protect and the active objective
     this.friendlies = [];
+    this.departures = []; // saved Rebel ships on their way into hyperspace
     this.objective = null;
     this.lasers = [];
     this._laserFree = []; // recycled bolt objects (see _newLaser): firing allocates nothing in steady play
@@ -1352,7 +1353,11 @@ export class StarfighterGame {
     if (flawless > 0) parts.push(`FLAWLESS +${Math.round(flawless * this.diff.scoreMult)}`);
     if (speed + flawless > 0) this._awardScore(speed + flawless);
     // a callout, not the banner: the hyperspace jump that follows takes the banner over at once
-    this.hud.showCallout(`WAVE ${this.wave} CLEAR${parts.length ? ` • ${parts.join(' • ')}` : ''}`, 'good', 4);
+    const clear = `WAVE ${this.wave} CLEAR${parts.length ? ` • ${parts.join(' • ')}` : ''}`;
+    // a mission won just now (often by the same kill) keeps its message, with the wave bonus on a second line
+    const obj = this.objective;
+    const mission = obj && obj.success && obj.t - obj.resolvedAt < 3 ? `${obj.successText}\n` : '';
+    this.hud.showCallout(mission + clear, 'good', 4);
   }
 
   /** Adds points for a kill or bonus, scaled by the difficulty level; keeps the level's high score. */
@@ -1407,8 +1412,7 @@ export class StarfighterGame {
     this.lightPool.releaseAll();
 
     this.enemies.length = 0;
-    for (const f of this.friendlies) this.scene.remove(f.mesh);
-    this.friendlies.length = 0;
+    this._clearFriendlies();
     this.objective = null;
     for (const ast of this.env.asteroids) ast.storm = false;
     this.torpedoesList.length = 0;
@@ -1553,6 +1557,13 @@ export class StarfighterGame {
     };
   }
 
+  _clearFriendlies() {
+    for (const f of this.friendlies) this.scene.remove(f.mesh);
+    for (const d of this.departures) this.scene.remove(d.mesh);
+    this.friendlies.length = 0;
+    this.departures.length = 0;
+  }
+
   _spawnWave(waveNum) {
     this.wave = waveNum;
     this.jediInvulnerable = false;
@@ -1560,8 +1571,7 @@ export class StarfighterGame {
     const { plan, label, boss } = this._planWave(waveNum);
     const objectiveType = this._objectiveForWave(waveNum);
     this.waveLabel = objectiveType ? OBJECTIVE_LABELS[objectiveType] : label;
-    for (const f of this.friendlies) this.scene.remove(f.mesh);
-    this.friendlies.length = 0;
+    this._clearFriendlies();
     this.objective = null;
     this._waveRw = 1 + (waveNum - 1) * this.diff.ramp;
 
@@ -1900,6 +1910,7 @@ export class StarfighterGame {
 
     if (e.bombRun) {
       if (dist < f.hitRadius + 16) {
+        if (this.jediInvulnerable) return true; // no bombs once the Jedi wave is out: it is about to reach this bomber
         // bombs away: the cruiser takes the hit, the bomber pulls up and joins the dogfight
         const hitPos = this._tmpVec3.copy(e.mesh.position).addScaledVector(toF, dist - f.hitRadius * 0.6);
         this._spawnExplosion(hitPos, 2.2);
@@ -1960,7 +1971,7 @@ export class StarfighterGame {
   }
 
   _damageFriendly(f, amount, pos) {
-    if (f.dead || f.gone) return;
+    if (f.dead || f.gone || this.jediInvulnerable) return; // the Jedi wave shields Rebel ships like the X-Wing
     f.hp -= amount;
     this._spawnImpactSparks(pos, 0xffc070, 5, 0.3, 26);
     if (f.hp <= 0) {
@@ -2000,13 +2011,14 @@ export class StarfighterGame {
       this._awardScore(bonus);
       this.shield = this.maxShield;
       const what = obj.type === 'escort' ? 'TRANSPORT SAFE' : obj.type === 'defend' ? (obj.bombsHit ? 'CRUISER SAVED' : 'BOMBER RUN STOPPED') : 'LINE HELD';
-      this.hud.showCallout(`MISSION SUCCESS — ${what} +${Math.round(bonus * this.diff.scoreMult)}`, 'good', 4);
+      obj.resolvedAt = obj.t;
+      obj.successText = `MISSION SUCCESS — ${what} +${Math.round(bonus * this.diff.scoreMult)}`;
+      this.hud.showCallout(obj.successText, 'good', 4);
       this.sound.playPowerup();
       if (f && !f.dead) {
         // the Rebel ship jumps to hyperspace
         f.gone = true;
-        this.vfx.spawnFlash(f.mesh.position, 0xbfe6ff, f.kind === 'cruiser' ? 60 : 24, 0.35);
-        this.scene.remove(f.mesh);
+        this.departures.push({ mesh: f.mesh, dir: f.dir, speed: f.speed, length: f.hitRadius * 2, from: f.mesh.position.clone(), t: 0 });
         this.friendlies = this.friendlies.filter((x) => x !== f);
       }
       for (const e of this.enemies) e.attackFriendly = null;
@@ -2021,6 +2033,31 @@ export class StarfighterGame {
           ast.storm = false;
           ast.vel.multiplyScalar(0.1);
         }
+      }
+    }
+  }
+
+  /** A saved Rebel ship leaves: it surges ahead, then stretches into a streak and is gone with a flash. */
+  _updateDepartures(dt) {
+    const SURGE = 0.6, STREAK = 0.35;
+    for (let i = this.departures.length - 1; i >= 0; i--) {
+      const d = this.departures[i];
+      const before = d.t;
+      d.t += dt;
+      const surge = Math.min(d.t, SURGE);
+      const u = Math.max(0, Math.min(1, (d.t - SURGE) / STREAK));
+      const stretch = 1 + 9 * u * u;
+      // the stern stays put while the bow stretches ahead, then the whole streak shoots off
+      const ahead = d.speed * d.t + d.length * 1.5 * (surge / SURGE) ** 2 + (d.length * (stretch - 1)) / 2 + 900 * u ** 3;
+      d.mesh.position.copy(d.from).addScaledVector(d.dir, ahead);
+      d.mesh.scale.z = d.mesh.scale.x * stretch;
+      if (before < SURGE && d.t >= SURGE) {
+        this.vfx.spawnFlash(this._tmpVec.copy(d.mesh.position).addScaledVector(d.dir, -d.length * 0.5), 0xbfe6ff, d.length * 0.7, 0.3);
+      }
+      if (u >= 1) {
+        this.vfx.spawnFlash(d.mesh.position, 0xbfe6ff, d.length * 1.5, 0.35);
+        this.scene.remove(d.mesh);
+        this.departures.splice(i, 1);
       }
     }
   }
@@ -2251,6 +2288,7 @@ export class StarfighterGame {
       }
       this._updateEnemies(dt);
       if (this.objective) this._updateObjective(dt);
+      if (this.departures.length) this._updateDepartures(dt);
       this._updateLasers(dt);
       this._updateTorpedoes(dt);
       this._updateEnemyMissiles(dt);
@@ -2288,7 +2326,7 @@ export class StarfighterGame {
           // Wait 1 full second after the wave finishes sweeping & destroying all enemies before warping
           if (this.jediBlastWaves.length === 0) {
             this.jediPostBlastDelay -= dt;
-            if (this.jediPostBlastDelay <= 0) {
+            if (this.jediPostBlastDelay <= 0 && this.departures.length === 0) {
               this.jediBlastPendingWarp = false;
               this.waveClearTimer = 0;
               this._startHyperspaceJump();
@@ -2301,7 +2339,7 @@ export class StarfighterGame {
             (p) => p.pulled || p.mesh.position.distanceTo(this.playerRoot.position) <= POWERUP_PULL_RANGE
           );
           const waitForPowerups = hasInboundPowerup && this.waveClearTimer < 2.2;
-          if (this.waveClearTimer > 0.55 && !waitForPowerups) {
+          if (this.waveClearTimer > 0.55 && !waitForPowerups && this.departures.length === 0) {
             this.waveClearTimer = 0;
             this._startHyperspaceJump();
           }

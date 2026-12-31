@@ -344,7 +344,9 @@ body {
   font-size: 12px;
   font-weight: 900;
   letter-spacing: 0.16em;
-  white-space: nowrap;
+  line-height: 1.5;
+  text-align: center;
+  white-space: pre; /* one line, or two when a mission and its wave end together */
   padding: 3px 10px;
   border-radius: 4px;
   background: rgba(5, 14, 28, 0.72);
