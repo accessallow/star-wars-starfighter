@@ -269,7 +269,8 @@ mesh, which is both faster to draw and creates no Three.js objects while playing
     beams, nothing creates a laser with <code>isPlayer: true</code>: this is <a class="term" href="glossary.html#dead-code">dead code</a> left over from
     the old weapon.</li>
   <li>{{ln:src/game.js|find=else if (!remove && l.friendlyTarget) {}} Objective waves: a bolt a TIE fired at the Rebel transport or cruiser
-    (<code>_fireEnemyLaserAt</code>) is tested against <em>that</em> ship's sphere instead, and damages it through <code>_damageFriendly</code>.
+    (<code>_fireEnemyLaserAt</code>) is tested against <em>that</em> ship's sphere instead, and damages it through <code>_damageFriendly</code>
+    (which ignores every hit once you have fired a Jedi Blast Wave).
     Such bolts are marked <code>harmless</code> to you.</li>
   <li>{{ln:src/game.js|find=else if (!remove && !l.isPlayer && !l.harmless) {}} Enemy bolts only hurt you if they aren't <code>harmless</code>
     (the off-screen fairness rule from <a href="06-enemies-and-ai.html">Enemies &amp; AI</a>).</li>
