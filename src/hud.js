@@ -1,11 +1,12 @@
 import * as THREE from 'three';
 import { MANEUVERS } from './maneuvers.js';
+import { TargetMarkers } from './target-markers.js';
 
 /**
  * Manages the Rebel Alliance HUD:
  * - Score, Kills, Highscore, Wave status
  * - Shields, Hull, Laser Heat/Energy, Boost & Proton Torpedo pips
- * - 3D-to-2D projected enemy targeting brackets & offscreen indicators
+ * - Health bars, names and arrows for the ships in the 3D view (src/target-markers.js)
  * - Top-down tactical radar scanner
  */
 export class HudManager {
@@ -53,7 +54,6 @@ export class HudManager {
     this._calloutTimer = 0;
     this.waveBannerTitle = document.getElementById('wave-banner-title');
 
-    this.targetIndicatorsEl = document.getElementById('target-indicators');
     this.screenFxEl = document.getElementById('screen-fx');
     // One pre-painted layer per vignette; the state classes on #screen-fx only fade them (see styles.css)
     if (this.screenFxEl && !this.screenFxEl.firstElementChild) {
@@ -103,11 +103,8 @@ export class HudManager {
 
     // Dirty-checking caches & pooled DOM nodes to avoid per-frame DOM thrashing
     this._hudCache = {};
-    this._leadPipEl = null;
-    this._bracketPool = [];
-    this._metaAt = 0;
     this._readoutAt = 0;
-    this._arrowPool = [];
+    this.markers = new TargetMarkers(document.getElementById('target-indicators'), Array.from(this.hudEl.querySelectorAll('.hud-panel, #radar-canvas')));
   }
 
   setVisible(visible) {
@@ -320,38 +317,18 @@ export class HudManager {
     this._renderJediPips(state.jediBlasts || 0, state.maxJediBlasts || 3, Boolean(state.jediBlastTestMode));
     if (state.maneuvers) this._renderManeuvers(state.maneuvers, state.boostEnergy);
 
-    // Torpedo & auto-target lock indicator (hide while target is experiencing electrical malfunction)
-    const activeTarget = state.lockedTarget && !state.lockedTarget.empTriggered ? state.lockedTarget : null;
-    if (activeTarget && state.lockProgress > 0.15) {
-      if (this._hudCache.lockVis !== true) {
-        this._hudCache.lockVis = true;
-        this.torpedoLockBox.classList.remove('hidden');
-      }
-      const locked = state.lockProgress >= 1;
-      if (this._hudCache.lockReady !== locked) {
-        this._hudCache.lockReady = locked;
-        this.torpedoLockBox.classList.toggle('locked', locked);
-      }
-      const txt = locked ? `LOCKED [${activeTarget.label}]` : `ACQUIRING ${Math.round(state.lockProgress * 100)}%`;
-      this._setTextCached('lockTxt', this.torpedoLockText, txt);
-    } else if (activeTarget) {
-      if (this._hudCache.lockVis !== true) {
-        this._hudCache.lockVis = true;
-        this.torpedoLockBox.classList.remove('hidden');
-      }
-      if (this._hudCache.lockReady !== false) {
-        this._hudCache.lockReady = false;
-        this.torpedoLockBox.classList.remove('locked');
-      }
-      this._setTextCached('lockTxt', this.torpedoLockText, `TARGET: ${activeTarget.label} (HOLD Z TO FOCUS)`);
-    } else if (this._hudCache.lockVis !== false) {
-      this._hudCache.lockVis = false;
-      this._hudCache.lockReady = false;
-      this.torpedoLockBox.classList.add('hidden');
-    }
+    // Bars, names and gold corners on the ships, arrows at the screen edge, the aiming ring
+    const target = state.lockedTarget && !state.lockedTarget.empTriggered ? state.lockedTarget : null;
+    const shown = this.markers.update(state.enemies, state.friendlies || [], target, state.lockProgress, state.leadWorldPos, state.camera, state.cockpit);
 
-    // Target brackets + offscreen arrows + lead prediction pip
-    this._renderTargetIndicators(state.enemies, state.lockedTarget, state.leadWorldPos, state.camera, state.friendlies || []);
+    // The marker of the ship in focus also shows the lock. While that ship is out of view, the reticle shows it instead
+    const lockText = !target || shown ? '' : state.lockProgress >= 1 ? `LOCKED [${target.label}]` : state.lockProgress > 0.15 ? `ACQUIRING ${Math.round(state.lockProgress * 100)}%` : `TARGET: ${target.label} (HOLD Z TO FOCUS)`;
+    if (this._hudCache.lockTxt !== lockText) {
+      this._hudCache.lockTxt = lockText;
+      if (lockText) this.torpedoLockText.textContent = lockText;
+      this.torpedoLockBox.classList.toggle('hidden', !lockText);
+      this.torpedoLockBox.classList.toggle('locked', lockText.startsWith('LOCKED'));
+    }
 
     // Tactical Radar (throttled on low-end tiers; skipped while the galaxy map covers it during a jump,
     // and in cockpit view, which has its own scanner and hides the edge rulers)
@@ -464,195 +441,6 @@ export class HudManager {
       const ready = testUnlimited || count > 0;
       this.jediKeyHintEl.classList.toggle('ready', ready);
       this.jediKeyHintEl.textContent = testUnlimited ? '[J] READY' : `[J] ${count}/${max}`;
-    }
-  }
-
-  _getBracketNode(idx) {
-    if (idx < this._bracketPool.length) return this._bracketPool[idx];
-    const bracket = document.createElement('div');
-    bracket.className = 'target-bracket';
-    bracket.style.left = '0';
-    bracket.style.top = '0';
-    const hpBar = document.createElement('div');
-    hpBar.className = 'target-hp-bar';
-    const hpFill = document.createElement('div');
-    hpFill.className = 'target-hp-fill';
-    hpBar.appendChild(hpFill);
-    bracket.appendChild(hpBar);
-    const meta = document.createElement('div');
-    meta.className = 'target-meta';
-    bracket.appendChild(meta);
-    this.targetIndicatorsEl.appendChild(bracket);
-    const item = { el: bracket, hpFill, meta, shown: null, tx: NaN, ty: NaN, prevLocked: null, prevBoss: null, prevFriendly: null, prevHp: -1, prevDist: -1, prevLabel: '', prevTurret: false };
-    this._bracketPool.push(item);
-    return item;
-  }
-
-  _getArrowNode(idx) {
-    if (idx < this._arrowPool.length) return this._arrowPool[idx];
-    const arrow = document.createElement('div');
-    arrow.className = 'offscreen-arrow';
-    arrow.style.left = '0';
-    arrow.style.top = '0';
-    this.targetIndicatorsEl.appendChild(arrow);
-    this._arrowPool.push(arrow);
-    return arrow;
-  }
-
-  _renderTargetIndicators(enemies, lockedTarget, leadWorldPos, camera, friendlies = []) {
-    const w = window.innerWidth;
-    const h = window.innerHeight;
-    const pad = 62;
-
-    // Predictive lead pip (pooled single node)
-    let showLead = false;
-    if (lockedTarget && !lockedTarget.empTriggered && leadWorldPos) {
-      this._projVec.copy(leadWorldPos);
-      this._projVec.project(camera);
-      if (this._projVec.z <= 1) {
-        const lx = (this._projVec.x * 0.5 + 0.5) * w;
-        const ly = (-this._projVec.y * 0.5 + 0.5) * h;
-        if (lx >= pad && lx <= w - pad && ly >= pad && ly <= h - pad) {
-          if (!this._leadPipEl) {
-            this._leadPipEl = document.createElement('div');
-            this._leadPipEl.className = 'lead-pip';
-            this._leadPipEl.style.left = '0';
-            this._leadPipEl.style.top = '0';
-            this.targetIndicatorsEl.appendChild(this._leadPipEl);
-          }
-          if (this._leadPipHidden !== false) {
-            this._leadPipHidden = false;
-            this._leadPipEl.style.display = '';
-          }
-          this._leadPipEl.style.transform = `translate3d(${lx.toFixed(1)}px, ${ly.toFixed(1)}px, 0) translate(-50%, -50%)`;
-          showLead = true;
-        }
-      }
-    }
-    if (!showLead && this._leadPipEl && !this._leadPipHidden) {
-      this._leadPipHidden = true;
-      this._leadPipEl.style.display = 'none';
-    }
-
-    let bUsed = 0;
-    let aUsed = 0;
-    const now = performance.now();
-    const metaTick = now - this._metaAt >= 100;
-    if (metaTick) this._metaAt = now;
-
-    // Friendly ships (objective waves) get green brackets and arrows, drawn through the same pools
-    // (Per-frame work here only touches the DOM for values that changed: positions are compared at the
-    // 0.1 px they are written with, and the label/range text only when the label or whole metres change.)
-    const all = friendlies.length ? enemies.concat(friendlies) : enemies;
-    for (let n = 0; n < all.length; n++) {
-      const enemy = all[n];
-      if (enemy.empTriggered) continue;
-      const friendly = enemy.kind === 'transport' || enemy.kind === 'cruiser';
-      this._projVec.copy(enemy.mesh.position);
-      this._projVec.project(camera);
-
-      const isBehind = this._projVec.z > 1;
-      let sx = (this._projVec.x * 0.5 + 0.5) * w;
-      let sy = (-this._projVec.y * 0.5 + 0.5) * h;
-
-      if (isBehind) {
-        sx = w - sx;
-        sy = h - sy;
-      }
-
-      const dist = Math.round(camera.position.distanceTo(enemy.mesh.position));
-      const inScreen = !isBehind && sx >= pad && sx <= w - pad && sy >= pad && sy <= h - pad;
-
-      if (inScreen) {
-        const item = this._getBracketNode(bUsed++);
-        if (!item.shown) {
-          item.shown = true;
-          item.el.style.display = '';
-        }
-        const tx = Math.round(sx * 10);
-        const ty = Math.round(sy * 10);
-        if (item.tx !== tx || item.ty !== ty) {
-          item.tx = tx;
-          item.ty = ty;
-          item.el.style.transform = `translate3d(${tx / 10}px, ${ty / 10}px, 0) translate(-50%, -50%)`;
-        }
-        const isLocked = lockedTarget === enemy;
-        if (item.prevLocked !== isLocked) {
-          item.prevLocked = isLocked;
-          item.el.classList.toggle('locked', isLocked);
-        }
-        const isBoss = enemy.variant === 'vader' || enemy.kind === 'gunboat';
-        if (item.prevBoss !== isBoss) {
-          item.prevBoss = isBoss;
-          item.el.classList.toggle('boss', isBoss);
-        }
-        if (item.prevFriendly !== friendly) {
-          item.prevFriendly = friendly;
-          item.el.classList.toggle('friendly', friendly);
-        }
-        // A gunboat's turrets get small markers on the hull (label and HP bar only on the locked one), so the
-        // boat reads as one ship rather than five overlapping brackets and labels; see .target-bracket.turret
-        const turret = enemy.kind === 'turret';
-        if (item.prevTurret !== turret) {
-          item.prevTurret = turret;
-          item.el.classList.toggle('turret', turret);
-        }
-        const hpPct = Math.round(Math.max(0, (enemy.hp / enemy.maxHp) * 100));
-        if (item.prevHp !== hpPct) {
-          item.prevHp = hpPct;
-          item.hpFill.style.transform = `scaleX(${hpPct / 100})`;
-        }
-        // The range readout changes by a metre or more on nearly every frame for every bracket; rewriting
-        // ~18 labels each frame meant text layout and a repaint of every bracket, every frame. 10 Hz reads the same.
-        if (item.prevLabel !== enemy.label || (metaTick && item.prevDist !== dist)) {
-          item.prevDist = dist;
-          item.prevLabel = enemy.label;
-          item.meta.textContent = `${enemy.label} • ${dist}M`;
-        }
-      } else {
-        const cx = w / 2;
-        const cy = h / 2;
-        const dx = sx - cx;
-        const dy = sy - cy;
-        const angle = Math.atan2(dy, dx);
-
-        const edgeX = cx + Math.cos(angle) * (cx - pad);
-        const edgeY = cy + Math.sin(angle) * (cy - pad);
-
-        const arrow = this._getArrowNode(aUsed++);
-        if (!arrow._shown) {
-          arrow._shown = true;
-          arrow.style.display = '';
-        }
-        if (arrow._friendly !== friendly) {
-          arrow._friendly = friendly;
-          arrow.classList.toggle('friendly', friendly);
-        }
-        const ax = Math.round((Math.max(pad, Math.min(w - pad, edgeX)) - 8) * 10);
-        const ay = Math.round((Math.max(pad, Math.min(h - pad, edgeY)) - 7) * 10);
-        const rot = Math.round((angle + Math.PI / 2) * 1000);
-        if (arrow._ax !== ax || arrow._ay !== ay || arrow._rot !== rot) {
-          arrow._ax = ax;
-          arrow._ay = ay;
-          arrow._rot = rot;
-          arrow.style.transform = `translate3d(${ax / 10}px, ${ay / 10}px, 0) rotate(${rot / 1000}rad)`;
-        }
-      }
-    }
-
-    for (let i = bUsed; i < this._bracketPool.length; i++) {
-      const item = this._bracketPool[i];
-      if (item.shown !== false) {
-        item.shown = false;
-        item.el.style.display = 'none';
-      }
-    }
-    for (let i = aUsed; i < this._arrowPool.length; i++) {
-      const arrow = this._arrowPool[i];
-      if (arrow._shown !== false) {
-        arrow._shown = false;
-        arrow.style.display = 'none';
-      }
     }
   }
 
@@ -806,8 +594,7 @@ export class HudManager {
    */
   _renderCoordinateTapes(playerMesh, yawRad) {
     if (!this._coordStrips) return;
-    const w = window.innerWidth;
-    const h = window.innerHeight;
+    const { width: w, height: h } = this.markers; // kept there: reading window.innerWidth here can force an extra layout
     const dpr = Math.min(window.devicePixelRatio || 1, this._maxDpr);
     const pos = playerMesh.position;
     // continuous (unwrapped) heading so crossing north does not force a ruler redraw; labels wrap themselves

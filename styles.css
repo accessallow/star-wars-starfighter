@@ -200,14 +200,18 @@ body {
   background: rgba(20, 60, 35, 0.72);
 }
 
+/* The ring to aim at */
 .lead-pip {
   position: absolute;
-  width: 22px;
-  height: 22px;
-  transform: translate(-50%, -50%);
-  border: 2px solid var(--sw-green);
+  left: 0;
+  top: 0;
+  z-index: 2;
+  width: 12px;
+  height: 12px;
+  box-sizing: border-box;
+  border: 1.6px solid var(--sw-green);
   border-radius: 50%;
-  box-shadow: 0 0 10px rgba(68, 255, 119, 0.75);
+  outline: 1px solid rgba(6, 43, 18, 0.8);
 }
 
 .lead-pip::after {
@@ -215,8 +219,8 @@ body {
   position: absolute;
   left: 50%;
   top: 50%;
-  width: 4px;
-  height: 4px;
+  width: 3px;
+  height: 3px;
   transform: translate(-50%, -50%);
   background: var(--sw-green);
   border-radius: 50%;
@@ -440,79 +444,99 @@ body {
   overflow: hidden;
 }
 
-.target-bracket {
+/* One per ship (src/target-markers.js). The element is a point: the middle of the top edge of the ship's health bar.
+   Colours are written out rather than kept in variables: these restyle many times a second, and variables make that slower. */
+.target-marker {
   position: absolute;
-  width: 44px;
-  height: 44px;
-  transform: translate(-50%, -50%);
-  border: 1.5px solid rgba(255, 70, 70, 0.85);
-  box-shadow: 0 0 10px rgba(255, 50, 50, 0.35);
-}
-
-.target-bracket.locked {
-  border-color: var(--sw-gold);
-  border-width: 2px;
-  box-shadow: 0 0 16px rgba(255, 232, 31, 0.65);
-}
-
-.target-bracket.boss {
-  border-color: var(--sw-magenta);
-  width: 58px;
-  height: 58px;
-}
-
-/* Gunboat turrets: a small marker on the hull; the locked one gets the full treatment (see hud.js) */
-.target-bracket.turret {
-  width: 14px;
-  height: 14px;
-  border-width: 1.5px;
-  border-color: rgba(255, 110, 90, 0.9);
-  box-shadow: none;
-}
-
-.target-bracket.turret .target-meta,
-.target-bracket.turret .target-hp-bar {
-  display: none;
-}
-
-.target-bracket.turret.locked {
-  width: 22px;
-  height: 22px;
-  border-color: var(--sw-gold);
-}
-
-.target-bracket.turret.locked .target-meta,
-.target-bracket.turret.locked .target-hp-bar {
-  display: block;
-}
-
-.target-meta {
-  position: absolute;
-  top: 100%;
-  left: 50%;
-  transform: translateX(-50%);
-  margin-top: 4px;
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  color: #ff9a9a;
-  white-space: nowrap;
-  text-shadow: 0 1px 4px #000;
-}
-
-.target-hp-bar {
-  position: absolute;
-  top: -7px;
   left: 0;
-  width: 100%;
-  height: 3px;
-  background: rgba(0, 0, 0, 0.7);
+  top: 0;
+  width: 0;
+  height: 0;
+  contain: layout style;
+  opacity: 0.7; /* one see-through step for the whole marker, so its parts never add up */
+  transition: opacity 0.4s ease;
+  color: #ff6a5e;
 }
 
-.target-hp-fill {
-  height: 100%;
-  background: #ff4747;
-  transform-origin: left center;
+.target-marker.boss { color: #ff6cff; }
+.target-marker.friendly { color: #5dff9a; }
+.target-marker.focus { color: #ffe23a; z-index: 1; }
+.target-marker.friendly,
+.target-marker.focus,
+.target-marker.shielded,
+.target-marker.dot { opacity: 0.9; }
+
+.target-marker.hit {
+  opacity: 1;
+  transition: none;
+}
+
+.target-bar {
+  position: absolute;
+  height: 3px;
+  background: linear-gradient(currentColor, currentColor) no-repeat, linear-gradient(#4a505a, #4a505a);
+  outline: 1px solid #0a0c10;
+}
+
+.target-marker.focus .target-bar,
+.target-marker.big .target-bar { height: 5px; }
+.target-marker.shielded .target-bar { box-shadow: 0 0 0 2.5px #7fe9ff; }
+
+.target-name,
+.target-state {
+  position: absolute;
+  left: -130px;
+  width: 260px;
+  top: 5px;
+  text-align: center;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 13px;
+  white-space: pre;
+  text-shadow: 1px 0 #0a0c10, -1px 0 #0a0c10, 0 1px #0a0c10, 0 -1px #0a0c10;
+}
+
+.target-name { transition: opacity 0.2s ease; }
+
+.target-state {
+  display: none;
+  top: 19px;
+  font-size: 10px;
+  color: #fff;
+}
+
+.target-marker.focus .target-name { top: 7px; }
+.target-marker.focus .target-state { display: block; }
+.target-marker.big .target-name { top: -17px; }
+.target-marker.big .target-state { top: -30px; }
+.target-marker.shielded .target-name { color: #7fe9ff; }
+
+/* A gunboat's turret that is not in focus */
+.target-marker.dot::before {
+  content: '';
+  position: absolute;
+  left: -4px;
+  top: -4px;
+  width: 8px;
+  height: 8px;
+  box-sizing: border-box;
+  border: 1px solid #0a0c10;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.target-marker.dot > * { display: none; }
+
+/* The four corners round the ship in focus */
+.target-corners {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 1;
+  contain: layout style;
+  opacity: 0.9;
+  border: 0 solid transparent;
+  border-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='40' height='40'%3E%3Cpath d='M2 13V2H13M27 2H38V13M38 27V38H27M13 38H2V27' fill='none' stroke='rgb(10,12,16)' stroke-opacity='.6' stroke-width='4'/%3E%3Cpath d='M2 12V2H12M28 2H38V12M38 28V38H28M12 38H2V28' fill='none' stroke='rgb(255,226,58)' stroke-width='2.4'/%3E%3C/svg%3E") 14 / 14px / 2px;
 }
 
 .offscreen-arrow {
@@ -1549,21 +1573,6 @@ kbd {
   margin-left: 6px;
   color: var(--sw-gold);
   opacity: 0.85;
-}
-
-.target-bracket.friendly {
-  border-color: rgba(68, 255, 119, 0.9);
-  box-shadow: 0 0 10px rgba(68, 255, 119, 0.4);
-  width: 58px;
-  height: 58px;
-}
-
-.target-bracket.friendly .target-meta {
-  color: #9dffb8;
-}
-
-.target-bracket.friendly .target-hp-fill {
-  background: var(--sw-green);
 }
 
 .offscreen-arrow.friendly {

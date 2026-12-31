@@ -20,6 +20,8 @@ const DISPLAY_HZ = 20; // both displays together
 const DISPLAY_PX = [640, 173]; // about twice the size a display has on a 1080p screen
 const SCANNER_RANGE = 520;
 const SHADOW_STEP = Math.cos(0.006); // the light must turn this far (radians) before shadows are redrawn
+const NOSE_STEPS = 48, NOSE_REACH = 0.6; // outline of the nose: steps across, and how far to each side it goes
+const noseStep = (x) => Math.floor((x / NOSE_REACH + 1) * 0.5 * NOSE_STEPS);
 const { clamp, lerp, smoothstep } = THREE.MathUtils;
 
 // ---- Shape of the dashboard: low in the middle, where the nose is, and wrapping round the pilot at the ends
@@ -371,6 +373,47 @@ export class Cockpit {
       nose.add(part);
     }
     this.rig.add(nose);
+    this._noseTop = this._outlineNose(nose);
+  }
+
+  /**
+   * How high the nose reaches in the picture, in steps from left to right, so that markers can keep off it. Both axes
+   * are slopes seen from the eye (distance to the side or up, over distance ahead).
+   */
+  _outlineNose(nose) {
+    const top = new Float32Array(NOSE_STEPS).fill(-Infinity), corner = [0, 1, 2].map(() => new THREE.Vector3());
+    const from = new THREE.Vector3(), to = new THREE.Vector3(), near = -0.6;
+    nose.updateMatrixWorld(true);
+    for (const { geometry, matrixWorld } of nose.children) {
+      const { position } = geometry.attributes, { index } = geometry;
+      for (let i = 0, n = index ? index.count : position.count; i < n; i += 3) {
+        for (let k = 0; k < 3; k++) corner[k].fromBufferAttribute(position, index ? index.getX(i + k) : i + k).applyMatrix4(matrixWorld);
+        for (let k = 0; k < 3; k++) { // along each edge, the highest point per step
+          from.copy(corner[k]);
+          to.copy(corner[(k + 1) % 3]);
+          if (from.z > near && to.z > near) continue;
+          // keep only the part of the edge that lies ahead of the pilot
+          if (from.z > near) from.lerp(to, (near - from.z) / (to.z - from.z));
+          else if (to.z > near) to.lerp(from, (near - to.z) / (from.z - to.z));
+          const x0 = from.x / -from.z, y0 = from.y / -from.z, x1 = to.x / -to.z, y1 = to.y / -to.z, s = noseStep(x0), e = noseStep(x1);
+          for (let q = Math.max(0, Math.min(s, e)); q <= Math.min(NOSE_STEPS - 1, Math.max(s, e)); q++) {
+            const y = s === e ? Math.max(y0, y1) : lerp(y0, y1, (q - s) / (e - s));
+            if (y > top[q]) top[q] = y;
+          }
+        }
+      }
+    }
+    return top;
+  }
+
+  /** Whether the dashboard or the nose covers this point of the picture (both from -1 to 1, up is positive). */
+  hides(x, y) {
+    if (!this.scene) return false;
+    const reach = Math.tan(THREE.MathUtils.degToRad(FOV / 2)), sx = (x * reach * this.camera.aspect) / this.rig.scale.x, sy = y * reach;
+    const side = sx * 0.795;
+    if (sy < topY(side) / (0.795 - sweep(side))) return true;
+    const q = noseStep(sx);
+    return q >= 0 && q < NOSE_STEPS && sy < this._noseTop[q];
   }
 
   /** Something for the metal to mirror: bright sky above a dark cabin. One neutral picture; the lights bring the colour. */

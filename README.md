@@ -121,7 +121,7 @@ Under the hood:
 - Only the current and next sector backdrops are kept on the GPU, and at most four stay decoded in memory.
 - Backdrops are decoded and flipped off the main thread (`createImageBitmap`), so uploading one is a straight copy.
 - The HUD, music and first sector backdrop are prepared while the menu is idle, so pressing LAUNCH doesn't stall.
-- The coordinate and heading tapes are drawn once onto long ruler canvases and slid with CSS transforms, so flying redraws nothing; HUD brackets, arrows and chips touch the page only when a value changes; enemy bolts are recycled from a free list.
+- The coordinate and heading tapes are drawn once onto long ruler canvases and slid with CSS transforms, so flying redraws nothing; ship markers, arrows and chips touch the page only when a value changes; enemy bolts are recycled from a free list.
 - The GPU name is remembered between visits, so the quality tier is picked without opening a second WebGL context.
 - The sky's procedural noise (nebula clouds, atmospheric cloud wisps and aurora rays) only depends on direction, so it is pre-baked into two small textures in `assets/sky/` instead of being compiled and evaluated on the player's GPU, and the nebula is drawn in the same full-screen pass as the backdrop. To regenerate the textures, open `tools/bake-sky-noise.html` through the dev server, then run `node tools/optimize-png.mjs assets/sky/*.png`.
 - The HUD status bars animate with compositor transforms, not widths, so they no longer re-run page layout every frame.
@@ -174,6 +174,7 @@ star-wars-starfighter/
     ├── environment.js  # Space skybox, planetary sectors, asteroid fields, which sector comes next
     ├── panorama-sectors.js # The 11 full-360° sectors (painting, colours, hero view, sun)
     ├── hud.js          # Tactical radar, target brackets, X/Y/Z coordinate rulers
+    ├── target-markers.js # Health bars, names, focus corners and arrows for the ships in view
     ├── cockpit.js      # 3D cockpit: nose, canopy frame, dashboard, warning lights, reflections
     ├── cockpit-displays.js # The two dashboard displays, drawn on canvases
     ├── fx.js           # Pooled/instanced VFX (particles, debris, explosions), light pool, mesh merging

@@ -2386,6 +2386,7 @@ export class StarfighterGame {
     hs.camera = this.camera;
     hs.playerMesh = this.playerRoot;
     hs.inCockpit = this.cockpit.visible;
+    hs.cockpit = this.cockpit.visible ? this.cockpit : null;
     this.hud.update(dt, hs);
     if (this.cockpit.visible) this.cockpit.update(dt);
 
