@@ -534,7 +534,7 @@ and in front of the ship's centre, where the pilot's eyes are) and copy the ship
 ship. {{ref:src/game.js|symbol=toggleCamera}} also hides the X-Wing model (you would otherwise see the inside of its polygons) and opens the 3D cockpit
 from <code>src/cockpit.js</code>, which is drawn over the picture with a camera of its own (see the <a href="11-hud-and-cockpit.html">HUD & cockpit lesson</a>).</p>
 
-<figure class="shot"><img src="img/cockpit-view.webp" alt="Cockpit view over Scarif: the X-Wing's nose, canopy struts and dashboard, with quad lasers converging on a TIE and a missile warning" loading="lazy" width="1280" height="720"><figcaption>Press <kbd>C</kbd> and the camera moves inside: the cockpit branch of <code>_updateCamera</code> copies the ship's position (plus a small eye offset) and its quaternion exactly, so the view turns with the ship. The nose, struts and dashboard are a second small 3D scene drawn on top (<a href="11-hud-and-cockpit.html">HUD &amp; Cockpit</a>).</figcaption></figure>
+<figure class="shot"><img src="img/cockpit-view.webp" alt="Cockpit view over Scarif: the X-Wing's nose, canopy struts and dashboard, with quad lasers converging on a TIE inside gold corners" loading="lazy" width="1280" height="720"><figcaption>Press <kbd>C</kbd> and the camera moves inside: the cockpit branch of <code>_updateCamera</code> copies the ship's position (plus a small eye offset) and its quaternion exactly, so the view turns with the ship. The nose, struts and dashboard are a second small 3D scene drawn on top (<a href="11-hud-and-cockpit.html">HUD &amp; Cockpit</a>).</figcaption></figure>
 
 <h2>Camera shake and the death pull-back</h2>
 {{code:src/game.js|find=// Apply camera shake|after=8|title=Shake: random offset with exponential decay}}

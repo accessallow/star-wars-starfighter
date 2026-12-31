@@ -232,8 +232,8 @@ literals</a>: they can span many lines and splice values in with <code>${…}</c
 very different places.</p>
 <p><b>1. UI text.</b> Button labels and the custom-music button:</p>
 {{code:src/main.js|find=btnCustomMusic.textContent = `THEME:}}
-<p><b>2. CSS values written from JS.</b> The HUD positions the lead pip with a transform string built every frame
-({{ref:src/hud.js|find=this._leadPipEl.style.transform = `translate3d(}}).</p>
+<p><b>2. CSS values written from JS.</b> The HUD positions the aiming ring with a transform string built every frame
+({{ref:src/target-markers.js|find=this._pip.style.transform = `translate3d(}}).</p>
 <p><b>3. Whole GPU programs.</b> A <a class="term" href="glossary.html#shader">shader</a> is a small program written
 in a language called GLSL that runs on the graphics card. Three.js accepts the shader's source code as a plain
 string, so the game writes GLSL inside template literals, and even splices JavaScript constants into it:</p>

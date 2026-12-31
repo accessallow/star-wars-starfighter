@@ -439,16 +439,16 @@ called <a class="term" href="glossary.html#ndc">normalised device coordinates</a
 left edge, <code>+1</code> the right; <code>y = +1</code> the top; and <code>z</code> runs from −1 (near plane) to +1 (far
 plane). <code>vector.project(camera)</code> does it in one call. The game uses it for a fairness rule (only TIEs you
 can see may hit you):</p>
-<figure class="shot"><img src="img/target-lock.webp" alt="A locked TIE with its square bracket, label and distance, and lasers converging on it" loading="lazy" width="1280" height="720"><figcaption>Every bracket, label and the little lead pip in this frame is a 3D position run through <code>project(camera)</code>: world → camera → normalised screen coordinates → pixels. The radar does the same job differently: it un-rotates positions into the ship's frame and flattens them onto a disc.</figcaption></figure>
+<figure class="shot"><img src="img/target-lock.webp" alt="A locked TIE inside gold corners, with its health bar, name and distance, and lasers converging on it" loading="lazy" width="1280" height="720"><figcaption>Every health bar, name and the little aiming ring in this frame is a 3D position run through <code>project(camera)</code>: world → camera → normalised screen coordinates → pixels. The radar does the same job differently: it un-rotates positions into the ship's frame and flattens them onto a disc.</figcaption></figure>
 
 {{code:src/game.js|symbol=_isOnScreen}}
 <p>Inside the frame means <code>|x| ≤ 1</code> and <code>|y| ≤ 1</code>; in front of the camera means <code>z &lt; 1</code>
 (points <em>behind</em> the camera come out with <code>z &gt; 1</code>, a side effect of the perspective divide). The HUD
-turns NDC into pixels to place the target brackets:</p>
-{{code:src/hud.js|find=this._projVec.project(camera);|nth=2|before=2|after=10|hl=* 0.5 + 0.5}}
+turns NDC into pixels to place the ship markers:</p>
+{{code:src/target-markers.js|find=const v = this._v.copy(ship.mesh.position).project(camera)|before=2|after=7|hl=* 0.5 + 0.5}}
 <p><code>(x × 0.5 + 0.5) × width</code> maps −1…1 to 0…width. Y is flipped (<code>-y</code>) because screen pixels
 count downward while NDC y points up. For enemies behind you, the projected x and y come out mirrored, so the code
-flips them back (<code>w − sx</code>) to point the off-screen arrow the right way.</p>
+flips them back (<code>w − x</code>) to point the off-screen arrow the right way.</p>
 <div class="viz" id="viz-proj">
   <canvas width="800" height="330"></canvas>
   <div class="controls">
@@ -734,7 +734,7 @@ tests like these.</p></aside>
   <li><b>Quaternions</b>: <code>applyQuaternion</code> for forward/right/up, <code>setFromUnitVectors</code> to aim bolts and beams, <code>slerp</code> to turn TIEs, <code>invert</code> for the radar.</li>
   <li><b>Matrices</b> chain local → world; <code>compose</code> builds instanced-laser transforms; <code>worldToLocal</code> places shield hits. Refresh <code>matrixWorld</code> before reading it mid-frame.</li>
   <li><b>Normals</b> drive lighting and the facing/fresnel looks of bolts and the shield.</li>
-  <li><b>Projection</b> to NDC decides what's on screen (fairness rule, HUD brackets).</li>
+  <li><b>Projection</b> to NDC decides what's on screen (fairness rule, HUD markers).</li>
   <li><b>Smoothing</b>: <code>1 − exp(−k·dt)</code> is exactly frame-rate independent; <code>dt × k</code> is an approximation.</li>
   <li><b>Collisions</b>: swept point–segment tests stop tunnelling; ray–sphere finds the first thing a beam hits.</li>
 </ul>

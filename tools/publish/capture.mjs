@@ -261,10 +261,12 @@ const LESSON_SCENES = {
   async 'lessons-fight'(page, dir) {
     const shot = shooter(page, dir);
     await launch(page, 'kuat_shipyard_eclipse', 30, { noJump: true });
-    await wave(page, 3, [[-14, 8, 70], [22, 12, 110], [-40, 14, 130], [45, -4, 150], [8, 22, 170]]);
+    await sector(page, 'kuat_shipyard_eclipse'); // faces the shipyard and takes the launch banner away
+    await wave(page, 3, [[6, 12, 115], [34, 16, 135], [-34, 14, 125], [-58, 26, 160], [62, 24, 170]]);
+    await calm(page);
     await keys(page, ['KeyZ', 'Space'], true);
-    await step(page, 200);
-    await shot('hud-overview', 6, 16);
+    await step(page, 26);
+    await shot('hud-overview', 6, 8);
     await shot('radar', 1, 1, await box(page, '.hud-radar-wrap', 4));
     await keys(page, ['Space'], false);
 
@@ -274,7 +276,7 @@ const LESSON_SCENES = {
       await calm(page);
       await step(page, settle);
     };
-    await stage([[10, 12, 150], [-34, 10, 170], [40, 8, 180], [-60, 20, 190]], 50);
+    await stage([[8, 13, 105], [-34, 12, 140], [40, 14, 150], [-60, 20, 170]], 34);
     await keys(page, ['Space'], true);
     await shot('target-lock', 6, 5);
     await keys(page, ['Space'], false);
@@ -396,7 +398,9 @@ const LESSON_SCENES = {
     await page.evaluate(() => { const c = window.starfighter.leaderboard.client; c.online = 1; c._emit('online', 1); });
     await sleep(1200);
     await step(page, 60);
-    await shot('score-to-beat', 14, 20);
+    await page.evaluate(() => { const b = window.starfighter.leaderboard; b._scoreToBeat(b.run); }); // the launch message has passed by now
+    await step(page, 10);
+    await shot('score-to-beat', 6, 16);
     await step(page, 200);
     await page.evaluate(() => {
       const g = window.starfighter;

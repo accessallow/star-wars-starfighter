@@ -501,7 +501,7 @@ several entries at once (below), so an index captured earlier could point at the
 turrets with it). That's safe only because those loops either iterate backwards or <code>break</code> right after a hit, and because a gunboat
 can only die once its turrets are already gone. If you ever add a forward <code>for</code> loop over enemies that can kill one, you'll silently
 skip the next enemy.</p>
-<figure class="shot"><img src="img/explosion.webp" alt="A TIE exploding ahead of the X-Wing in the Kessel Maelstrom" loading="lazy" width="1280" height="720"><figcaption><code>_destroyEnemy</code> in one picture: the fireball, sparks and debris are a single <code>vfx.spawnExplosion</code> call, the score callout comes from <code>_scoreKill</code>, and the bracket disappears because the enemy left <code>this.enemies</code>.</figcaption></figure>
+<figure class="shot"><img src="img/explosion.webp" alt="A TIE exploding ahead of the X-Wing in the Kessel Maelstrom" loading="lazy" width="1280" height="720"><figcaption><code>_destroyEnemy</code> in one picture: the fireball, sparks and debris are a single <code>vfx.spawnExplosion</code> call, the score callout comes from <code>_scoreKill</code>, and the marker disappears because the enemy left <code>this.enemies</code>.</figcaption></figure>
 </aside>
 
 <h2>Try it: instanced, pooled bolts with swept hits</h2>

@@ -292,7 +292,7 @@ The effect is subtle because the vector is normalised afterwards, but it is a fr
 <p>Everything so far is one pilot reacting on its own. Real wingmen coordinate, and that is what
 {{ref:src/game.js|symbol=_updateSquadTactics}} adds: every <code>tacticInterval</code> seconds (CADET 16, PILOT 12, ACE 9, JEDI MASTER 7,
 with some randomness) it picks <em>one</em> manoeuvre, assigns it to the ships best placed to fly it, and announces it with a HUD callout.</p>
-<figure class="shot"><img src="img/squadron-pincer.webp" alt="Four TIE fighters splitting around the X-Wing over Scarif, with a PINCER ATTACK callout" loading="lazy" width="1280" height="720"><figcaption>Caught in a real fight: the coordinator has just assigned a <b>pincer</b> ("TWO BOGEYS SPLITTING"). The two bracketed TIEs on each side are flying to points either side of you, so you can't keep both in your sights.</figcaption></figure>
+<figure class="shot"><img src="img/squadron-pincer.webp" alt="Four TIE fighters splitting around the X-Wing over Scarif, with a PINCER ATTACK callout" loading="lazy" width="1280" height="720"><figcaption>Caught in a real fight: the coordinator has just assigned a <b>pincer</b> ("TWO BOGEYS SPLITTING"). The two TIEs on each side are flying to points either side of you, so you can't keep both in your sights.</figcaption></figure>
 
 {{code:src/game.js|symbol=_updateSquadTactics|hl=const ahead = (e) =>;options.push('pincer');;options.push('tail');;options.push('bombing');;options.push('headon');;this.hud.showCallout}}
 <table>

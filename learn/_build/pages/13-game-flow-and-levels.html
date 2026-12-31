@@ -649,7 +649,7 @@ That's why the multipliers are a score system and not a difficulty setting.</p><
 <h2>Objective waves</h2>
 <p>Some waves are missions rather than plain fights ({{ref:src/game.js|symbol=_objectiveForWave}}). Their state lives in
 <code>this.objective</code>, and the Rebel ships to protect in <code>this.friendlies</code>:</p>
-<figure class="shot"><img src="img/objective-defend.webp" alt="Defending the Rebel cruiser: the long grey cruiser with its glowing engines ahead of the X-Wing, and a BOMBERS INBOUND callout" loading="lazy" width="1280" height="720"><figcaption>A <b>defend</b> wave: the HUD objective line shows the cruiser's hull and the bombers left, and a callout warns that four bombers are inbound. The cruiser is a "friendly": it gets green brackets and radar marks.</figcaption></figure>
+<figure class="shot"><img src="img/objective-defend.webp" alt="Defending the Rebel cruiser: the long grey cruiser with its glowing engines ahead of the X-Wing, and a BOMBERS INBOUND callout" loading="lazy" width="1280" height="720"><figcaption>A <b>defend</b> wave: the HUD objective line shows the cruiser's hull and the bombers left, and a callout warns that four bombers are inbound. The cruiser is a "friendly": it gets a green health bar and a green radar mark.</figcaption></figure>
 
 <table>
   <thead><tr><th>Objective</th><th>Waves</th><th>Success</th><th>Failure</th></tr></thead>
@@ -665,7 +665,7 @@ jumps to hyperspace ({{ref:src/game.js|symbol=_updateDepartures}}); your own jum
 the bonus and your kill streak, but not the run: the wave goes on until the TIEs are dead. Boss waves never carry an objective.</p>
 <p>Three pieces make the missions work, each covered elsewhere: TIEs that hunt a friendly ship steer with
 {{ref:src/game.js|symbol=_steerAtFriendly}} and fire bolts that can only hurt that ship (<a href="06-enemies-and-ai.html">Enemies &amp; AI</a>,
-<a href="07-weapons-and-collisions.html">Weapons &amp; Collisions</a>); the HUD shows the friendly ship with a green bracket and the
+<a href="07-weapons-and-collisions.html">Weapons &amp; Collisions</a>); the HUD shows the friendly ship with a green health bar and the
 objective in the wave panel (<a href="11-hud-and-cockpit.html">HUD &amp; Cockpit</a>); and {{ref:src/game.js|symbol=_updateObjective}}
 runs the clocks, reinforcements and asteroid storm every frame.</p>
 <aside class="callout warn"><p>The asteroid storm reuses the sector's own asteroids: it moves a rock ahead of you and gives it a velocity

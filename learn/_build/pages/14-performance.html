@@ -259,7 +259,7 @@ showed about 4 MB of short-lived allocations per second. Two sources were in the
   <li><b><code>for…of</code> loops in very large functions.</b> Iterating the 40 asteroids once per enemy, per bolt and per missile with <code>for (const ast of …)</code>
     allocated iterator results. V8 normally optimises these away, but <code>_updateEnemies</code> is hundreds of lines long and doesn't always get that treatment. The
     hot loops became indexed loops ({{ref:src/game.js|find=for (let astIdx = 0; astIdx < this.env.asteroids.length; astIdx++) {|nth=1}}).</li>
-  <li><b>Strings built every frame to compare against a cache</b> (bracket labels, chip keys): now numbers are compared first and a string is built only on a change.</li>
+  <li><b>Strings built every frame to compare against a cache</b> (ship labels, chip keys): now numbers are compared first and a string is built only on a change.</li>
 </ul>
 <p>Then the decision to <em>stop</em>: a trace of the same fight showed ten minor garbage collections in ten seconds, 0.75 ms per second in total, the longest
 1.06 ms, and no full collections. That is under 0.1% of the frame time, with plenty of headroom in a 16.7 ms frame. Most of what remains is V8 storing
@@ -307,7 +307,7 @@ collections long enough to miss a frame. Check pause times (a performance trace)
   <tr><th>Culprit</th><th>Why it was expensive</th><th>Fix</th></tr>
   <tr><td>Hit, boost, warp and Jedi screen-edge glows</td><td>Transitioning a large blurred inset <code>box-shadow</code> repaints the full viewport on every frame of the transition</td><td>One pre-painted layer per glow; a hit only fades its <code>opacity</code> (compositor-only)</td></tr>
   <tr><td>Off-screen arrows</td><td><code>filter: drop-shadow</code> on each moving arrow = one blur pass per arrow per frame</td><td>Triangle and glow baked into one SVG background image</td></tr>
-  <tr><td>Bracket range text</td><td>Changed every frame for every bracket: text layout + repaint ×18</td><td>Rewritten at most 10× a second</td></tr>
+  <tr><td>Distance text on ship markers</td><td>Changed every frame for every ship: text layout + repaint ×18</td><td>Rewritten at most 10× a second</td></tr>
   <tr><td>Galaxy-map route animations</td><td>Infinite <code>background-position</code>/<code>box-shadow</code> animations kept repainting the <em>hidden</em> map through every fight</td><td><code>animation-play-state: paused</code> unless the map is on screen (and later, see below, no repaint while it is)</td></tr>
   <tr><td>Status bars, HP bars, battery</td><td>A new CSS transition per change; <code>width</code> changes; a filter on the battery</td><td><code>scaleX</code> everywhere, no transitions, static <code>box-shadow</code> glow</td></tr>
 </table>
